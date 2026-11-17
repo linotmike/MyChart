@@ -1,0 +1,136 @@
+package com.MyChart.appointment;
+
+import com.MyChart.common.BadRequestException;
+import com.MyChart.common.ResourceNotFoundException;
+import com.MyChart.common.SlotUnavailableException;
+import com.MyChart.patient.Patient;
+import com.MyChart.patient.PatientRepository;
+import com.MyChart.provider.Provider;
+import com.MyChart.provider.ProviderAvailability;
+import com.MyChart.provider.ProviderAvailabilityRepository;
+import com.MyChart.provider.ProviderRepository;
+import com.MyChart.provider.ProviderTimeOffRepository;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.util.List;
+import java.util.UUID;
+
+@Service
+@Transactional
+public class AppointmentService {
+
+    private final AppointmentRepository appointmentRepository;
+    private final PatientRepository patientRepository;
+    private final ProviderRepository providerRepository;
+    private final ProviderAvailabilityRepository availabilityRepository;
+    private final ProviderTimeOffRepository timeOffRepository;
+    private final ZoneId timeZone;
+    private final Duration slotDuration;
+
+    public AppointmentService(
+            AppointmentRepository appointmentRepository,
+            PatientRepository patientRepository,
+            ProviderRepository providerRepository,
+            ProviderAvailabilityRepository availabilityRepository,
+            ProviderTimeOffRepository timeOffRepository,
+            @Value("${mychart.scheduling.time-zone}") String timeZone,
+            @Value("${mychart.scheduling.slot-duration-minutes}") long slotDurationMinutes
+    ) {
+        this.appointmentRepository = appointmentRepository;
+        this.patientRepository = patientRepository;
+        this.providerRepository = providerRepository;
+        this.availabilityRepository = availabilityRepository;
+        this.timeOffRepository = timeOffRepository;
+        this.timeZone = ZoneId.of(timeZone);
+        this.slotDuration = Duration.ofMinutes(slotDurationMinutes);
+    }
+
+    public AppointmentResponse book(UUID patientId, BookAppointmentRequest request) {
+        Patient patient = patientRepository.findById(patientId)
+                .orElseThrow(() -> new ResourceNotFoundException("Patient not found"));
+        Provider provider = providerRepository.findByIdForUpdate(request.providerId())
+                .orElseThrow(() -> new ResourceNotFoundException("Provider not found"));
+        Instant startsAt = request.startsAt();
+        Instant endsAt = startsAt.plus(slotDuration);
+
+        if (!startsAt.isAfter(Instant.now())) {
+            throw new BadRequestException("Appointment must start in the future");
+        }
+        if (!isPublishedSlot(provider.getId(), startsAt)) {
+            throw new SlotUnavailableException("Requested time is not an available appointment slot");
+        }
+        if (!timeOffRepository.findByProvider_IdAndStartsAtLessThanAndEndsAtGreaterThan(
+                provider.getId(), endsAt, startsAt).isEmpty()) {
+            throw new SlotUnavailableException("Requested time is blocked by provider time off");
+        }
+        if (appointmentRepository.existsScheduledOverlap(provider.getId(), startsAt, endsAt)) {
+            throw new SlotUnavailableException("Requested appointment slot is already booked");
+        }
+
+        Appointment appointment = new Appointment();
+        appointment.setPatient(patient);
+        appointment.setProvider(provider);
+        appointment.setStartsAt(startsAt);
+        appointment.setEndsAt(endsAt);
+        return AppointmentResponse.from(appointmentRepository.save(appointment));
+    }
+
+    @Transactional(readOnly = true)
+    public List<AppointmentResponse> listForPatient(UUID patientId) {
+        if (!patientRepository.existsById(patientId)) {
+            throw new ResourceNotFoundException("Patient not found");
+        }
+        return appointmentRepository.findByPatient_IdOrderByStartsAtDesc(patientId).stream()
+                .map(AppointmentResponse::from)
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<AppointmentResponse> listForProvider(UUID providerId) {
+        if (!providerRepository.existsById(providerId)) {
+            throw new ResourceNotFoundException("Provider not found");
+        }
+        return appointmentRepository.findByProvider_IdOrderByStartsAtAsc(providerId).stream()
+                .map(AppointmentResponse::from)
+                .toList();
+    }
+
+    public AppointmentResponse cancelForPatient(UUID patientId, UUID appointmentId) {
+        Appointment appointment = appointmentRepository.findByIdAndPatient_Id(appointmentId, patientId)
+                .orElseThrow(() -> new ResourceNotFoundException("Appointment not found"));
+        if (appointment.getStatus() != AppointmentStatus.SCHEDULED) {
+            throw new BadRequestException("Only scheduled appointments can be cancelled");
+        }
+        if (!appointment.getStartsAt().isAfter(Instant.now())) {
+            throw new BadRequestException("A started appointment cannot be cancelled");
+        }
+        appointment.setStatus(AppointmentStatus.CANCELLED);
+        return AppointmentResponse.from(appointment);
+    }
+
+    private boolean isPublishedSlot(UUID providerId, Instant startsAt) {
+        LocalDateTime localStart = LocalDateTime.ofInstant(startsAt, timeZone);
+        LocalDate date = localStart.toLocalDate();
+        List<ProviderAvailability> windows = availabilityRepository
+                .findByProvider_IdAndDayOfWeekOrderByStartTimeAsc(providerId, localStart.getDayOfWeek());
+        for (ProviderAvailability window : windows) {
+            LocalDateTime windowStart = LocalDateTime.of(date, window.getStartTime());
+            LocalDateTime windowEnd = LocalDateTime.of(date, window.getEndTime());
+            for (LocalDateTime slot = windowStart;
+                    !slot.plus(slotDuration).isAfter(windowEnd);
+                    slot = slot.plus(slotDuration)) {
+                if (slot.atZone(timeZone).toInstant().equals(startsAt)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+}

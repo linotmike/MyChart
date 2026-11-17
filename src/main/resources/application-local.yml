@@ -1,8 +1,8 @@
 spring:
   datasource:
     url: jdbc:postgresql://localhost:5432/mychart_db
-    username: mychart_user
-    password: mychart2025@password
+    username: ${MYCHART_DB_USER:mychart_user}
+    password: ${MYCHART_DB_PASSWORD}
     driver-class-name: org.postgresql.Driver
 
   data:
@@ -13,8 +13,8 @@ spring:
 
   jpa:
     hibernate:
-      ddl-auto: update
-    show-sql: true
+      ddl-auto: validate
+    show-sql: false
     properties:
       hibernate:
         format_sql: true
@@ -25,3 +25,4 @@ spring:
 
 server:
   port: 8080
+  address: 127.0.0.1
