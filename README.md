@@ -2,15 +2,38 @@
 
 MyChart is intended to become an Ethiopia-focused care-management platform that connects medical providers and patients. The current proposed model has provider accounts invite patients to create accounts; the first product workflow is appointments. Low-bandwidth connections and shared devices are known design constraints.
 
-The code currently contains a local-only patient, encounter, and appointment API prototype. It has no provider or patient login, invitation flow, clinic authorization, or frontend, so it is not a deployable service.
+The code currently contains a local-only patient, encounter, and appointment API prototype, a read-only frontend dashboard, and an initial backend account/session foundation. It is not a deployable service.
 
-The authentication foundation includes a password-hashing component, but it is not yet connected to accounts or endpoints. It does not protect the prototype APIs. The intended flow is administrator review of provider applications, followed by patient invitations and explicit provider-granted staff access.
+The authentication foundation supports a privately provisioned platform administrator and CSRF-protected session login/sign-out. Clinical endpoints are deliberately denied to every account until record-level authorization is implemented; login does not unlock the old prototype dashboard. Provider approvals, invitations, account linking, and frontend login are not implemented.
 
 ## Requirements
 
 - JDK 23
 - MySQL with a `mychart_db` database (or PostgreSQL when configured as below)
 - Maven Wrapper (`mvnw.cmd` on Windows)
+
+## Backend structure
+
+Java packages under `src/main/java/com/MyChart` are organized by layer:
+
+```text
+com.MyChart
+|-- MyChartApplication.java
+|-- config/          Spring and OpenAPI configuration
+|-- controllers/     REST endpoints
+|-- dto/             Validated requests and API responses, including pagination
+|-- exceptions/      Application exceptions and centralized API error handling
+|-- models/          JPA entities and domain status enums
+|-- repositories/    Spring Data JPA persistence interfaces
+|-- services/        Business logic and transaction boundaries
+`-- utils/           Shared utilities, including password hashing
+```
+
+Controllers delegate to services, and services use repositories for persistence.
+Unit tests mirror these packages under `src/test/java/com/MyChart`; application
+integration tests remain in the root package. Database migrations and application
+profiles remain under `src/main/resources`. This organization does not change API
+routes, response formats, database tables, or the local-only controller profile.
 
 ## Local setup
 
@@ -41,7 +64,46 @@ $env:MYCHART_DB_URL = "jdbc:postgresql://localhost:5432/mychart_db"
 
 `MYCHART_DB_PLATFORM` selects the Liquibase changelog and must match the database in `MYCHART_DB_URL`: use `mysql` (the default) or `postgresql`. Spring Boot selects the driver from the JDBC URL. Each database has its own changelog: future schema changes must be added to both and tested against both engines. Changing these settings **does not migrate data** between databases; moving existing records requires a separately planned and verified data migration. PostgreSQL startup and schema validation have not yet been tested on this project.
 
-The default `local` profile binds the server to `127.0.0.1:8080` and runs the selected Liquibase migrations on startup. Hibernate validates the schema; it does not create or update tables. The local API controllers are intentionally active only under the `local` profile. They do not have authentication yet and must only be used with synthetic data on a trusted local machine. Do not expose this profile to a network or use it for real patient information.
+The default `local` profile binds the server to `127.0.0.1:8080` and runs the selected Liquibase migrations on startup. Hibernate validates the schema; it does not create or update tables. API controllers are active only under the `local` profile. The session endpoints are available locally; all clinical endpoints are denied pending authorization. Non-local profiles deny all HTTP requests. Use synthetic data on a trusted local machine only; do not expose this profile to a network or use it for real patient information.
+
+## Local account and session foundation
+
+The agreed onboarding model is:
+
+- Platform administrators review provider applications; providers cannot approve themselves.
+- Approved providers invite patients and explicitly grant staff access.
+- Staff see only assigned patients; patients see only their own records.
+- Platform administrators manage accounts/approvals without routine clinical-record access.
+
+These permissions are a design agreement, not implemented clinical authorization.
+The first account can be provisioned only when the `accounts` table is empty.
+In your own PowerShell session, set `MYCHART_BOOTSTRAP_EMAIL` to a synthetic
+administrator email and read `MYCHART_BOOTSTRAP_PASSWORD` privately using the
+`Read-Host -AsSecureString` pattern above. The password must contain at least
+12 characters and at most 72 UTF-8 bytes. Start the backend once, then remove
+both bootstrap variables from your shell immediately. A restart with bootstrap
+variables still set fails rather than resetting an existing password. There is
+no public registration endpoint, default account, or checked-in password.
+
+The local session API uses Spring Security form login, **not JSON credentials**:
+
+1. `GET /api/v1/auth/csrf` returns `{headerName, token}` and creates a session.
+2. Keep the session cookie and `POST /api/v1/auth/login` with
+   `application/x-www-form-urlencoded` fields `email` and `password`, and the
+   returned CSRF token in the returned header name. Success is HTTP 204;
+   invalid credentials return a generic HTTP 401.
+3. `GET /api/v1/auth/me` returns the signed-in email and role authorities.
+4. Fetch a **new** CSRF token after login, then `POST /api/v1/auth/logout` with
+   that token and the session cookie. Success is HTTP 204; the session is invalidated.
+
+Use the same origin throughout. Sessions are server-side/in-memory, rotate IDs
+on login, expire after 15 minutes of inactivity, and are lost on server restart.
+Cookies are HttpOnly, SameSite=Strict, and cookie-only (no URL session IDs).
+Secure cookies are the default; only loopback local HTTP disables Secure.
+CSRF protection remains enabled. Authentication responses are not cacheable.
+Password recovery, brute-force/rate-limit protections, distributed sessions,
+provider approvals, invitations, and frontend login remain future work.
+This is a local foundation, not production authentication certification.
 
 Before any real-world pilot in Ethiopia, confirm applicable health-data, privacy, hosting, and operational requirements with qualified local stakeholders. This prototype does not claim regulatory compliance.
 
@@ -55,7 +117,7 @@ npm install
 npm run dev
 ```
 
-Open the localhost URL printed by Vite. Its local-only development proxy forwards `/api` requests to `127.0.0.1:8080`; do not expose this proxy or backend to a network. The dashboard reads providers, upcoming appointments for the selected provider, and a paginated list of **all** local patients. Patient-to-provider access restrictions, login, and patient names on appointment responses do not exist yet. Use synthetic data only. Run `npm run build` in `frontend/` to type-check and build the UI.
+Open the localhost URL printed by Vite. Its local-only development proxy forwards `/api` requests to `127.0.0.1:8080`; do not expose this proxy or backend to a network. The dashboard was built to show providers, upcoming appointments, and all local patients, but these calls are now intentionally blocked. It has no login screen or provider-scoped patient access yet. Use synthetic data only. Run `npm run build` in `frontend/` to type-check and build the UI.
 
 ## Related project reviewed
 
@@ -63,7 +125,9 @@ The separate `a_java_apps/cms` codebase is a home-services booking marketplace, 
 
 ## Initial API
 
-The Swagger UI is available at `http://localhost:8080/swagger-ui/index.html` while running locally.
+The following prototype routes still exist, but are deliberately denied by the
+security filter chain. Swagger UI is also blocked at this milestone. Do not
+relax the deny-by-default rules just to restore dashboard or Swagger access.
 
 - `GET /api/v1/providers` - list providers
 - `POST /api/v1/providers` - create a synthetic provider
@@ -125,7 +189,7 @@ To book a returned slot, send the slot's `startsAt` instant:
 }
 ```
 
-Before enabling these controllers outside the local profile, implement and test provider/patient authentication, invitation and account-linking flows, and organization- and patient-level authorization. Appointment rescheduling, staff confirmation/override, and notifications are not implemented. Design the eventual client for low-bandwidth use and shared devices. Deletion, chart updates, medications, allergies, and clinical notes are intentionally out of scope until their data and access requirements are agreed.
+Before granting access to these controllers, implement and test provider approvals, patient invitations/account linking, explicit staff assignments, and organization- and patient-level authorization. Then connect frontend login and the scoped appointment workflow. Appointment rescheduling, staff confirmation/override, and notifications are not implemented. Design the eventual client for low-bandwidth use and shared devices. Deletion, chart updates, medications, allergies, and clinical notes are intentionally out of scope until their data and access requirements are agreed.
 
 ## Tests
 
@@ -134,5 +198,18 @@ Run the test suite with:
 ```powershell
 .\mvnw.cmd test
 ```
+
+To run the checks that do not need a database:
+
+```powershell
+.\mvnw.cmd test '-Dtest=*ServiceTest,PasswordHasherTest,AuthenticationControllerTest,NonLocalSecurityTest,AccountMigrationTest'
+```
+
+Authentication HTTP tests use the real Spring Security filter chain with a mocked
+account repository; migration tests parse both engine changelogs and generate
+account-table SQL without connecting to a database. They do not verify live
+database persistence or deployed cookie/timeout behavior. The appointment-flow
+integration test explicitly excludes security filters to test the scheduling
+prototype alone; it is not proof that those HTTP endpoints are accessible.
 
 The application-context and appointment-flow integration tests require a reachable development database and the connection environment variables described above. The integration test uses synthetic records and rolls its data back, but Liquibase creates or updates schema objects. Run tests only against a dedicated development/test database, never a production database.

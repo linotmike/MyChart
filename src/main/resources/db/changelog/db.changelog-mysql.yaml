@@ -246,3 +246,5 @@ databaseChangeLog:
                   name: provider_id
               - column:
                   name: starts_at
+  - include:
+      file: db/changelog/db.changelog-accounts.yaml
