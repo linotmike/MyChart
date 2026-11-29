@@ -2,9 +2,9 @@
 
 MyChart is intended to become an Ethiopia-focused care-management platform that connects medical providers and patients. The current proposed model has provider accounts invite patients to create accounts; the first product workflow is appointments. Low-bandwidth connections and shared devices are known design constraints.
 
-The code currently contains a local-only patient, encounter, and appointment API prototype, a read-only frontend dashboard, and an initial backend account/session foundation. It is not a deployable service.
+The code currently contains a local-only clinical API prototype, a provider-onboarding frontend, administrator application review, provider-account linking, and a backend account/session foundation. It is not a deployable service.
 
-The authentication foundation supports a privately provisioned platform administrator and CSRF-protected session login/sign-out. Clinical endpoints are deliberately denied to every account until record-level authorization is implemented; login does not unlock the old prototype dashboard. Provider approvals, invitations, account linking, and frontend login are not implemented.
+The authentication foundation supports a privately provisioned platform administrator and CSRF-protected session login/sign-out. Provider applications create disabled accounts; administrator approval creates a linked provider record and enables login. Clinical endpoints remain denied to every account until record-level authorization exists. Patient invitations, patient-account linking, staff assignments, and clinical permissions are not implemented.
 
 ## Requirements
 
@@ -83,7 +83,10 @@ administrator email and read `MYCHART_BOOTSTRAP_PASSWORD` privately using the
 12 characters and at most 72 UTF-8 bytes. Start the backend once, then remove
 both bootstrap variables from your shell immediately. A restart with bootstrap
 variables still set fails rather than resetting an existing password. There is
-no public registration endpoint, default account, or checked-in password.
+no unrestricted registration endpoint, default account, or checked-in password.
+Provision the administrator **before** accepting applications; the application
+endpoint returns HTTP 409 until an enabled platform administrator exists, so an
+applicant cannot occupy the first account and block administrator bootstrap.
 
 The local session API uses Spring Security form login, **not JSON credentials**:
 
@@ -102,12 +105,12 @@ Cookies are HttpOnly, SameSite=Strict, and cookie-only (no URL session IDs).
 Secure cookies are the default; only loopback local HTTP disables Secure.
 CSRF protection remains enabled. Authentication responses are not cacheable.
 Password recovery, brute-force/rate-limit protections, distributed sessions,
-provider approvals, invitations, and frontend login remain future work.
+patient invitations, staff assignments, and clinical permissions remain future work.
 This is a local foundation, not production authentication certification.
 
 Before any real-world pilot in Ethiopia, confirm applicable health-data, privacy, hosting, and operational requirements with qualified local stakeholders. This prototype does not claim regulatory compliance.
 
-## Local provider dashboard
+## Local provider onboarding
 
 The React/TypeScript frontend is in `frontend/` and needs Node.js and npm. Start the backend with the local profile, then in a second terminal run:
 
@@ -117,7 +120,42 @@ npm install
 npm run dev
 ```
 
-Open the localhost URL printed by Vite. Its local-only development proxy forwards `/api` requests to `127.0.0.1:8080`; do not expose this proxy or backend to a network. The dashboard was built to show providers, upcoming appointments, and all local patients, but these calls are now intentionally blocked. It has no login screen or provider-scoped patient access yet. Use synthetic data only. Run `npm run build` in `frontend/` to type-check and build the UI.
+Open the localhost URL printed by Vite. Its local-only development proxy forwards `/api` requests to `127.0.0.1:8080`; do not expose this proxy or backend to a network. Use one consistent hostname/origin throughout for session cookies. The frontend now opens the provider application and sign-in screen. A signed-in administrator can review pending/approved/denied applications; an approved provider sees only their linked provider metadata. The previous clinical dashboard remains in the source but is not mounted or accessible. Run `npm run build` in `frontend/` to type-check and build the UI.
+
+### Provider application workflow
+
+- Apply with a synthetic email, password, and display name. Email is normalized
+  to lowercase and must be unique across accounts/applications. Passwords use
+  the same 12-character minimum and 72-UTF-8-byte maximum as bootstrap.
+- The backend always creates a disabled `PROVIDER` account, regardless of
+  client-supplied role/enabled fields. Pending and denied applicants cannot log
+  in; login returns the same generic invalid-credentials response.
+- Only an enabled platform administrator can approve or deny. Approval
+  transactionally creates a new provider record, uniquely links its account,
+  enables login, and records the reviewer/time. Denial requires a reason and
+  leaves the account disabled. Review operations lock the application row;
+  decisions are final, and repeated/conflicting reviews return HTTP 409.
+- Existing synthetic providers are not automatically linked or matched by name.
+  New approval creates a new provider; unlinked legacy records remain unchanged.
+- This is not medical credential verification or verified email ownership.
+  There are no license checks, email delivery, decision notifications, appeals,
+  or resubmission flows yet. Do not use real applications or clinical data.
+
+All POST requests require a session cookie and a fresh CSRF token, including
+anonymous application submission. JSON application/review endpoints:
+
+| Endpoint | Access | Result |
+| --- | --- | --- |
+| `POST /api/v1/onboarding/provider-applications` | Local anonymous | HTTP 201 with pending application metadata |
+| `GET /api/v1/onboarding/provider-applications?status=PENDING&page=0&size=20` | Platform administrator | Paginated review list; status can be PENDING, APPROVED, or DENIED; size 1-100 |
+| `POST /api/v1/onboarding/provider-applications/{id}/approve` | Platform administrator | Approved application metadata |
+| `POST /api/v1/onboarding/provider-applications/{id}/deny` | Platform administrator | Denied metadata; body `{"reason":"Synthetic review incomplete"}` |
+| `GET /api/v1/onboarding/provider` | Approved provider | Only the signed-in account's provider ID and display name |
+
+The application body is `{"email":"provider@example.test","password":"synthetic application password","displayName":"Synthetic Provider"}`.
+No password or password hash is returned. The review list includes applicant
+email and audit metadata, but never patient information. All clinical endpoints,
+Swagger, and non-local HTTP access remain denied.
 
 ## Related project reviewed
 
@@ -189,7 +227,7 @@ To book a returned slot, send the slot's `startsAt` instant:
 }
 ```
 
-Before granting access to these controllers, implement and test provider approvals, patient invitations/account linking, explicit staff assignments, and organization- and patient-level authorization. Then connect frontend login and the scoped appointment workflow. Appointment rescheduling, staff confirmation/override, and notifications are not implemented. Design the eventual client for low-bandwidth use and shared devices. Deletion, chart updates, medications, allergies, and clinical notes are intentionally out of scope until their data and access requirements are agreed.
+Before granting access to these controllers, implement and test patient invitations/account linking, explicit staff assignments, and organization- and patient-level authorization. Then connect the scoped appointment workflow to the authenticated frontend. Appointment rescheduling, staff confirmation/override, and notifications are not implemented. Design the eventual client for low-bandwidth use and shared devices. Deletion, chart updates, medications, allergies, and clinical notes are intentionally out of scope until their data and access requirements are agreed.
 
 ## Tests
 
@@ -199,16 +237,20 @@ Run the test suite with:
 .\mvnw.cmd test
 ```
 
-To run the checks that do not need a database:
+To run the checks that do not need an external database:
 
 ```powershell
-.\mvnw.cmd test '-Dtest=*ServiceTest,PasswordHasherTest,AuthenticationControllerTest,NonLocalSecurityTest,AccountMigrationTest'
+.\mvnw.cmd test '-Dtest=*ServiceTest,PasswordHasherTest,AuthenticationControllerTest,NonLocalSecurityTest,AccountMigrationTest,ProviderOnboardingIntegrationTest'
 ```
 
 Authentication HTTP tests use the real Spring Security filter chain with a mocked
 account repository; migration tests parse both engine changelogs and generate
-account-table SQL without connecting to a database. They do not verify live
-database persistence or deployed cookie/timeout behavior. The appointment-flow
+account/onboarding SQL without connecting to a database. The onboarding
+integration tests start the real application with a dedicated in-memory H2
+database, run Liquibase and schema validation, and verify account persistence,
+approval/denial, role restrictions, provider linking, and approval rollback.
+H2 is test-only and is not evidence of live MySQL/PostgreSQL compatibility or
+deployed cookie/timeout behavior. The appointment-flow
 integration test explicitly excludes security filters to test the scheduling
 prototype alone; it is not proof that those HTTP endpoints are accessible.
 

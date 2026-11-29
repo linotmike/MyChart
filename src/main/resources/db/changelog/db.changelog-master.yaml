@@ -3,3 +3,5 @@ databaseChangeLog:
       file: db/changelog/db.changelog-core.yaml
   - include:
       file: db/changelog/db.changelog-accounts.yaml
+  - include:
+      file: db/changelog/db.changelog-provider-onboarding.yaml

@@ -1,0 +1,98 @@
+databaseChangeLog:
+  - property:
+      name: onboardingIdType
+      value: BINARY(16)
+      dbms: mysql
+  - property:
+      name: onboardingIdType
+      value: UUID
+      dbms: postgresql,h2
+  - property:
+      name: onboardingInstantType
+      value: DATETIME(6)
+      dbms: mysql
+  - property:
+      name: onboardingInstantType
+      value: TIMESTAMP WITH TIME ZONE
+      dbms: postgresql,h2
+  - changeSet:
+      id: 8-provider-account-link
+      author: mychart
+      changes:
+        - addColumn:
+            tableName: accounts
+            columns:
+              - column:
+                  name: enabled
+                  type: BOOLEAN
+                  defaultValueBoolean: true
+                  constraints:
+                    nullable: false
+        - addColumn:
+            tableName: providers
+            columns:
+              - column:
+                  name: account_id
+                  type: ${onboardingIdType}
+                  constraints:
+                    unique: true
+                    uniqueConstraintName: uk_providers_account
+                    foreignKeyName: fk_providers_account
+                    references: accounts(id)
+  - changeSet:
+      id: 9-create-provider-applications
+      author: mychart
+      changes:
+        - createTable:
+            tableName: provider_applications
+            columns:
+              - column:
+                  name: id
+                  type: ${onboardingIdType}
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: account_id
+                  type: ${onboardingIdType}
+                  constraints:
+                    nullable: false
+                    unique: true
+                    uniqueConstraintName: uk_provider_applications_account
+                    foreignKeyName: fk_provider_applications_account
+                    references: accounts(id)
+              - column:
+                  name: display_name
+                  type: VARCHAR(120)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: status
+                  type: VARCHAR(20)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: submitted_at
+                  type: ${onboardingInstantType}
+                  constraints:
+                    nullable: false
+              - column:
+                  name: reviewed_by
+                  type: ${onboardingIdType}
+                  constraints:
+                    foreignKeyName: fk_provider_applications_reviewer
+                    references: accounts(id)
+              - column:
+                  name: reviewed_at
+                  type: ${onboardingInstantType}
+              - column:
+                  name: denial_reason
+                  type: VARCHAR(500)
+        - createIndex:
+            tableName: provider_applications
+            indexName: idx_provider_applications_status_time
+            columns:
+              - column:
+                  name: status
+              - column:
+                  name: submitted_at

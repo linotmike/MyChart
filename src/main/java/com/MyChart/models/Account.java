@@ -29,13 +29,21 @@ public class Account {
     @Column(nullable = false, length = 30)
     private AccountRole role;
 
+    @Column(nullable = false)
+    private boolean enabled = true;
+
     protected Account() {
     }
 
     public Account(String email, String passwordHash, AccountRole role) {
+        this(email, passwordHash, role, true);
+    }
+
+    public Account(String email, String passwordHash, AccountRole role, boolean enabled) {
         this.email = email;
         this.passwordHash = passwordHash;
         this.role = role;
+        this.enabled = enabled;
     }
 
     public String getEmail() {
@@ -48,5 +56,13 @@ public class Account {
 
     public AccountRole getRole() {
         return role;
+    }
+
+    public boolean isEnabled() {
+        return enabled;
+    }
+
+    public void enable() {
+        enabled = true;
     }
 }

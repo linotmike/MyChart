@@ -22,6 +22,36 @@ class AccountMigrationTest {
         assertAccountSql(new PostgresDatabase(), "postgresql", "UUID");
     }
 
+    @Test
+    void onboardingMigrationDefinesUniqueAccountLinksAndReviewAuditForBothEngines() throws Exception {
+        assertOnboardingSql(new MySQLDatabase(), "mysql", "BINARY(16)", "DATETIME(6)");
+        assertOnboardingSql(new PostgresDatabase(), "postgresql", "UUID", "TIMESTAMP WITH TIME ZONE");
+    }
+
+    private void assertOnboardingSql(Database database, String platform, String idType, String instantType)
+            throws Exception {
+        try (var resources = new ClassLoaderResourceAccessor()) {
+            String path = "db/changelog/db.changelog-" + platform + ".yaml";
+            var changelog = ChangeLogParserFactory.getInstance().getParser(path, resources)
+                    .parse(path, new ChangeLogParameters(database), resources);
+            String sql = changelog.getChangeSets().stream()
+                    .filter(changeSet -> changeSet.getId().equals("8-provider-account-link")
+                            || changeSet.getId().equals("9-create-provider-applications"))
+                    .flatMap(changeSet -> changeSet.getChanges().stream())
+                    .flatMap(change -> Arrays.stream(change.generateStatements(database)))
+                    .flatMap(statement -> Arrays.stream(
+                            SqlGeneratorFactory.getInstance().generateSql(statement, database)))
+                    .map(statement -> statement.toSql().toUpperCase())
+                    .collect(Collectors.joining("\n"));
+            assertTrue(sql.contains("ACCOUNT_ID " + idType), sql);
+            assertTrue(sql.contains("REVIEWED_AT " + instantType), sql);
+            assertTrue(sql.contains("FK_PROVIDERS_ACCOUNT"), sql);
+            assertTrue(sql.contains("UK_PROVIDERS_ACCOUNT"), sql);
+            assertTrue(sql.contains("FK_PROVIDER_APPLICATIONS_REVIEWER"), sql);
+            assertTrue(sql.contains("UK_PROVIDER_APPLICATIONS_ACCOUNT"), sql);
+        }
+    }
+
     private void assertAccountSql(Database database, String platform, String idType) throws Exception {
         try (var resources = new ClassLoaderResourceAccessor()) {
             String path = "db/changelog/db.changelog-" + platform + ".yaml";
