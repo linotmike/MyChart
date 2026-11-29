@@ -1,9 +1,8 @@
 spring:
   datasource:
     url: ${MYCHART_DB_URL}
-    username: ${MYCHART_DB_USERNAME}
+    username: ${MYCHART_DB_USER}
     password: ${MYCHART_DB_PASSWORD}
-    driver-class-name: com.mysql.cj.jdbc.Driver
 
   jpa:
     hibernate:
@@ -17,7 +16,7 @@ spring:
 
   liquibase:
     enabled: true
-    change-log: classpath:/db/changelog/db.changelog-master.yaml
+    change-log: classpath:/db/changelog/db.changelog-${MYCHART_DB_PLATFORM:mysql}.yaml
 
 server:
   port: ${SERVER_PORT:8080}

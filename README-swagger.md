@@ -3,7 +3,11 @@
 This project uses springdoc-openapi to provide OpenAPI docs and the Swagger UI.
 
 Where to access
-- After starting the application (e.g. `./mvnw spring-boot:run`), the Swagger UI is available at:
+- Swagger routes are currently denied by the security filter chain while
+  clinical authorization is being implemented. Login does not grant access.
+  Do not disable security to expose the documentation or prototype APIs.
+- Once a future authorization milestone explicitly permits documentation access,
+  the configured Swagger UI routes are:
   - http://localhost:8080/swagger-ui.html
   - or http://localhost:8080/swagger-ui/index.html
 

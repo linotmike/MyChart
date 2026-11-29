@@ -1,15 +1,19 @@
 spring:
   datasource:
-    url: ${MYCHART_DB_URL:jdbc:mysql://localhost:3306/mychart?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC}
-    username: ${MYCHART_DB_USERNAME:mychart_user}
-    password: ${MYCHART_DB_PASSWORD:mychart_password}
-    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: ${MYCHART_DB_URL:jdbc:mysql://localhost:3306/mychart_db?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true}
+    username: ${MYCHART_DB_USER}
+    password: ${MYCHART_DB_PASSWORD}
+
+  data:
+    redis:
+      host: localhost
+      port: 6379
+      timeout: 2s
 
   jpa:
     hibernate:
       ddl-auto: validate
-    open-in-view: false
-    show-sql: true
+    show-sql: false
     properties:
       hibernate:
         format_sql: true
@@ -18,10 +22,12 @@ spring:
 
   liquibase:
     enabled: true
-    change-log: classpath:/db/changelog/db.changelog-master.yaml
+    change-log: classpath:/db/changelog/db.changelog-${MYCHART_DB_PLATFORM:mysql}.yaml
 
-springdoc:
-  api-docs:
-    enabled: true
-  swagger-ui:
-    enabled: true
+server:
+  port: 8080
+  address: 127.0.0.1
+  servlet:
+    session:
+      cookie:
+        secure: false

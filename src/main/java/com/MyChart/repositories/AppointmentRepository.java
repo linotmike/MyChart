@@ -1,0 +1,41 @@
+package com.MyChart.repositories;
+
+import com.MyChart.models.Appointment;
+import com.MyChart.models.AppointmentStatus;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+public interface AppointmentRepository extends JpaRepository<Appointment, UUID> {
+
+    List<Appointment> findByPatient_IdOrderByStartsAtDesc(UUID patientId);
+
+    List<Appointment> findByProvider_IdOrderByStartsAtAsc(UUID providerId);
+
+    List<Appointment> findByProvider_IdAndStatusAndStartsAtLessThanAndEndsAtGreaterThan(
+            UUID providerId,
+            AppointmentStatus status,
+            Instant dayEnd,
+            Instant dayStart
+    );
+
+    Optional<Appointment> findByIdAndPatient_Id(UUID appointmentId, UUID patientId);
+
+    @Query("""
+            select count(a) > 0 from Appointment a
+            where a.provider.id = :providerId
+              and a.status = com.MyChart.models.AppointmentStatus.SCHEDULED
+              and a.startsAt < :endsAt
+              and a.endsAt > :startsAt
+            """)
+    boolean existsScheduledOverlap(
+            @Param("providerId") UUID providerId,
+            @Param("startsAt") Instant startsAt,
+            @Param("endsAt") Instant endsAt
+    );
+}

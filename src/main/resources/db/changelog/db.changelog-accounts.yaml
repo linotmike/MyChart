@@ -1,0 +1,39 @@
+databaseChangeLog:
+  - property:
+      name: accountIdType
+      value: BINARY(16)
+      dbms: mysql
+  - property:
+      name: accountIdType
+      value: UUID
+      dbms: postgresql,h2
+  - changeSet:
+      id: 7-create-accounts
+      author: mychart
+      changes:
+        - createTable:
+            tableName: accounts
+            columns:
+              - column:
+                  name: id
+                  type: ${accountIdType}
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: email
+                  type: VARCHAR(254)
+                  constraints:
+                    nullable: false
+                    unique: true
+                    uniqueConstraintName: uk_accounts_email
+              - column:
+                  name: password_hash
+                  type: VARCHAR(255)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: role
+                  type: VARCHAR(30)
+                  constraints:
+                    nullable: false

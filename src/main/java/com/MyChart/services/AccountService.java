@@ -1,0 +1,80 @@
+package com.MyChart.services;
+
+import com.MyChart.models.Account;
+import com.MyChart.models.AccountRole;
+import com.MyChart.exceptions.ConflictException;
+import com.MyChart.repositories.AccountRepository;
+import com.MyChart.utils.PasswordHasher;
+import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
+import org.springframework.security.core.userdetails.User;
+import org.springframework.security.core.userdetails.UserDetails;
+import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.validation.annotation.Validated;
+
+import java.util.Locale;
+
+@Service
+@Validated
+public class AccountService implements UserDetailsService {
+
+    private final AccountRepository accountRepository;
+    private final PasswordHasher passwordHasher;
+
+    public AccountService(AccountRepository accountRepository, PasswordHasher passwordHasher) {
+        this.accountRepository = accountRepository;
+        this.passwordHasher = passwordHasher;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public UserDetails loadUserByUsername(String email) {
+        Account account = accountRepository.findByEmail(normalizeEmail(email))
+                .orElseThrow(() -> new UsernameNotFoundException("Invalid credentials"));
+        return User.withUsername(account.getEmail())
+                .password(account.getPasswordHash())
+                .roles(account.getRole().name())
+                .disabled(!account.isEnabled())
+                .build();
+    }
+
+    @Transactional
+    public Account createProviderApplicant(
+            @NotBlank @Email @Size(max = 254) String email,
+            @NotBlank @Size(min = 12) String password
+    ) {
+        if (!accountRepository.existsByRoleAndEnabledTrue(AccountRole.PLATFORM_ADMIN)) {
+            throw new ConflictException("Provision the local platform administrator before accepting applications");
+        }
+        String normalizedEmail = normalizeEmail(email);
+        if (accountRepository.findByEmail(normalizedEmail).isPresent()) {
+            throw new ConflictException("An account or application already exists for this email");
+        }
+        return accountRepository.saveAndFlush(new Account(
+                normalizedEmail, passwordHasher.hash(password), AccountRole.PROVIDER, false));
+    }
+
+    @Transactional
+    public void provisionPlatformAdministrator(
+            @NotBlank @Email @Size(max = 254) String email,
+            @NotBlank @Size(min = 12) String password
+    ) {
+        String normalizedEmail = normalizeEmail(email);
+        if (accountRepository.findByEmail(normalizedEmail).isPresent()) {
+            throw new IllegalStateException("Bootstrap account already exists; remove bootstrap settings");
+        }
+        if (accountRepository.count() != 0) {
+            throw new IllegalStateException("Bootstrap is allowed only before any accounts exist");
+        }
+        accountRepository.save(new Account(
+                normalizedEmail, passwordHasher.hash(password), AccountRole.PLATFORM_ADMIN));
+    }
+
+    private String normalizeEmail(String email) {
+        return email.trim().toLowerCase(Locale.ROOT);
+    }
+}
