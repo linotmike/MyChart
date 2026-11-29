@@ -15,6 +15,8 @@ public interface ProviderRepository extends JpaRepository<Provider, UUID> {
 
     List<Provider> findAllByOrderByDisplayNameAsc();
 
+    Optional<Provider> findByAccount_Email(String email);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select p from Provider p where p.id = :id")
     Optional<Provider> findByIdForUpdate(@Param("id") UUID id);

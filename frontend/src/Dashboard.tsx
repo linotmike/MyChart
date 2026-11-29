@@ -89,7 +89,7 @@ export function Dashboard() {
       <main id="overview">
         <div className="topbar"><span>Provider workspace <span className="topbar-separator">/</span> Overview</span><span className="prototype-label">LOCAL PROTOTYPE</span></div>
         <div className="content">
-          <div className="notice" role="note"><strong>For development only.</strong> No login or access controls are in place. Use synthetic data on this computer only.</div>
+          <div className="notice" role="note"><strong>For development only.</strong> This legacy clinical dashboard is blocked until patient and staff permissions are implemented. Use synthetic data only.</div>
           <header className="page-heading">
             <div><p className="eyebrow">YOUR WORKSPACE</p><h1>Provider overview</h1><p className="subtitle">A little more clarity for your day of care.</p></div>
             <button className="button secondary" onClick={() => setRefresh((value) => value + 1)}>↻ <span>Refresh data</span></button>

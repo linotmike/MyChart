@@ -2,6 +2,7 @@ package com.MyChart.services;
 
 import com.MyChart.models.Account;
 import com.MyChart.models.AccountRole;
+import com.MyChart.exceptions.ConflictException;
 import com.MyChart.repositories.AccountRepository;
 import com.MyChart.utils.PasswordHasher;
 import jakarta.validation.constraints.Email;
@@ -37,7 +38,24 @@ public class AccountService implements UserDetailsService {
         return User.withUsername(account.getEmail())
                 .password(account.getPasswordHash())
                 .roles(account.getRole().name())
+                .disabled(!account.isEnabled())
                 .build();
+    }
+
+    @Transactional
+    public Account createProviderApplicant(
+            @NotBlank @Email @Size(max = 254) String email,
+            @NotBlank @Size(min = 12) String password
+    ) {
+        if (!accountRepository.existsByRoleAndEnabledTrue(AccountRole.PLATFORM_ADMIN)) {
+            throw new ConflictException("Provision the local platform administrator before accepting applications");
+        }
+        String normalizedEmail = normalizeEmail(email);
+        if (accountRepository.findByEmail(normalizedEmail).isPresent()) {
+            throw new ConflictException("An account or application already exists for this email");
+        }
+        return accountRepository.saveAndFlush(new Account(
+                normalizedEmail, passwordHasher.hash(password), AccountRole.PROVIDER, false));
     }
 
     @Transactional

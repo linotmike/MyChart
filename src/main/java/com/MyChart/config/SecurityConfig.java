@@ -12,12 +12,14 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 
 import java.io.IOException;
 
 @Configuration
+@EnableMethodSecurity
 public class SecurityConfig {
 
     @Bean
@@ -51,6 +53,12 @@ public class SecurityConfig {
             http.authorizeHttpRequests(access -> access
                             .requestMatchers(HttpMethod.GET, "/api/v1/auth/csrf").permitAll()
                             .requestMatchers(HttpMethod.POST, "/api/v1/auth/login").permitAll()
+                            .requestMatchers(HttpMethod.POST, "/api/v1/onboarding/provider-applications").permitAll()
+                            .requestMatchers(HttpMethod.GET, "/api/v1/onboarding/provider").hasRole("PROVIDER")
+                            .requestMatchers(HttpMethod.GET, "/api/v1/onboarding/provider-applications")
+                                .hasRole("PLATFORM_ADMIN")
+                            .requestMatchers(HttpMethod.POST, "/api/v1/onboarding/provider-applications/*/approve",
+                                    "/api/v1/onboarding/provider-applications/*/deny").hasRole("PLATFORM_ADMIN")
                             .requestMatchers("/api/v1/auth/me").authenticated()
                             .anyRequest().denyAll())
                     .formLogin(login -> login
