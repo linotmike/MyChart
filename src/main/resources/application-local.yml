@@ -1,9 +1,8 @@
 spring:
   datasource:
-    url: jdbc:postgresql://localhost:5432/mychart_db
-    username: mychart_user
-    password: mychart2025@password
-    driver-class-name: org.postgresql.Driver
+    url: ${MYCHART_DB_URL:jdbc:mysql://localhost:3306/mychart_db?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true}
+    username: ${MYCHART_DB_USER}
+    password: ${MYCHART_DB_PASSWORD}
 
   data:
     redis:
@@ -13,15 +12,22 @@ spring:
 
   jpa:
     hibernate:
-      ddl-auto: update
-    show-sql: true
+      ddl-auto: validate
+    show-sql: false
     properties:
       hibernate:
         format_sql: true
+        jdbc:
+          time_zone: UTC
 
   liquibase:
     enabled: true
-    change-log: classpath:/db/changelog/db.changelog-dev.yaml
+    change-log: classpath:/db/changelog/db.changelog-${MYCHART_DB_PLATFORM:mysql}.yaml
 
 server:
   port: 8080
+  address: 127.0.0.1
+  servlet:
+    session:
+      cookie:
+        secure: false
