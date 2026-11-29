@@ -1,0 +1,51 @@
+package com.MyChart.services;
+
+import com.MyChart.exceptions.ServiceUnavailableException;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.mail.SimpleMailMessage;
+import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.stereotype.Service;
+
+import java.net.URI;
+import java.time.Instant;
+
+@Service
+public class EmailService {
+    private final JavaMailSender sender;
+    private final String host;
+    private final String from;
+    private final URI frontend;
+
+    public EmailService(JavaMailSender sender, @Value("${spring.mail.host:}") String host,
+            @Value("${mychart.mail.from:}") String from, @Value("${mychart.frontend-url}") URI frontend) {
+        this.sender = sender;
+        this.host = host;
+        this.from = from;
+        this.frontend = frontend;
+        if (frontend.getHost() == null || frontend.getFragment() != null || frontend.getUserInfo() != null
+                || !("https".equals(frontend.getScheme()) || "http".equals(frontend.getScheme())
+                    && ("127.0.0.1".equals(frontend.getHost()) || "localhost".equals(frontend.getHost())))) {
+            throw new IllegalArgumentException("Frontend URL must use HTTPS, or HTTP on loopback without credentials or a fragment");
+        }
+    }
+
+    public void requireConfigured() {
+        if (host.isBlank() || from.isBlank()) {
+            throw new ServiceUnavailableException("Invitation email is not configured. Set SMTP host and sender address.");
+        }
+    }
+
+    public void sendInvitation(String to, String token, Instant expiresAt) {
+        requireConfigured();
+        SimpleMailMessage message = new SimpleMailMessage();
+        message.setFrom(from);
+        message.setTo(to);
+        message.setSubject("Your MyChart invitation");
+        message.setText("You have been invited to MyChart.\n\nAccept your invitation:\n"
+                + frontend + "#invite=" + token + "\n\nThis single-use link expires at " + expiresAt
+                + " (UTC). Enter this email address when accepting. For an existing account, use its current password."
+                + "\n\nDo not forward this link. If you did not expect an invitation, ignore this email."
+                + "\n\nThis local prototype must only be used with synthetic data.");
+        sender.send(message);
+    }
+}

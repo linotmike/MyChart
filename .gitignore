@@ -31,3 +31,14 @@ build/
 
 ### VS Code ###
 .vscode/
+
+### Local planning documents ###
+/MyChart-Improvement-Plan.rtf
+/MyChart-Progress-and-Next-Steps.docx
+
+### Local credentials ###
+.env
+.env.*
+application-secrets.yml
+application-secrets.yaml
+application-secrets.properties

@@ -8,6 +8,8 @@ export interface Patient {
   givenName: string;
   familyName: string;
   dateOfBirth: string;
+  ownerProviderId: string | null;
+  accountLinked: boolean;
 }
 
 export interface Page<T> {
@@ -88,11 +90,11 @@ async function read<T>(path: string, signal?: AbortSignal): Promise<T> {
   return (await request(path, { signal })).json() as Promise<T>;
 }
 
-async function mutate(path: string, body?: BodyInit, contentType?: string): Promise<Response> {
+async function mutate(path: string, body?: BodyInit, contentType?: string, method = 'POST'): Promise<Response> {
   const token = await read<{ headerName: string; token: string }>('/api/v1/auth/csrf');
   const headers = new Headers({ [token.headerName]: token.token });
   if (contentType) headers.set('Content-Type', contentType);
-  return request(path, { method: 'POST', headers, body });
+  return request(path, { method, headers, body });
 }
 
 export const onboardingApi = {
@@ -122,4 +124,66 @@ export const onboardingApi = {
       JSON.stringify({ reason }), 'application/json');
   },
   provider: (signal: AbortSignal) => read<Provider>('/api/v1/onboarding/provider', signal),
+};
+
+export interface Encounter {
+  id: string;
+  encounterAt: string;
+  visitType: string;
+  status: 'SCHEDULED' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED';
+}
+
+export interface AvailabilityWindow {
+  dayOfWeek: string;
+  startTime: string;
+  endTime: string;
+}
+
+export interface Slot { startsAt: string; endsAt: string }
+export interface Staff { id: string; email: string; assigned: boolean }
+export interface InvitationReceipt { id: string; expiresAt: string; deliveryStatus: string }
+
+async function change(path: string, body?: unknown, method = 'POST'): Promise<void> {
+  await mutate(path, body === undefined ? undefined : JSON.stringify(body),
+    body === undefined ? undefined : 'application/json', method);
+}
+
+export const careApi = {
+  context: (signal: AbortSignal) => read<{ providers: Provider[] }>('/api/v1/access/context', signal),
+  patients: api.patients,
+  directory: api.providers,
+  createPatient: (givenName: string, familyName: string, dateOfBirth: string) =>
+    change('/api/v1/patients', { givenName, familyName, dateOfBirth }),
+  patientProviders: (id: string, signal: AbortSignal) => read<Provider[]>(`/api/v1/access/patients/${id}/providers`, signal),
+  bookingProviders: (id: string, signal: AbortSignal) => read<Provider[]>(`/api/v1/access/patients/${id}/booking-providers`, signal),
+  share: (patient: string, provider: string, remove = false) =>
+    change(`/api/v1/access/patients/${patient}/providers/${provider}`, undefined, remove ? 'DELETE' : 'PUT'),
+  staff: (patient: string | null, signal: AbortSignal) =>
+    read<Staff[]>(`/api/v1/access/staff${patient ? `?patientId=${patient}` : ''}`, signal),
+  assign: (patient: string, staff: string, remove = false) =>
+    change(`/api/v1/access/patients/${patient}/staff/${staff}`, undefined, remove ? 'DELETE' : 'PUT'),
+  revokeStaff: (staff: string) => change(`/api/v1/access/staff/${staff}`, undefined, 'DELETE'),
+  invite: async (email: string, patient?: string): Promise<InvitationReceipt> =>
+    (await mutate(`/api/v1/invitations/${patient ? `patients/${patient}` : 'staff'}`,
+      JSON.stringify({ email }), 'application/json')).json() as Promise<InvitationReceipt>,
+  accept: (token: string, email: string, password: string) =>
+    change('/api/v1/invitations/accept', { token, email, password }),
+  encounters: (patient: string, page: number, signal: AbortSignal) =>
+    read<Page<Encounter>>(`/api/v1/patients/${patient}/encounters?page=${page}&size=10`, signal),
+  createEncounter: (patient: string, encounterAt: string, visitType: string) =>
+    change(`/api/v1/patients/${patient}/encounters`, { encounterAt, visitType, status: 'COMPLETED' }),
+  appointments: (patient: string, signal: AbortSignal) => read<Appointment[]>(`/api/v1/patients/${patient}/appointments`, signal),
+  book: (patient: string, providerId: string, startsAt: string) =>
+    change(`/api/v1/patients/${patient}/appointments`, { providerId, startsAt }),
+  cancel: (patient: string, appointment: string) => change(`/api/v1/patients/${patient}/appointments/${appointment}/cancel`),
+  reschedule: (patient: string, appointment: string, startsAt: string) =>
+    change(`/api/v1/patients/${patient}/appointments/${appointment}/reschedule`, { startsAt }),
+  availability: (provider: string, signal: AbortSignal) =>
+    read<AvailabilityWindow[]>(`/api/v1/providers/${provider}/availability`, signal),
+  replaceAvailability: (provider: string, windows: AvailabilityWindow[]) =>
+    change(`/api/v1/providers/${provider}/availability`, { windows }, 'PUT'),
+  timeOff: (provider: string, startsAt: string, endsAt: string) =>
+    change(`/api/v1/providers/${provider}/time-off`, { startsAt, endsAt }),
+  slots: (provider: string, date: string, signal: AbortSignal) =>
+    read<Slot[]>(`/api/v1/providers/${provider}/available-slots?date=${encodeURIComponent(date)}`, signal),
 };

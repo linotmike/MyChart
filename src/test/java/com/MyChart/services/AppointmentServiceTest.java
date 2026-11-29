@@ -52,6 +52,8 @@ class AppointmentServiceTest {
 
     @Mock
     private ProviderTimeOffRepository timeOffRepository;
+    @Mock
+    private ClinicalAccess access;
 
     private AppointmentService appointmentService;
 
@@ -63,6 +65,7 @@ class AppointmentServiceTest {
                 providerRepository,
                 availabilityRepository,
                 timeOffRepository,
+                access,
                 "Africa/Addis_Ababa",
                 30
         );

@@ -2,9 +2,9 @@
 
 MyChart is intended to become an Ethiopia-focused care-management platform that connects medical providers and patients. The current proposed model has provider accounts invite patients to create accounts; the first product workflow is appointments. Low-bandwidth connections and shared devices are known design constraints.
 
-The code currently contains a local-only clinical API prototype, a provider-onboarding frontend, administrator application review, provider-account linking, and a backend account/session foundation. It is not a deployable service.
+The code contains a local-only care workspace, administrator application review, provider-account linking, emailed patient/staff invitations, explicit care-team grants, and record-level clinical authorization. It is not a deployable service.
 
-The authentication foundation supports a privately provisioned platform administrator and CSRF-protected session login/sign-out. Provider applications create disabled accounts; administrator approval creates a linked provider record and enables login. Clinical endpoints remain denied to every account until record-level authorization exists. Patient invitations, patient-account linking, staff assignments, and clinical permissions are not implemented.
+The authentication foundation supports a privately provisioned platform administrator and CSRF-protected session login/sign-out. Provider applications create disabled accounts; administrator approval creates a linked provider record and enables login. Clinical endpoints now require both an allowed role and database-backed patient/provider permissions. Platform administrators cannot access clinical records.
 
 ## Requirements
 
@@ -53,6 +53,29 @@ try {
 
 The default connection is `localhost:3306/mychart_db`. Set `MYCHART_DB_URL` to a MySQL JDBC URL if your local server uses a different address or port. For development and production profiles, `MYCHART_DB_URL` must be supplied. The checked-in configuration uses `MYCHART_DB_USER` and `MYCHART_DB_PASSWORD` placeholders; the standard Spring environment variables above override datasource settings in all profiles. Configure the JDBC connection's session timezone as UTC; the default local URL does so. Remove the password from your shell when finished with `Remove-Item Env:SPRING_DATASOURCE_PASSWORD`.
 
+### Private email configuration
+
+SMTP settings use backend environment variables only: `MYCHART_SMTP_HOST`,
+`MYCHART_SMTP_PORT` (default 587), `MYCHART_SMTP_USERNAME`,
+`MYCHART_SMTP_PASSWORD`, and `MYCHART_MAIL_FROM`. Set these privately in the
+backend process environment; never put real usernames or passwords in tracked
+configuration, frontend/Vite variables, scripts, or chat. Use the secure password
+prompt pattern above for `MYCHART_SMTP_PASSWORD` and clear it when finished.
+No credentials are copied from the separate CMS project.
+
+Set `MYCHART_FRONTEND_URL` to the invitation-acceptance origin (default
+`http://127.0.0.1:5173`). HTTPS is required except for localhost/127.0.0.1 HTTP.
+SMTP requires authentication and STARTTLS, with five-second connection/read/write
+timeouts. Missing configuration or SMTP failure returns HTTP 503; failed-send
+invitations are revoked. SMTP acceptance is not proof of inbox delivery. There
+is no durable outbox, automatic retry, or bounce processing yet.
+
+Local `.env` files and `application-secrets.*` configuration files are ignored by
+Git. Spring Boot does not automatically load `.env` files; use process environment
+variables or explicitly configure an external, ignored secrets file. The local
+improvement plan and progress report are also ignored and must remain untracked.
+Ignoring a file does not remove previously committed copies from Git history.
+
 ### Using PostgreSQL instead
 
 The application includes both JDBC drivers. For a PostgreSQL development database, set these variables alongside its own username and password before running Maven:
@@ -64,7 +87,7 @@ $env:MYCHART_DB_URL = "jdbc:postgresql://localhost:5432/mychart_db"
 
 `MYCHART_DB_PLATFORM` selects the Liquibase changelog and must match the database in `MYCHART_DB_URL`: use `mysql` (the default) or `postgresql`. Spring Boot selects the driver from the JDBC URL. Each database has its own changelog: future schema changes must be added to both and tested against both engines. Changing these settings **does not migrate data** between databases; moving existing records requires a separately planned and verified data migration. PostgreSQL startup and schema validation have not yet been tested on this project.
 
-The default `local` profile binds the server to `127.0.0.1:8080` and runs the selected Liquibase migrations on startup. Hibernate validates the schema; it does not create or update tables. API controllers are active only under the `local` profile. The session endpoints are available locally; all clinical endpoints are denied pending authorization. Non-local profiles deny all HTTP requests. Use synthetic data on a trusted local machine only; do not expose this profile to a network or use it for real patient information.
+The default `local` profile binds the server to `127.0.0.1:8080` and runs the selected Liquibase migrations on startup. Hibernate validates the schema; it does not create or update tables. API controllers are active only under the `local` profile. Clinical endpoints are permission-scoped; Swagger remains denied. Non-local profiles deny all HTTP requests. Use synthetic data on a trusted local machine only; do not expose this profile to a network or use it for real patient information.
 
 ## Local account and session foundation
 
@@ -75,7 +98,7 @@ The agreed onboarding model is:
 - Staff see only assigned patients; patients see only their own records.
 - Platform administrators manage accounts/approvals without routine clinical-record access.
 
-These permissions are a design agreement, not implemented clinical authorization.
+These permissions are implemented with database-backed service authorization.
 The first account can be provisioned only when the `accounts` table is empty.
 In your own PowerShell session, set `MYCHART_BOOTSTRAP_EMAIL` to a synthetic
 administrator email and read `MYCHART_BOOTSTRAP_PASSWORD` privately using the
@@ -104,8 +127,8 @@ on login, expire after 15 minutes of inactivity, and are lost on server restart.
 Cookies are HttpOnly, SameSite=Strict, and cookie-only (no URL session IDs).
 Secure cookies are the default; only loopback local HTTP disables Secure.
 CSRF protection remains enabled. Authentication responses are not cacheable.
-Password recovery, brute-force/rate-limit protections, distributed sessions,
-patient invitations, staff assignments, and clinical permissions remain future work.
+Password recovery, brute-force/rate-limit protections, and distributed sessions
+remain future work.
 This is a local foundation, not production authentication certification.
 
 Before any real-world pilot in Ethiopia, confirm applicable health-data, privacy, hosting, and operational requirements with qualified local stakeholders. This prototype does not claim regulatory compliance.
@@ -120,7 +143,7 @@ npm install
 npm run dev
 ```
 
-Open the localhost URL printed by Vite. Its local-only development proxy forwards `/api` requests to `127.0.0.1:8080`; do not expose this proxy or backend to a network. Use one consistent hostname/origin throughout for session cookies. The frontend now opens the provider application and sign-in screen. A signed-in administrator can review pending/approved/denied applications; an approved provider sees only their linked provider metadata. The previous clinical dashboard remains in the source but is not mounted or accessible. Run `npm run build` in `frontend/` to type-check and build the UI.
+Open the localhost URL printed by Vite. Its local-only development proxy forwards `/api` requests to `127.0.0.1:8080`; do not expose this proxy or backend to a network. Use one consistent hostname/origin throughout for session cookies, and use that URL for `MYCHART_FRONTEND_URL`. Administrators review provider applications; providers, staff, and patients use the scoped care workspace. The previous unscoped dashboard remains in source but is not mounted. Run `npm run build` in `frontend/` to type-check and build the UI.
 
 ### Provider application workflow
 
@@ -138,10 +161,10 @@ Open the localhost URL printed by Vite. Its local-only development proxy forward
 - Existing synthetic providers are not automatically linked or matched by name.
   New approval creates a new provider; unlinked legacy records remain unchanged.
 - This is not medical credential verification or verified email ownership.
-  There are no license checks, email delivery, decision notifications, appeals,
+  There are no license checks, application-decision notifications, appeals,
   or resubmission flows yet. Do not use real applications or clinical data.
 
-All POST requests require a session cookie and a fresh CSRF token, including
+All mutations require a session cookie and a fresh CSRF token, including
 anonymous application submission. JSON application/review endpoints:
 
 | Endpoint | Access | Result |
@@ -154,8 +177,61 @@ anonymous application submission. JSON application/review endpoints:
 
 The application body is `{"email":"provider@example.test","password":"synthetic application password","displayName":"Synthetic Provider"}`.
 No password or password hash is returned. The review list includes applicant
-email and audit metadata, but never patient information. All clinical endpoints,
-Swagger, and non-local HTTP access remain denied.
+email and audit metadata, but never patient information. Swagger and non-local
+HTTP access remain denied.
+
+## Local care workspace
+
+- New patients belong to the creating approved provider. Only that owner can
+  email a patient invitation or add/remove additional approved providers.
+  Additional providers can read shared patient records and create encounters,
+  but cannot change ownership or control sharing.
+- Staff accept an emailed invitation to join a provider. Membership permits
+  managing that provider's availability/time off, but not patient access.
+  Providers explicitly assign their staff to patients they can access.
+  Staff can read assigned records and book/cancel/reschedule only for their
+  assigned provider/patient combination; encounter creation remains provider-only.
+- Patients accept an invitation to their specific record and see only their own
+  record, encounters, and appointments. They can book/manage appointments with
+  currently linked providers, but cannot edit encounters or provider schedules.
+- Revocation is checked against the database on subsequent requests. Removing an
+  additional provider also removes that provider's patient-specific staff grants.
+  Revoking staff membership removes all its assignments for that provider.
+- Legacy patients/providers are not matched by name or automatically granted
+  ownership/accounts. Nullable new patient links preserve existing data; unowned,
+  unlinked legacy records remain inaccessible.
+- Invitation links expire after 48 hours and are single-use. Only a SHA-256 hash
+  of the random token is stored; issuer responses contain ID, expiry, and SMTP
+  status, never the token. Emails contain no patient-record details.
+  Acceptance requires the invited email and either a new password or the existing
+  account's current password. Existing roles/passwords are never reset or merged.
+  Account linking, membership creation, and token consumption are transactional.
+- The frontend removes invitation fragments from the URL, keeps tokens only in
+  memory, and uses a no-referrer policy. Reloading an unaccepted link after its
+  fragment was cleared requires reopening the email. It stores no credentials
+  or invitation tokens in localStorage.
+
+Care-team and invitation endpoints (all local, with service-level checks):
+
+| Endpoint | Purpose |
+| --- | --- |
+| `POST /api/v1/invitations/patients/{patientId}` | Owner emails patient invitation; body `{"email":"patient@example.test"}` |
+| `POST /api/v1/invitations/staff` | Provider emails staff invitation |
+| `POST /api/v1/invitations/accept` | Anonymous or matching-account acceptance; body contains token, email, password; HTTP 204 |
+| `GET /api/v1/access/context` | Current account's scheduling-provider context |
+| `GET /api/v1/access/patients/{patientId}/providers` | Read permitted care-provider relationships |
+| `GET /api/v1/access/patients/{patientId}/booking-providers` | Providers this caller may book/manage for this patient |
+| `PUT` / `DELETE /api/v1/access/patients/{patientId}/providers/{providerId}` | Owner grants/revokes additional provider |
+| `GET /api/v1/access/staff?patientId={patientId}` | Provider's staff with assignment flags; patient parameter optional |
+| `PUT` / `DELETE /api/v1/access/patients/{patientId}/staff/{staffId}` | Provider assigns/unassigns its staff |
+| `DELETE /api/v1/access/staff/{staffId}` | Provider revokes its staff membership and assignments |
+
+The workspace includes patient creation, care-team management, encounter reads
+and provider-only creation, weekly availability/time-off management, available
+slots, and booking/cancellation/rescheduling. Patient and encounter lists are
+paginated. Weekly scheduling and slot dates use Africa/Addis_Ababa; timestamps
+and time-off/encounter inputs are explicitly labelled with the device timezone.
+Care-team messaging is a separate future milestone.
 
 ## Related project reviewed
 
@@ -163,12 +239,12 @@ The separate `a_java_apps/cms` codebase is a home-services booking marketplace, 
 
 ## Initial API
 
-The following prototype routes still exist, but are deliberately denied by the
-security filter chain. Swagger UI is also blocked at this milestone. Do not
-relax the deny-by-default rules just to restore dashboard or Swagger access.
+The following local routes require role and record-level authorization.
+Swagger UI remains blocked. Do not relax deny-by-default rules to restore
+unscoped dashboard or Swagger access.
 
 - `GET /api/v1/providers` - list providers
-- `POST /api/v1/providers` - create a synthetic provider
+- `POST /api/v1/providers` - denied; providers are created only through application approval
 - `GET /api/v1/providers/{providerId}/availability` - read weekly availability
 - `PUT /api/v1/providers/{providerId}/availability` - replace weekly availability
 - `POST /api/v1/providers/{providerId}/time-off` - block a future time range
@@ -177,6 +253,7 @@ relax the deny-by-default rules just to restore dashboard or Swagger access.
 - `POST /api/v1/patients/{patientId}/appointments` - book one available provider slot
 - `GET /api/v1/patients/{patientId}/appointments` - list a patient's appointments
 - `POST /api/v1/patients/{patientId}/appointments/{appointmentId}/cancel` - cancel a future appointment
+- `POST /api/v1/patients/{patientId}/appointments/{appointmentId}/reschedule` - move a future scheduled appointment; body `{"startsAt":"2026-12-07T06:30:00Z"}`; preserves patient/provider and rejects collisions
 - `GET /api/v1/patients?page=0&size=20` - list patients
 - `POST /api/v1/patients` - create a patient
 - `GET /api/v1/patients/{id}` - get a patient
@@ -227,7 +304,11 @@ To book a returned slot, send the slot's `startsAt` instant:
 }
 ```
 
-Before granting access to these controllers, implement and test patient invitations/account linking, explicit staff assignments, and organization- and patient-level authorization. Then connect the scoped appointment workflow to the authenticated frontend. Appointment rescheduling, staff confirmation/override, and notifications are not implemented. Design the eventual client for low-bandwidth use and shared devices. Deletion, chart updates, medications, allergies, and clinical notes are intentionally out of scope until their data and access requirements are agreed.
+Clinical authorization and the scoped appointment frontend are implemented.
+Staff overrides, appointment notifications, and care-team messaging remain out
+of scope. Deletion, chart updates, medications, allergies, and clinical notes
+require separately agreed data/access requirements. Continue testing
+low-bandwidth and shared-device workflows before external exposure.
 
 ## Tests
 
@@ -237,21 +318,36 @@ Run the test suite with:
 .\mvnw.cmd test
 ```
 
-To run the checks that do not need an external database:
+To run the focused checks that do not need an external database:
 
 ```powershell
-.\mvnw.cmd test '-Dtest=*ServiceTest,PasswordHasherTest,AuthenticationControllerTest,NonLocalSecurityTest,AccountMigrationTest,ProviderOnboardingIntegrationTest'
+.\mvnw.cmd test '-Dtest=*ServiceTest,PasswordHasherTest,AuthenticationControllerTest,NonLocalSecurityTest,AccountMigrationTest,ProviderOnboardingIntegrationTest,ClinicalAccessIntegrationTest'
 ```
 
 Authentication HTTP tests use the real Spring Security filter chain with a mocked
 account repository; migration tests parse both engine changelogs and generate
-account/onboarding SQL without connecting to a database. The onboarding
+account/onboarding/clinical SQL without connecting to a database. The onboarding
 integration tests start the real application with a dedicated in-memory H2
 database, run Liquibase and schema validation, and verify account persistence,
 approval/denial, role restrictions, provider linking, and approval rollback.
-H2 is test-only and is not evidence of live MySQL/PostgreSQL compatibility or
-deployed cookie/timeout behavior. The appointment-flow
-integration test explicitly excludes security filters to test the scheduling
-prototype alone; it is not proof that those HTTP endpoints are accessible.
+The clinical integration tests exercise invitation SMTP capture/failure, expiry,
+single-use and credential checks, transactional rollback, patient isolation,
+provider sharing/revocation, explicit staff assignments, read-only roles, and
+booking/rescheduling collisions. The appointment-flow test now includes real
+security filters, CSRF, and a linked provider account.
+
+The full suite passed 38 tests with isolated H2 databases, using:
+
+```powershell
+.\mvnw.cmd test '-Dspring.datasource.url=jdbc:h2:mem:publishing-test;MODE=PostgreSQL;DB_CLOSE_DELAY=-1' '-Dspring.datasource.username=sa' '-Dspring.datasource.password=' '-Dspring.liquibase.change-log=classpath:db/changelog/db.changelog-postgresql.yaml' '-DMYCHART_BOOTSTRAP_EMAIL=' '-DMYCHART_BOOTSTRAP_PASSWORD='
+```
+
+The frontend production build passed. Live browser checks against disposable H2
+and loopback SMTP capture verified provider approval, patient/staff acceptance,
+wrong-recipient rejection, token-fragment removal, shared/read-only records,
+staff schedule/time-off management, assignment, booking/rescheduling/cancellation,
+grant revocation, session reload/logout, and 390px patient/provider layouts.
+No real SMTP credentials or recipients were used. H2 and generated SQL do not
+prove live MySQL/PostgreSQL compatibility, inbox delivery, or production behavior.
 
 The application-context and appointment-flow integration tests require a reachable development database and the connection environment variables described above. The integration test uses synthetic records and rolls its data back, but Liquibase creates or updates schema objects. Run tests only against a dedicated development/test database, never a production database.

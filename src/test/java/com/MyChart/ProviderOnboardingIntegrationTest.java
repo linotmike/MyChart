@@ -118,7 +118,8 @@ class ProviderOnboardingIntegrationTest {
         MockHttpSession applicant = login("provider@example.test", 204);
         mvc.perform(get("/api/v1/onboarding/provider").session(applicant))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.id").value(provider.getId().toString()));
-        mvc.perform(get("/api/v1/patients").session(applicant)).andExpect(status().isForbidden());
+        mvc.perform(get("/api/v1/patients").session(applicant))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(0));
         mvc.perform(post("/api/v1/onboarding/provider-applications/{id}/approve", id)
                         .session(admin).with(csrf())).andExpect(status().isConflict());
         mvc.perform(post("/api/v1/onboarding/provider-applications/{id}/deny", id)

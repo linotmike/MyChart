@@ -22,6 +22,7 @@ import com.MyChart.repositories.ProviderTimeOffRepository;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.security.access.prepost.PreAuthorize;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -64,6 +65,7 @@ public class ProviderService {
         }
     }
 
+    @PreAuthorize("denyAll()")
     public ProviderResponse createProvider(CreateProviderRequest request) {
         Provider provider = new Provider();
         provider.setDisplayName(request.displayName().trim());
@@ -71,13 +73,16 @@ public class ProviderService {
     }
 
     @Transactional(readOnly = true)
+    @PreAuthorize("hasAnyRole('PROVIDER','STAFF','PATIENT')")
     public List<ProviderResponse> listProviders() {
-        return providerRepository.findAllByOrderByDisplayNameAsc().stream()
+        return providerRepository.findByAccount_EnabledTrueAndAccount_RoleOrderByDisplayNameAsc(
+                com.MyChart.models.AccountRole.PROVIDER).stream()
                 .map(ProviderResponse::from)
                 .toList();
     }
 
     @Transactional(readOnly = true)
+    @PreAuthorize("@clinicalAccess.canReadProvider(#providerId)")
     public List<AvailabilityWindowResponse> listAvailability(UUID providerId) {
         requireProvider(providerId);
         return availabilityRepository.findByProvider_IdOrderByDayOfWeekAscStartTimeAsc(providerId).stream()
@@ -85,6 +90,7 @@ public class ProviderService {
                 .toList();
     }
 
+    @PreAuthorize("@clinicalAccess.canManageProvider(#providerId)")
     public List<AvailabilityWindowResponse> replaceAvailability(
             UUID providerId,
             ReplaceAvailabilityRequest request
@@ -107,6 +113,7 @@ public class ProviderService {
                 .toList();
     }
 
+    @PreAuthorize("@clinicalAccess.canManageProvider(#providerId)")
     public void addTimeOff(UUID providerId, CreateTimeOffRequest request) {
         Provider provider = lockProvider(providerId);
         if (!request.endsAt().isAfter(request.startsAt())) {
@@ -122,6 +129,7 @@ public class ProviderService {
     }
 
     @Transactional(readOnly = true)
+    @PreAuthorize("@clinicalAccess.canReadProvider(#providerId)")
     public List<AvailableSlotResponse> getAvailableSlots(UUID providerId, LocalDate date) {
         requireProvider(providerId);
         LocalDateTime dayStartLocal = date.atStartOfDay();

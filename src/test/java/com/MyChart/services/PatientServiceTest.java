@@ -26,12 +26,14 @@ class PatientServiceTest {
 
     @Mock
     private PatientRepository patientRepository;
+    @Mock
+    private ClinicalAccess access;
 
     private PatientService patientService;
 
     @BeforeEach
     void setUp() {
-        patientService = new PatientService(patientRepository);
+        patientService = new PatientService(patientRepository, access);
     }
 
     @Test

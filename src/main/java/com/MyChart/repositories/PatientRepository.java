@@ -2,8 +2,38 @@ package com.MyChart.repositories;
 
 import com.MyChart.models.Patient;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import jakarta.persistence.LockModeType;
 
+import java.util.Optional;
 import java.util.UUID;
 
 public interface PatientRepository extends JpaRepository<Patient, UUID> {
+    String VISIBILITY = """
+            p.account.id = :accountId or p.owner.account.id = :accountId
+            or exists (select g.id from PatientProviderGrant g
+                       where g.patient = p and g.provider.account.id = :accountId)
+            or exists (select a.id from StaffAssignment a, StaffMembership m
+                       where a.patient = p and a.staff.id = :accountId
+                         and m.staff = a.staff and m.provider = a.provider
+                         and m.provider.account.enabled = true
+                         and (p.owner = a.provider or exists
+                           (select g.id from PatientProviderGrant g where g.patient = p and g.provider = a.provider)))
+            """;
+
+    @Query("select p from Patient p where " + VISIBILITY)
+    Page<Patient> findVisible(@Param("accountId") UUID accountId, Pageable pageable);
+
+    @Query("select count(p) > 0 from Patient p where p.id = :patientId and (" + VISIBILITY + ")")
+    boolean existsVisible(@Param("patientId") UUID patientId, @Param("accountId") UUID accountId);
+
+    Optional<Patient> findByAccount_Id(UUID accountId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select p from Patient p where p.id = :id")
+    Optional<Patient> findByIdForUpdate(@Param("id") UUID id);
 }

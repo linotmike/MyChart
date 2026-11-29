@@ -1,0 +1,123 @@
+package com.MyChart.services;
+
+import com.MyChart.models.Account;
+import com.MyChart.models.AccountRole;
+import com.MyChart.models.Patient;
+import com.MyChart.models.Provider;
+import com.MyChart.repositories.*;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.UUID;
+
+@Service("clinicalAccess")
+@Transactional(readOnly = true)
+public class ClinicalAccess {
+    private final AccountRepository accounts;
+    private final ProviderRepository providers;
+    private final PatientRepository patients;
+    private final PatientProviderGrantRepository grants;
+    private final StaffMembershipRepository memberships;
+    private final StaffAssignmentRepository assignments;
+    private final AppointmentRepository appointments;
+
+    public ClinicalAccess(AccountRepository accounts, ProviderRepository providers, PatientRepository patients,
+                          PatientProviderGrantRepository grants, StaffMembershipRepository memberships,
+                          StaffAssignmentRepository assignments, AppointmentRepository appointments) {
+        this.accounts = accounts;
+        this.providers = providers;
+        this.patients = patients;
+        this.grants = grants;
+        this.memberships = memberships;
+        this.assignments = assignments;
+        this.appointments = appointments;
+    }
+
+    public Account currentAccount() {
+        var authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication == null || !authentication.isAuthenticated()) {
+            throw new AccessDeniedException("Authentication required");
+        }
+        Account account = accounts.findByEmail(authentication.getName())
+                .orElseThrow(() -> new AccessDeniedException("Access denied"));
+        if (!account.isEnabled()) throw new AccessDeniedException("Access denied");
+        return account;
+    }
+
+    public Provider currentProvider() {
+        Account account = currentAccount();
+        if (account.getRole() != AccountRole.PROVIDER) throw new AccessDeniedException("Access denied");
+        return providers.findByAccount_Email(account.getEmail())
+                .orElseThrow(() -> new AccessDeniedException("Approved provider required"));
+    }
+
+    public boolean canReadPatient(UUID id) {
+        Account account = currentAccount();
+        return account.getRole() != AccountRole.PLATFORM_ADMIN && patients.existsVisible(id, account.getId());
+    }
+
+    public boolean ownsPatient(UUID id) {
+        Account account = currentAccount();
+        if (account.getRole() != AccountRole.PROVIDER) return false;
+        return patients.findById(id).map(patient -> patient.getOwner() != null
+                && patient.getOwner().getAccount() != null
+                && account.getId().equals(patient.getOwner().getAccount().getId())).orElse(false);
+    }
+
+    public boolean canWriteEncounter(UUID id) {
+        return currentAccount().getRole() == AccountRole.PROVIDER && canReadPatient(id);
+    }
+
+    public boolean canManageProvider(UUID providerId) {
+        Account account = currentAccount();
+        var provider = providers.findById(providerId).filter(this::approved);
+        if (provider.isEmpty()) return false;
+        if (account.getRole() == AccountRole.PROVIDER) {
+            return provider.get().getAccount().getId().equals(account.getId());
+        }
+        return account.getRole() == AccountRole.STAFF
+                && memberships.existsByProvider_IdAndStaff_Id(providerId, account.getId());
+    }
+
+    public boolean canReadProvider(UUID providerId) {
+        Account account = currentAccount();
+        if (account.getRole() == AccountRole.PLATFORM_ADMIN) return false;
+        if (account.getRole() == AccountRole.PROVIDER) {
+            return providers.findById(providerId).filter(this::approved).isPresent();
+        }
+        if (account.getRole() == AccountRole.STAFF) return canManageProvider(providerId);
+        return patients.findByAccount_Id(account.getId())
+                .map(patient -> providerHasPatient(providerId, patient)).orElse(false);
+    }
+
+    public boolean canBook(UUID patientId, UUID providerId) {
+        Account account = currentAccount();
+        var patient = patients.findById(patientId);
+        if (patient.isEmpty() || !providerHasPatient(providerId, patient.get())) return false;
+        if (account.getRole() == AccountRole.PATIENT) {
+            return patient.get().getAccount() != null
+                    && patient.get().getAccount().getId().equals(account.getId());
+        }
+        if (!canManageProvider(providerId)) return false;
+        return account.getRole() == AccountRole.PROVIDER
+                || assignments.existsByPatient_IdAndProvider_IdAndStaff_Id(patientId, providerId, account.getId());
+    }
+
+    public boolean canManageAppointment(UUID patientId, UUID appointmentId) {
+        return appointments.findProviderId(appointmentId, patientId)
+                .map(providerId -> canBook(patientId, providerId)).orElse(false);
+    }
+
+    public boolean providerHasPatient(UUID providerId, Patient patient) {
+        if (providers.findById(providerId).filter(this::approved).isEmpty()) return false;
+        return patient.getOwner() != null && patient.getOwner().getId().equals(providerId)
+                || grants.existsByPatient_IdAndProvider_Id(patient.getId(), providerId);
+    }
+
+    private boolean approved(Provider provider) {
+        return provider.getAccount() != null && provider.getAccount().isEnabled()
+                && provider.getAccount().getRole() == AccountRole.PROVIDER;
+    }
+}

@@ -2,6 +2,7 @@ package com.MyChart.controllers;
 
 import com.MyChart.dto.AppointmentResponse;
 import com.MyChart.dto.BookAppointmentRequest;
+import com.MyChart.dto.RescheduleAppointmentRequest;
 import com.MyChart.services.AppointmentService;
 import jakarta.validation.Valid;
 import org.springframework.context.annotation.Profile;
@@ -50,5 +51,11 @@ public class AppointmentController {
             @PathVariable UUID appointmentId
     ) {
         return appointmentService.cancelForPatient(patientId, appointmentId);
+    }
+
+    @PostMapping("/{appointmentId}/reschedule")
+    public AppointmentResponse rescheduleAppointment(@PathVariable UUID patientId, @PathVariable UUID appointmentId,
+            @Valid @RequestBody RescheduleAppointmentRequest request) {
+        return appointmentService.reschedule(patientId, appointmentId, request.startsAt());
     }
 }

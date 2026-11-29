@@ -12,6 +12,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.security.access.prepost.PreAuthorize;
 
 import java.util.UUID;
 
@@ -28,6 +29,7 @@ public class EncounterService {
     }
 
     @Transactional(readOnly = true)
+    @PreAuthorize("@clinicalAccess.canReadPatient(#patientId)")
     public PageResponse<EncounterResponse> listPatientEncounters(UUID patientId, int page, int size) {
         if (!patientRepository.existsById(patientId)) {
             throw new ResourceNotFoundException("Patient not found");
@@ -40,12 +42,14 @@ public class EncounterService {
     }
 
     @Transactional(readOnly = true)
+    @PreAuthorize("@clinicalAccess.canReadPatient(#patientId)")
     public EncounterResponse getPatientEncounter(UUID patientId, UUID encounterId) {
         return encounterRepository.findByIdAndPatient_Id(encounterId, patientId)
                 .map(EncounterResponse::from)
                 .orElseThrow(() -> new ResourceNotFoundException("Encounter not found"));
     }
 
+    @PreAuthorize("@clinicalAccess.canWriteEncounter(#patientId)")
     public EncounterResponse createPatientEncounter(UUID patientId, CreateEncounterRequest request) {
         Patient patient = patientRepository.findById(patientId)
                 .orElseThrow(() -> new ResourceNotFoundException("Patient not found"));

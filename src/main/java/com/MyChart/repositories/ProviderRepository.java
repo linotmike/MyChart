@@ -17,6 +17,9 @@ public interface ProviderRepository extends JpaRepository<Provider, UUID> {
 
     Optional<Provider> findByAccount_Email(String email);
 
+    List<Provider> findByAccount_EnabledTrueAndAccount_RoleOrderByDisplayNameAsc(
+            com.MyChart.models.AccountRole role);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select p from Provider p where p.id = :id")
     Optional<Provider> findByIdForUpdate(@Param("id") UUID id);

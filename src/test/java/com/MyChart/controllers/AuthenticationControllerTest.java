@@ -95,14 +95,14 @@ class AuthenticationControllerTest {
     }
 
     @Test
-    void loginDoesNotGrantAnyRoleClinicalAccessAndThereIsNoPublicSignup() throws Exception {
+    void platformAdminCannotReadClinicalDataAndThereIsNoUnrestrictedSignup() throws Exception {
         mvc.perform(get("/api/v1/patients")).andExpect(status().isUnauthorized());
         for (AccountRole role : AccountRole.values()) {
-            mvc.perform(get("/api/v1/patients").with(user("synthetic").roles(role.name())))
-                    .andExpect(status().isForbidden());
             mvc.perform(post("/api/v1/providers").with(user("synthetic").roles(role.name())).with(csrf()))
                     .andExpect(status().isForbidden());
         }
+        mvc.perform(get("/api/v1/patients").with(user("synthetic").roles("PLATFORM_ADMIN")))
+                .andExpect(status().isForbidden());
         mvc.perform(post("/api/v1/auth/register").with(csrf())).andExpect(status().isUnauthorized());
         mvc.perform(get("/api/v1/auth/logout").with(user("synthetic")))
                 .andExpect(status().isForbidden());

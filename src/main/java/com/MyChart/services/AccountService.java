@@ -16,7 +16,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 
-import java.util.Locale;
+import com.MyChart.utils.EmailAddresses;
 
 @Service
 @Validated
@@ -75,6 +75,6 @@ public class AccountService implements UserDetailsService {
     }
 
     private String normalizeEmail(String email) {
-        return email.trim().toLowerCase(Locale.ROOT);
+        return EmailAddresses.normalize(email);
     }
 }
