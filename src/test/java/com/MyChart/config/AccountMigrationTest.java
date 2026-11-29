@@ -28,6 +28,37 @@ class AccountMigrationTest {
         assertOnboardingSql(new PostgresDatabase(), "postgresql", "UUID", "TIMESTAMP WITH TIME ZONE");
     }
 
+    @Test
+    void clinicalMigrationPreservesLegacyPatientsAndConstrainsAccountLinksAndStaffMemberships() throws Exception {
+        assertClinicalSql(new MySQLDatabase(), "mysql", "BINARY(16)", "DATETIME(6)");
+        assertClinicalSql(new PostgresDatabase(), "postgresql", "UUID", "TIMESTAMP WITH TIME ZONE");
+    }
+
+    private void assertClinicalSql(Database database, String platform, String idType, String instantType)
+            throws Exception {
+        try (var resources = new ClassLoaderResourceAccessor()) {
+            String path = "db/changelog/db.changelog-" + platform + ".yaml";
+            var changelog = ChangeLogParserFactory.getInstance().getParser(path, resources)
+                    .parse(path, new ChangeLogParameters(database), resources);
+            String sql = changelog.getChangeSets().stream()
+                    .filter(changeSet -> changeSet.getId().startsWith("10-")
+                            || changeSet.getId().startsWith("11-") || changeSet.getId().startsWith("12-"))
+                    .flatMap(changeSet -> changeSet.getChanges().stream())
+                    .flatMap(change -> Arrays.stream(change.generateStatements(database)))
+                    .flatMap(statement -> Arrays.stream(SqlGeneratorFactory.getInstance().generateSql(statement, database)))
+                    .map(statement -> statement.toSql().toUpperCase())
+                    .collect(Collectors.joining("\n"));
+            assertTrue(sql.contains("OWNER_PROVIDER_ID " + idType), sql);
+            org.junit.jupiter.api.Assertions.assertFalse(sql.contains("OWNER_PROVIDER_ID " + idType + " NOT NULL"), sql);
+            assertTrue(sql.contains("UK_PATIENTS_ACCOUNT"), sql);
+            assertTrue(sql.contains("FK_STAFF_ASSIGNMENTS_MEMBERSHIP"), sql);
+            assertTrue(sql.contains("UK_STAFF_ASSIGNMENT"), sql);
+            assertTrue(sql.contains("UK_PATIENT_PROVIDER_GRANT"), sql);
+            assertTrue(sql.contains("UK_INVITATIONS_TOKEN"), sql);
+            assertTrue(sql.contains("EXPIRES_AT " + instantType), sql);
+        }
+    }
+
     private void assertOnboardingSql(Database database, String platform, String idType, String instantType)
             throws Exception {
         try (var resources = new ClassLoaderResourceAccessor()) {

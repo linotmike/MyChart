@@ -10,7 +10,9 @@ public record PatientResponse(
         String givenName,
         String familyName,
         LocalDate dateOfBirth,
-        OffsetDateTime createdAt
+        OffsetDateTime createdAt,
+        UUID ownerProviderId,
+        boolean accountLinked
 ) {
     public static PatientResponse from(Patient patient) {
         return new PatientResponse(
@@ -18,7 +20,9 @@ public record PatientResponse(
                 patient.getGivenName(),
                 patient.getFamilyName(),
                 patient.getDateOfBirth(),
-                patient.getCreatedAt()
+                patient.getCreatedAt(),
+                patient.getOwner() == null ? null : patient.getOwner().getId(),
+                patient.getAccount() != null
         );
     }
 }

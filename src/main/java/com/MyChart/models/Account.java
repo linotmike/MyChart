@@ -50,6 +50,10 @@ public class Account {
         return email;
     }
 
+    public UUID getId() {
+        return id;
+    }
+
     public String getPasswordHash() {
         return passwordHash;
     }

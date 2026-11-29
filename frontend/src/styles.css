@@ -76,6 +76,11 @@ footer { color: #a0afa9; font-size: 12px; text-align: center; margin-top: 28px; 
 .application-card h3 { margin-top: 0; }
 .application-card .review-actions { padding: 0; }
 .application-card .review-actions button { justify-self: start; }
+.care-workspace { margin-top: 20px; overflow-wrap: anywhere; }
+.care-workspace label { display: grid; gap: 8px; }
+.care-workspace select { width: 100%; max-width: 100%; min-width: 0; }
+.care-workspace .state p { margin-bottom: 12px; }
+.care-workspace .pagination { flex-wrap: wrap; gap: 12px; }
 @media (max-width: 800px) {
   .onboarding-grid { grid-template-columns: 1fr; }
   .sidebar { width: 72px; padding: 24px 10px; }

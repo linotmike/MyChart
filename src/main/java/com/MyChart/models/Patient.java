@@ -5,6 +5,10 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.OneToOne;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
 
@@ -32,6 +36,14 @@ public class Patient {
 
     @Column(name = "created_at", nullable = false)
     private OffsetDateTime createdAt;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "owner_provider_id")
+    private Provider owner;
+
+    @OneToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "account_id", unique = true)
+    private Account account;
 
     public Patient() {
     }
@@ -73,5 +85,21 @@ public class Patient {
 
     public OffsetDateTime getCreatedAt() {
         return createdAt;
+    }
+
+    public Provider getOwner() {
+        return owner;
+    }
+
+    public void setOwner(Provider owner) {
+        this.owner = owner;
+    }
+
+    public Account getAccount() {
+        return account;
+    }
+
+    public void setAccount(Account account) {
+        this.account = account;
     }
 }

@@ -1,0 +1,201 @@
+databaseChangeLog:
+  - property:
+      name: accessIdType
+      value: BINARY(16)
+      dbms: mysql
+  - property:
+      name: accessIdType
+      value: UUID
+      dbms: postgresql,h2
+  - property:
+      name: accessInstantType
+      value: DATETIME(6)
+      dbms: mysql
+  - property:
+      name: accessInstantType
+      value: TIMESTAMP WITH TIME ZONE
+      dbms: postgresql,h2
+  - changeSet:
+      id: 10-patient-account-and-owner
+      author: mychart
+      changes:
+        - addColumn:
+            tableName: patients
+            columns:
+              - column:
+                  name: owner_provider_id
+                  type: ${accessIdType}
+                  constraints:
+                    foreignKeyName: fk_patients_owner
+                    references: providers(id)
+              - column:
+                  name: account_id
+                  type: ${accessIdType}
+                  constraints:
+                    unique: true
+                    uniqueConstraintName: uk_patients_account
+                    foreignKeyName: fk_patients_account
+                    references: accounts(id)
+  - changeSet:
+      id: 11-patient-provider-and-staff-grants
+      author: mychart
+      changes:
+        - createTable:
+            tableName: patient_provider_grants
+            columns:
+              - column:
+                  name: id
+                  type: ${accessIdType}
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: patient_id
+                  type: ${accessIdType}
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_patient_provider_grant_patient
+                    references: patients(id)
+              - column:
+                  name: provider_id
+                  type: ${accessIdType}
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_patient_provider_grant_provider
+                    references: providers(id)
+        - addUniqueConstraint:
+            tableName: patient_provider_grants
+            columnNames: patient_id,provider_id
+            constraintName: uk_patient_provider_grant
+        - createTable:
+            tableName: staff_memberships
+            columns:
+              - column:
+                  name: id
+                  type: ${accessIdType}
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: provider_id
+                  type: ${accessIdType}
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_staff_memberships_provider
+                    references: providers(id)
+              - column:
+                  name: staff_id
+                  type: ${accessIdType}
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_staff_memberships_account
+                    references: accounts(id)
+        - addUniqueConstraint:
+            tableName: staff_memberships
+            columnNames: provider_id,staff_id
+            constraintName: uk_staff_membership
+        - createTable:
+            tableName: staff_assignments
+            columns:
+              - column:
+                  name: id
+                  type: ${accessIdType}
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: patient_id
+                  type: ${accessIdType}
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_staff_assignments_patient
+                    references: patients(id)
+              - column:
+                  name: provider_id
+                  type: ${accessIdType}
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_staff_assignments_provider
+                    references: providers(id)
+              - column:
+                  name: staff_id
+                  type: ${accessIdType}
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_staff_assignments_account
+                    references: accounts(id)
+        - addUniqueConstraint:
+            tableName: staff_assignments
+            columnNames: patient_id,provider_id,staff_id
+            constraintName: uk_staff_assignment
+        - addForeignKeyConstraint:
+            baseTableName: staff_assignments
+            baseColumnNames: provider_id,staff_id
+            referencedTableName: staff_memberships
+            referencedColumnNames: provider_id,staff_id
+            constraintName: fk_staff_assignments_membership
+  - changeSet:
+      id: 12-create-invitations
+      author: mychart
+      changes:
+        - createTable:
+            tableName: invitations
+            columns:
+              - column:
+                  name: id
+                  type: ${accessIdType}
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: provider_id
+                  type: ${accessIdType}
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_invitations_provider
+                    references: providers(id)
+              - column:
+                  name: patient_id
+                  type: ${accessIdType}
+                  constraints:
+                    foreignKeyName: fk_invitations_patient
+                    references: patients(id)
+              - column:
+                  name: email
+                  type: VARCHAR(254)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: role
+                  type: VARCHAR(30)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: token_hash
+                  type: VARCHAR(64)
+                  constraints:
+                    nullable: false
+                    unique: true
+                    uniqueConstraintName: uk_invitations_token
+              - column:
+                  name: expires_at
+                  type: ${accessInstantType}
+                  constraints:
+                    nullable: false
+              - column:
+                  name: delivered_at
+                  type: ${accessInstantType}
+              - column:
+                  name: used_at
+                  type: ${accessInstantType}
+              - column:
+                  name: revoked_at
+                  type: ${accessInstantType}
+        - createIndex:
+            tableName: invitations
+            indexName: idx_invitations_provider_email
+            columns:
+              - column:
+                  name: provider_id
+              - column:
+                  name: email

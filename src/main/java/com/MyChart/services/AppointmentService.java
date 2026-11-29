@@ -18,6 +18,7 @@ import com.MyChart.repositories.ProviderTimeOffRepository;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.security.access.prepost.PreAuthorize;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -38,6 +39,7 @@ public class AppointmentService {
     private final ProviderTimeOffRepository timeOffRepository;
     private final ZoneId timeZone;
     private final Duration slotDuration;
+    private final ClinicalAccess access;
 
     public AppointmentService(
             AppointmentRepository appointmentRepository,
@@ -45,6 +47,7 @@ public class AppointmentService {
             ProviderRepository providerRepository,
             ProviderAvailabilityRepository availabilityRepository,
             ProviderTimeOffRepository timeOffRepository,
+            ClinicalAccess access,
             @Value("${mychart.scheduling.time-zone}") String timeZone,
             @Value("${mychart.scheduling.slot-duration-minutes}") long slotDurationMinutes
     ) {
@@ -53,10 +56,12 @@ public class AppointmentService {
         this.providerRepository = providerRepository;
         this.availabilityRepository = availabilityRepository;
         this.timeOffRepository = timeOffRepository;
+        this.access = access;
         this.timeZone = ZoneId.of(timeZone);
         this.slotDuration = Duration.ofMinutes(slotDurationMinutes);
     }
 
+    @PreAuthorize("@clinicalAccess.canBook(#patientId, #request.providerId())")
     public AppointmentResponse book(UUID patientId, BookAppointmentRequest request) {
         Patient patient = patientRepository.findById(patientId)
                 .orElseThrow(() -> new ResourceNotFoundException("Patient not found"));
@@ -88,6 +93,7 @@ public class AppointmentService {
     }
 
     @Transactional(readOnly = true)
+    @PreAuthorize("@clinicalAccess.canReadPatient(#patientId)")
     public List<AppointmentResponse> listForPatient(UUID patientId) {
         if (!patientRepository.existsById(patientId)) {
             throw new ResourceNotFoundException("Patient not found");
@@ -98,17 +104,20 @@ public class AppointmentService {
     }
 
     @Transactional(readOnly = true)
+    @PreAuthorize("@clinicalAccess.canManageProvider(#providerId)")
     public List<AppointmentResponse> listForProvider(UUID providerId) {
         if (!providerRepository.existsById(providerId)) {
             throw new ResourceNotFoundException("Provider not found");
         }
         return appointmentRepository.findByProvider_IdOrderByStartsAtAsc(providerId).stream()
+                .filter(appointment -> access.canReadPatient(appointment.getPatient().getId()))
                 .map(AppointmentResponse::from)
                 .toList();
     }
 
+    @PreAuthorize("@clinicalAccess.canManageAppointment(#patientId, #appointmentId)")
     public AppointmentResponse cancelForPatient(UUID patientId, UUID appointmentId) {
-        Appointment appointment = appointmentRepository.findByIdAndPatient_Id(appointmentId, patientId)
+        Appointment appointment = appointmentRepository.findForUpdate(appointmentId, patientId)
                 .orElseThrow(() -> new ResourceNotFoundException("Appointment not found"));
         if (appointment.getStatus() != AppointmentStatus.SCHEDULED) {
             throw new BadRequestException("Only scheduled appointments can be cancelled");
@@ -117,6 +126,32 @@ public class AppointmentService {
             throw new BadRequestException("A started appointment cannot be cancelled");
         }
         appointment.setStatus(AppointmentStatus.CANCELLED);
+        return AppointmentResponse.from(appointment);
+    }
+
+    @PreAuthorize("@clinicalAccess.canManageAppointment(#patientId, #appointmentId)")
+    public AppointmentResponse reschedule(UUID patientId, UUID appointmentId, Instant startsAt) {
+        UUID providerId = appointmentRepository.findProviderId(appointmentId, patientId)
+                .orElseThrow(() -> new ResourceNotFoundException("Appointment not found"));
+        providerRepository.findByIdForUpdate(providerId)
+                .orElseThrow(() -> new ResourceNotFoundException("Provider not found"));
+        Appointment appointment = appointmentRepository.findForUpdate(appointmentId, patientId)
+                .orElseThrow(() -> new ResourceNotFoundException("Appointment not found"));
+        if (appointment.getStatus() != AppointmentStatus.SCHEDULED
+                || !appointment.getStartsAt().isAfter(Instant.now())) {
+            throw new BadRequestException("Only future scheduled appointments can be rescheduled");
+        }
+        Instant endsAt = startsAt.plus(slotDuration);
+        if (!startsAt.isAfter(Instant.now())) throw new BadRequestException("Appointment must start in the future");
+        if (!isPublishedSlot(providerId, startsAt)
+                || !timeOffRepository.findByProvider_IdAndStartsAtLessThanAndEndsAtGreaterThan(
+                        providerId, endsAt, startsAt).isEmpty()
+                || appointmentRepository.existsScheduledOverlapExcluding(
+                        providerId, startsAt, endsAt, appointmentId)) {
+            throw new SlotUnavailableException("Requested appointment slot is unavailable");
+        }
+        appointment.setStartsAt(startsAt);
+        appointment.setEndsAt(endsAt);
         return AppointmentResponse.from(appointment);
     }
 

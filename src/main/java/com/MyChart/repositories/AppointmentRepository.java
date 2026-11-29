@@ -4,6 +4,8 @@ import com.MyChart.models.Appointment;
 import com.MyChart.models.AppointmentStatus;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.jpa.repository.Lock;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.repository.query.Param;
 
 import java.time.Instant;
@@ -25,6 +27,22 @@ public interface AppointmentRepository extends JpaRepository<Appointment, UUID> 
     );
 
     Optional<Appointment> findByIdAndPatient_Id(UUID appointmentId, UUID patientId);
+
+    @Query("select a.provider.id from Appointment a where a.id = :id and a.patient.id = :patientId")
+    Optional<UUID> findProviderId(@Param("id") UUID id, @Param("patientId") UUID patientId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select a from Appointment a where a.id = :id and a.patient.id = :patientId")
+    Optional<Appointment> findForUpdate(@Param("id") UUID id, @Param("patientId") UUID patientId);
+
+    @Query("""
+            select count(a) > 0 from Appointment a where a.provider.id = :providerId
+              and a.id <> :appointmentId and a.status = com.MyChart.models.AppointmentStatus.SCHEDULED
+              and a.startsAt < :endsAt and a.endsAt > :startsAt
+            """)
+    boolean existsScheduledOverlapExcluding(@Param("providerId") UUID providerId,
+            @Param("startsAt") Instant startsAt, @Param("endsAt") Instant endsAt,
+            @Param("appointmentId") UUID appointmentId);
 
     @Query("""
             select count(a) > 0 from Appointment a

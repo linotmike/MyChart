@@ -1,5 +1,15 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { ApiError, onboardingApi, type ApplicationStatus, type Page, type Provider, type ProviderApplication, type Session } from './api';
+import { ApiError, careApi, onboardingApi, type ApplicationStatus, type Page, type ProviderApplication, type Session } from './api';
+import { CareWorkspace } from './CareWorkspace';
+
+function readInvitation(): string | null {
+  const token = new URLSearchParams(window.location.hash.slice(1)).get('invite');
+  if (token !== null) {
+    window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
+  }
+  return token;
+}
+let pendingInvitation = readInvitation();
 
 function message(error: unknown): string {
   return error instanceof Error ? error.message : 'Something went wrong. Please try again.';
@@ -96,29 +106,8 @@ function ReviewPanel({ expired }: { expired: () => void }) {
   );
 }
 
-function ProviderPanel({ expired }: { expired: () => void }) {
-  const [provider, setProvider] = useState<Provider | null>(null);
-  const [error, setError] = useState('');
-  useEffect(() => {
-    const controller = new AbortController();
-    onboardingApi.provider(controller.signal).then(setProvider).catch((failure: unknown) => {
-      if (controller.signal.aborted) return;
-      if (failure instanceof ApiError && failure.status === 401) expired();
-      else setError(message(failure));
-    });
-    return () => controller.abort();
-  }, [expired]);
-  return (
-    <section className="panel">
-      <div className="panel-heading"><div><h2>Your linked provider</h2><p>Clinical access is still paused until patient and staff permissions are implemented.</p></div></div>
-      {error && <p className="state error" role="alert">{error}</p>}
-      {!provider && !error && <p className="state" role="status">Loading your provider record...</p>}
-      {provider && <div className="state"><p>{provider.displayName}</p><p className="identifier">Provider ID: {provider.id}</p></div>}
-    </section>
-  );
-}
-
 export function Onboarding() {
+  const [invitation, setInvitation] = useState<string | null>(pendingInvitation);
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -127,6 +116,15 @@ export function Onboarding() {
   const [refresh, setRefresh] = useState(0);
   const expired = useCallback(() => {
     setSession(null); setNotice('Your session expired. Sign in again.');
+  }, []);
+
+  useEffect(() => {
+    const receive = () => {
+      const token = readInvitation();
+      if (token !== null) { pendingInvitation = token; setInvitation(token); }
+    };
+    window.addEventListener('hashchange', receive);
+    return () => window.removeEventListener('hashchange', receive);
   }, []);
 
   useEffect(() => {
@@ -176,22 +174,51 @@ export function Onboarding() {
     }
   }
 
+  async function accept(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const fields = new FormData(form);
+    setBusy(true); setError(''); setNotice('');
+    try {
+      if (!invitation || !/^[A-Za-z0-9_-]{43}$/.test(invitation)) throw new Error('This invitation link is malformed. Request a new invitation.');
+      await careApi.accept(invitation, String(fields.get('email')).trim(), String(fields.get('password')));
+      pendingInvitation = null; setInvitation(null);
+      setNotice('Invitation accepted. Sign in to access your care workspace.');
+      setRefresh((current) => current + 1);
+    } catch (failure) {
+      setError(message(failure));
+    } finally { form.reset(); setBusy(false); }
+  }
+
   return (
     <main>
       <div className="topbar"><strong>MyChart | Care connections</strong><span className="prototype-label">LOCAL PROTOTYPE</span></div>
       <div className="content onboarding-content">
-        <div className="notice" role="note"><strong>Synthetic data only.</strong> Local onboarding is available; clinical APIs and Swagger remain blocked. No production credential verification or email delivery exists yet.</div>
-        <header className="page-heading"><div><p className="eyebrow">ETHIOPIA-FOCUSED CARE</p><h1>Provider onboarding</h1><p className="subtitle">Apply to join, or sign in to your approved account.</p></div>
+        <div className="notice" role="note"><strong>Synthetic data only.</strong> Local care access is permission-scoped. Invitations require privately configured SMTP. Swagger and non-local access remain blocked; this is not production medical-credential verification.</div>
+        <header className="page-heading"><div><p className="eyebrow">ETHIOPIA-FOCUSED CARE</p><h1>Care connections</h1><p className="subtitle">Providers, assigned staff, and invited patients share a scoped care workspace.</p></div>
           {session && <button className="button secondary" disabled={busy} onClick={() => void logout()}>Sign out</button>}
         </header>
         {error && <div className="state error" role="alert">{error}<button className="button secondary" disabled={busy || loading} onClick={() => { setError(''); setRefresh((value) => value + 1); }}>Retry session check</button></div>}
         {notice && <p className="state" role="status">{notice}</p>}
+        {invitation !== null && <section className="panel">
+          <div className="panel-heading"><div><h2>Accept your invitation</h2>
+            <p>Enter the email that received this link. For an existing account, use its current password; this is not a password reset.
+              {session && ' Sign out first if you are signed in to a different account.'}</p></div></div>
+          <form className="onboarding-form" onSubmit={(event) => void accept(event)}>
+            <label htmlFor="invite-email">Invitation email</label><input id="invite-email" name="email" type="email" maxLength={254} autoComplete="email" required disabled={busy} />
+            <label htmlFor="invite-password">Account password</label><input id="invite-password" name="password" type="password" minLength={12} maxLength={72} autoComplete="off" required disabled={busy} />
+            <p>For a new account, choose at least 12 characters, up to 72 UTF-8 bytes. Do not reuse a real password.</p>
+            <button className="button secondary" disabled={busy}>Accept invitation</button>
+            <button className="button secondary" type="button" disabled={busy} onClick={() => {
+              pendingInvitation = null; setInvitation(null); setError('');
+            }}>Dismiss invitation</button>
+          </form>
+        </section>}
         {loading ? <p className="state" role="status">Checking session...</p> : session ? (
           <>
             <p>Signed in as {session.email}</p>
             {session.roles.includes('ROLE_PLATFORM_ADMIN') ? <ReviewPanel expired={expired} />
-              : session.roles.includes('ROLE_PROVIDER') ? <ProviderPanel expired={expired} />
-                : <p className="state">Patient and staff onboarding is not available yet.</p>}
+              : <CareWorkspace key={session.email} session={session} expired={expired} />}
           </>
         ) : (
           <div className="onboarding-grid">
@@ -215,7 +242,7 @@ export function Onboarding() {
             </section>
           </div>
         )}
-        <footer>MyChart prototype | Patient invitations and staff assignments are next</footer>
+        <footer>MyChart prototype | Care-team messaging is a separate future milestone</footer>
       </div>
     </main>
   );

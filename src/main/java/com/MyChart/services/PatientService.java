@@ -11,6 +11,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.security.access.prepost.PreAuthorize;
 
 import java.util.UUID;
 
@@ -19,28 +20,34 @@ import java.util.UUID;
 public class PatientService {
 
     private final PatientRepository patientRepository;
+    private final ClinicalAccess access;
 
-    public PatientService(PatientRepository patientRepository) {
+    public PatientService(PatientRepository patientRepository, ClinicalAccess access) {
         this.patientRepository = patientRepository;
+        this.access = access;
     }
 
     @Transactional(readOnly = true)
+    @PreAuthorize("hasAnyRole('PROVIDER','STAFF','PATIENT')")
     public PageResponse<PatientResponse> listPatients(int page, int size) {
-        Page<Patient> patients = patientRepository.findAll(
+        Page<Patient> patients = patientRepository.findVisible(access.currentAccount().getId(),
                 PageRequest.of(page, size, Sort.by("familyName", "givenName"))
         );
         return PageResponse.from(patients, PatientResponse::from);
     }
 
     @Transactional(readOnly = true)
+    @PreAuthorize("@clinicalAccess.canReadPatient(#id)")
     public PatientResponse getPatient(UUID id) {
         return patientRepository.findById(id)
                 .map(PatientResponse::from)
                 .orElseThrow(() -> new ResourceNotFoundException("Patient not found"));
     }
 
+    @PreAuthorize("hasRole('PROVIDER')")
     public PatientResponse createPatient(CreatePatientRequest request) {
         Patient patient = new Patient();
+        patient.setOwner(access.currentProvider());
         patient.setGivenName(request.givenName().trim());
         patient.setFamilyName(request.familyName().trim());
         patient.setDateOfBirth(request.dateOfBirth());
