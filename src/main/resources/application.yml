@@ -1,9 +1,12 @@
 spring:
   application:
     name: mychart
-
   profiles:
-    active: local   # default profile; override with SPRING_PROFILES_ACTIVE
+    active: ${SPRING_PROFILES_ACTIVE:local}
+  jackson:
+    time-zone: UTC
+    serialization:
+      write-dates-as-timestamps: false
 
 server:
   port: 8080
@@ -24,3 +27,4 @@ mychart:
 logging:
   level:
     root: INFO
+    com.MyChart: DEBUG

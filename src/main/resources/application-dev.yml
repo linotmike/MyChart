@@ -17,5 +17,7 @@ spring:
     enabled: true
     change-log: classpath:/db/changelog/db.changelog-${MYCHART_DB_PLATFORM:mysql}.yaml
 
-server:
-  port: 8081
+logging:
+  level:
+    root: INFO
+    com.MyChart: INFO
