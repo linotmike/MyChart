@@ -1,0 +1,42 @@
+package com.MyChart.config;
+
+import com.MyChart.controllers.AuthenticationController;
+import com.MyChart.repositories.AccountRepository;
+import com.MyChart.services.AccountService;
+import com.MyChart.utils.PasswordHasher;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@WebMvcTest(AuthenticationController.class)
+@Import({SecurityConfig.class, AccountService.class, PasswordHasher.class})
+@ActiveProfiles("dev")
+class NonLocalSecurityTest {
+
+    @Autowired
+    private MockMvc mvc;
+    @MockitoBean
+    private AccountRepository repository;
+
+    @Test
+    void nonLocalProfileDoesNotExposeLoginOrClinicalEndpoints() throws Exception {
+        mvc.perform(get("/api/v1/auth/csrf")).andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/v1/auth/login").with(csrf())
+                        .param("email", "synthetic@example.test").param("password", "synthetic password"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/v1/patients").with(user("synthetic").roles("PLATFORM_ADMIN")))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(repository);
+    }
+}

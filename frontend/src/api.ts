@@ -36,6 +36,12 @@ async function get<T>(path: string, signal: AbortSignal): Promise<T> {
     throw new Error('Could not reach the local API. Make sure the backend is running.');
   }
   if (!response.ok) {
+    if (response.status === 401) {
+      throw new Error('Sign-in is required. The dashboard login flow is not available yet.');
+    }
+    if (response.status === 403) {
+      throw new Error('Clinical API access is paused until provider and patient permissions are implemented.');
+    }
     throw new Error(`The local API returned ${response.status}. Please try again.`);
   }
   return response.json() as Promise<T>;
