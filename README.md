@@ -4,26 +4,58 @@ MyChart is intended to become an Ethiopia-focused care-management platform that 
 
 The code currently contains a local-only patient, encounter, and appointment API prototype. It has no provider or patient login, invitation flow, clinic authorization, or frontend, so it is not a deployable service.
 
+The authentication foundation includes a password-hashing component, but it is not yet connected to accounts or endpoints. It does not protect the prototype APIs. The intended flow is administrator review of provider applications, followed by patient invitations and explicit provider-granted staff access.
+
 ## Requirements
 
 - JDK 23
-- PostgreSQL
+- MySQL with a `mychart_db` database (or PostgreSQL when configured as below)
 - Maven Wrapper (`mvnw.cmd` on Windows)
 
 ## Local setup
 
-Create a local PostgreSQL database and user, then set the database password in the environment before starting the application:
+Create a local MySQL database and a dedicated development user with privileges to create and modify tables in that database. Set the username and password in your own PowerShell session before starting the application. Spring Boot's standard datasource environment variables override values in profile files. Do not paste credentials into chat or commit them to the project:
 
 ```powershell
-$env:MYCHART_DB_PASSWORD = "your-local-database-password"
+$env:SPRING_DATASOURCE_USERNAME = "your-local-database-user"
+$securePassword = Read-Host "MySQL password" -AsSecureString
+$passwordPtr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($securePassword)
+try {
+    $env:SPRING_DATASOURCE_PASSWORD = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($passwordPtr)
+} finally {
+    [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($passwordPtr)
+}
 .\mvnw.cmd spring-boot:run
 ```
 
-Optional: set `MYCHART_DB_USER` if the local database username is not `mychart_user`.
+The default connection is `localhost:3306/mychart_db`. Set `MYCHART_DB_URL` to a MySQL JDBC URL if your local server uses a different address or port. For development and production profiles, `MYCHART_DB_URL` must be supplied. The checked-in configuration uses `MYCHART_DB_USER` and `MYCHART_DB_PASSWORD` placeholders; the standard Spring environment variables above override datasource settings in all profiles. Configure the JDBC connection's session timezone as UTC; the default local URL does so. Remove the password from your shell when finished with `Remove-Item Env:SPRING_DATASOURCE_PASSWORD`.
 
-The default `local` profile binds the server to `127.0.0.1:8080` and runs Liquibase migrations on startup. Hibernate validates the schema; it does not create or update tables. The local API controllers are intentionally active only under the `local` profile. They do not have authentication yet and must only be used with synthetic data on a trusted local machine. Do not expose this profile to a network or use it for real patient information.
+### Using PostgreSQL instead
+
+The application includes both JDBC drivers. For a PostgreSQL development database, set these variables alongside its own username and password before running Maven:
+
+```powershell
+$env:MYCHART_DB_PLATFORM = "postgresql"
+$env:MYCHART_DB_URL = "jdbc:postgresql://localhost:5432/mychart_db"
+```
+
+`MYCHART_DB_PLATFORM` selects the Liquibase changelog and must match the database in `MYCHART_DB_URL`: use `mysql` (the default) or `postgresql`. Spring Boot selects the driver from the JDBC URL. Each database has its own changelog: future schema changes must be added to both and tested against both engines. Changing these settings **does not migrate data** between databases; moving existing records requires a separately planned and verified data migration. PostgreSQL startup and schema validation have not yet been tested on this project.
+
+The default `local` profile binds the server to `127.0.0.1:8080` and runs the selected Liquibase migrations on startup. Hibernate validates the schema; it does not create or update tables. The local API controllers are intentionally active only under the `local` profile. They do not have authentication yet and must only be used with synthetic data on a trusted local machine. Do not expose this profile to a network or use it for real patient information.
 
 Before any real-world pilot in Ethiopia, confirm applicable health-data, privacy, hosting, and operational requirements with qualified local stakeholders. This prototype does not claim regulatory compliance.
+
+## Local provider dashboard
+
+The React/TypeScript frontend is in `frontend/` and needs Node.js and npm. Start the backend with the local profile, then in a second terminal run:
+
+```powershell
+cd frontend
+npm install
+npm run dev
+```
+
+Open the localhost URL printed by Vite. Its local-only development proxy forwards `/api` requests to `127.0.0.1:8080`; do not expose this proxy or backend to a network. The dashboard reads providers, upcoming appointments for the selected provider, and a paginated list of **all** local patients. Patient-to-provider access restrictions, login, and patient names on appointment responses do not exist yet. Use synthetic data only. Run `npm run build` in `frontend/` to type-check and build the UI.
 
 ## Related project reviewed
 
@@ -103,4 +135,4 @@ Run the test suite with:
 .\mvnw.cmd test
 ```
 
-The application-context test requires a reachable local PostgreSQL database and `MYCHART_DB_PASSWORD` to be set, as described above.
+The application-context and appointment-flow integration tests require a reachable development database and the connection environment variables described above. The integration test uses synthetic records and rolls its data back, but Liquibase creates or updates schema objects. Run tests only against a dedicated development/test database, never a production database.

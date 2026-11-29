@@ -1,18 +1,21 @@
 spring:
   datasource:
-    url: jdbc:postgresql://prod-db-host:5432/mychart_db
+    url: ${MYCHART_DB_URL}
     username: ${MYCHART_DB_USER}
     password: ${MYCHART_DB_PASSWORD}
-    driver-class-name: org.postgresql.Driver
 
   jpa:
     hibernate:
       ddl-auto: validate
     show-sql: false
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
 
   liquibase:
     enabled: true
-    change-log: classpath:/db/changelog/db.changelog-master.yaml
+    change-log: classpath:/db/changelog/db.changelog-${MYCHART_DB_PLATFORM:mysql}.yaml
 
 server:
   port: 8080
@@ -26,4 +29,3 @@ springdoc:
     enabled: false
   swagger-ui:
     enabled: false
-

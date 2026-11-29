@@ -1,0 +1,248 @@
+databaseChangeLog:
+  - changeSet:
+      id: mysql-1-create-patients
+      author: mychart
+      changes:
+        - createTable:
+            tableName: patients
+            columns:
+              - column:
+                  name: id
+                  type: BINARY(16)
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: given_name
+                  type: VARCHAR(100)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: family_name
+                  type: VARCHAR(100)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: date_of_birth
+                  type: DATE
+                  constraints:
+                    nullable: false
+              - column:
+                  name: created_at
+                  type: DATETIME(6)
+                  constraints:
+                    nullable: false
+  - changeSet:
+      id: mysql-2-create-encounters
+      author: mychart
+      changes:
+        - createTable:
+            tableName: encounters
+            columns:
+              - column:
+                  name: id
+                  type: BINARY(16)
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: patient_id
+                  type: BINARY(16)
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_encounters_patient
+                    references: patients(id)
+              - column:
+                  name: encounter_at
+                  type: DATETIME(6)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: visit_type
+                  type: VARCHAR(80)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: status
+                  type: VARCHAR(20)
+                  constraints:
+                    nullable: false
+        - createIndex:
+            tableName: encounters
+            indexName: idx_encounters_patient_time
+            columns:
+              - column:
+                  name: patient_id
+              - column:
+                  name: encounter_at
+  - changeSet:
+      id: mysql-3-create-providers
+      author: mychart
+      changes:
+        - createTable:
+            tableName: providers
+            columns:
+              - column:
+                  name: id
+                  type: BINARY(16)
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: display_name
+                  type: VARCHAR(120)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: created_at
+                  type: DATETIME(6)
+                  constraints:
+                    nullable: false
+  - changeSet:
+      id: mysql-4-create-provider-availability
+      author: mychart
+      changes:
+        - createTable:
+            tableName: provider_availability
+            columns:
+              - column:
+                  name: id
+                  type: BINARY(16)
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: provider_id
+                  type: BINARY(16)
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_availability_provider
+                    references: providers(id)
+              - column:
+                  name: day_of_week
+                  type: VARCHAR(9)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: start_time
+                  type: TIME
+                  constraints:
+                    nullable: false
+              - column:
+                  name: end_time
+                  type: TIME
+                  constraints:
+                    nullable: false
+        - createIndex:
+            tableName: provider_availability
+            indexName: idx_availability_provider_day
+            columns:
+              - column:
+                  name: provider_id
+              - column:
+                  name: day_of_week
+              - column:
+                  name: start_time
+  - changeSet:
+      id: mysql-5-create-provider-time-off
+      author: mychart
+      changes:
+        - createTable:
+            tableName: provider_time_off
+            columns:
+              - column:
+                  name: id
+                  type: BINARY(16)
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: provider_id
+                  type: BINARY(16)
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_time_off_provider
+                    references: providers(id)
+              - column:
+                  name: starts_at
+                  type: DATETIME(6)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: ends_at
+                  type: DATETIME(6)
+                  constraints:
+                    nullable: false
+        - createIndex:
+            tableName: provider_time_off
+            indexName: idx_time_off_provider_interval
+            columns:
+              - column:
+                  name: provider_id
+              - column:
+                  name: starts_at
+              - column:
+                  name: ends_at
+  - changeSet:
+      id: mysql-6-create-appointments
+      author: mychart
+      changes:
+        - createTable:
+            tableName: appointments
+            columns:
+              - column:
+                  name: id
+                  type: BINARY(16)
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: patient_id
+                  type: BINARY(16)
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_appointments_patient
+                    references: patients(id)
+              - column:
+                  name: provider_id
+                  type: BINARY(16)
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_appointments_provider
+                    references: providers(id)
+              - column:
+                  name: starts_at
+                  type: DATETIME(6)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: ends_at
+                  type: DATETIME(6)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: status
+                  type: VARCHAR(20)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: created_at
+                  type: DATETIME(6)
+                  constraints:
+                    nullable: false
+        - createIndex:
+            tableName: appointments
+            indexName: idx_appointments_patient_start
+            columns:
+              - column:
+                  name: patient_id
+              - column:
+                  name: starts_at
+        - createIndex:
+            tableName: appointments
+            indexName: idx_appointments_provider_start
+            columns:
+              - column:
+                  name: provider_id
+              - column:
+                  name: starts_at
