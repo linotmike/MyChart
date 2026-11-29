@@ -1,0 +1,113 @@
+databaseChangeLog:
+  - property:
+      name: dashboardIdType
+      value: BINARY(16)
+      dbms: mysql
+  - property:
+      name: dashboardIdType
+      value: UUID
+      dbms: postgresql,h2
+  - property:
+      name: dashboardInstantType
+      value: DATETIME(6)
+      dbms: mysql
+  - property:
+      name: dashboardInstantType
+      value: TIMESTAMP WITH TIME ZONE
+      dbms: postgresql,h2
+  - changeSet:
+      id: 13-appointment-last-change
+      author: mychart
+      changes:
+        - addColumn:
+            tableName: appointments
+            columns:
+              - column:
+                  name: last_changed_at
+                  type: ${dashboardInstantType}
+              - column:
+                  name: last_change
+                  type: VARCHAR(20)
+        - createIndex:
+            tableName: appointments
+            indexName: idx_appointments_provider_changed
+            columns:
+              - column:
+                  name: provider_id
+              - column:
+                  name: last_changed_at
+  - changeSet:
+      id: 14-create-doctor-review-items
+      author: mychart
+      changes:
+        - createTable:
+            tableName: doctor_review_items
+            columns:
+              - column:
+                  name: id
+                  type: ${dashboardIdType}
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: provider_id
+                  type: ${dashboardIdType}
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_doctor_review_provider
+                    references: providers(id)
+              - column:
+                  name: patient_id
+                  type: ${dashboardIdType}
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_doctor_review_patient
+                    references: patients(id)
+              - column:
+                  name: appointment_id
+                  type: ${dashboardIdType}
+                  constraints:
+                    foreignKeyName: fk_doctor_review_appointment
+                    references: appointments(id)
+              - column:
+                  name: created_by
+                  type: ${dashboardIdType}
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_doctor_review_creator
+                    references: accounts(id)
+              - column:
+                  name: priority
+                  type: VARCHAR(20)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: summary
+                  type: VARCHAR(240)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: details
+                  type: VARCHAR(1000)
+              - column:
+                  name: created_at
+                  type: ${dashboardInstantType}
+                  constraints:
+                    nullable: false
+              - column:
+                  name: reviewed_by
+                  type: ${dashboardIdType}
+                  constraints:
+                    foreignKeyName: fk_doctor_review_reviewer
+                    references: accounts(id)
+              - column:
+                  name: reviewed_at
+                  type: ${dashboardInstantType}
+        - createIndex:
+            tableName: doctor_review_items
+            indexName: idx_doctor_review_queue
+            columns:
+              - column:
+                  name: provider_id
+              - column:
+                  name: reviewed_at

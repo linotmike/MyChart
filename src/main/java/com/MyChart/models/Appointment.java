@@ -45,6 +45,13 @@ public class Appointment {
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
+    @Column(name = "last_changed_at")
+    private Instant lastChangedAt;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "last_change", length = 20)
+    private AppointmentChange lastChange;
+
     public Appointment() {
     }
 
@@ -101,5 +108,14 @@ public class Appointment {
 
     public Instant getCreatedAt() {
         return createdAt;
+    }
+
+    public Instant getLastChangedAt() { return lastChangedAt; }
+
+    public AppointmentChange getLastChange() { return lastChange; }
+
+    public void markChanged(AppointmentChange change, Instant at) {
+        lastChange = change;
+        lastChangedAt = at;
     }
 }

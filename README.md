@@ -2,7 +2,7 @@
 
 MyChart is intended to become an Ethiopia-focused care-management platform that connects medical providers and patients. The current proposed model has provider accounts invite patients to create accounts; the first product workflow is appointments. Low-bandwidth connections and shared devices are known design constraints.
 
-The code contains a local-only care workspace, administrator application review, provider-account linking, emailed patient/staff invitations, explicit care-team grants, and record-level clinical authorization. It is not a deployable service.
+The code contains a local-only care workspace, administrator application review, provider-account linking, emailed patient/staff invitations, explicit care-team grants, record-level clinical authorization, and a staff-assisted doctor dashboard. It is not a deployable service.
 
 The authentication foundation supports a privately provisioned platform administrator and CSRF-protected session login/sign-out. Provider applications create disabled accounts; administrator approval creates a linked provider record and enables login. Clinical endpoints now require both an allowed role and database-backed patient/provider permissions. Platform administrators cannot access clinical records.
 
@@ -233,6 +233,48 @@ paginated. Weekly scheduling and slot dates use Africa/Addis_Ababa; timestamps
 and time-off/encounter inputs are explicitly labelled with the device timezone.
 Care-team messaging is a separate future milestone.
 
+## Staff-assisted doctor dashboard
+
+Doctors and staff have four doctor-specific sections:
+
+- Today's scheduled appointments, using Africa/Addis_Ababa calendar dates.
+- Upcoming scheduled appointments from tomorrow through the next 30 calendar days.
+- Manually flagged items needing review, with NORMAL/HIGH priorities, optional
+  staff context, and an optional appointment reference.
+- Recent cancellations/reschedules: the latest change per appointment within
+  the last seven days, not a complete activity history. Legacy change times are
+  not fabricated, and rescheduling to the same start does not create activity.
+
+Staff can work for multiple doctors using one account. The dashboard doctor
+selector also controls the schedule view. Membership alone does not reveal
+patients: staff need an assignment to that exact doctor/patient combination.
+Doctors see only their currently linked patients. Revocation removes access on
+subsequent requests; patients and administrators cannot access dashboard routes
+or flag/review controls.
+
+The review queue supports open/reviewed views, priority ordering, and a
+server-side HIGH-only filter applied to both results and pagination totals.
+Doctors and authorized staff can mark items reviewed. Creator/reviewer identities
+and timestamps are server-derived; completed items cannot be reopened or
+overwritten, and repeat completion returns HTTP 409. Manual priorities affect
+presentation, not clinical access or medical decisions. Record buttons retrieve
+the authorized patient even when outside the current patient-list page.
+
+All routes require the existing session/role/record checks; mutations also require
+a fresh CSRF token:
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /api/v1/dashboard/providers/{providerId}` | Today/upcoming/recent-change overview |
+| `GET /api/v1/dashboard/providers/{providerId}/review-items?reviewed=false&highOnly=false&page=0&size=10` | Scoped review queue; page >= 0, size 1-100 |
+| `POST /api/v1/dashboard/providers/{providerId}/patients/{patientId}/review-items` | Flag information for review; HTTP 201 |
+| `POST /api/v1/dashboard/review-items/{itemId}/review` | Complete authorized review |
+
+Flag bodies contain `priority`, `summary` (nonblank, at most 240 characters),
+optional `details` (at most 1000 characters), and optional `appointmentId`.
+An appointment reference must belong to both the specified patient and doctor.
+Notes are plain text, not HTML. This is not care-team messaging.
+
 ## Related project reviewed
 
 The separate `a_java_apps/cms` codebase is a home-services booking marketplace, not a medical system. Its appointment scheduling and availability patterns may be useful references, but its customer/business model, database setup, authentication approach, and domain entities should not be copied directly into MyChart. Adapt the appointment lifecycle to clinic/provider workflows and review security, privacy, and local operational requirements before adding real patient data.
@@ -326,14 +368,16 @@ To run the focused checks that do not need an external database:
 
 Authentication HTTP tests use the real Spring Security filter chain with a mocked
 account repository; migration tests parse both engine changelogs and generate
-account/onboarding/clinical SQL without connecting to a database. The onboarding
+account/onboarding/clinical/dashboard SQL without connecting to a database. The onboarding
 integration tests start the real application with a dedicated in-memory H2
 database, run Liquibase and schema validation, and verify account persistence,
 approval/denial, role restrictions, provider linking, and approval rollback.
 The clinical integration tests exercise invitation SMTP capture/failure, expiry,
 single-use and credential checks, transactional rollback, patient isolation,
 provider sharing/revocation, explicit staff assignments, read-only roles, and
-booking/rescheduling collisions. The appointment-flow test now includes real
+booking/rescheduling collisions, dashboard date windows, scoped multi-doctor
+queues, HIGH-only pagination totals, review completion/revocation, and appointment
+reference validation. The appointment-flow test now includes real
 security filters, CSRF, and a linked provider account.
 
 The full suite passed 38 tests with isolated H2 databases, using:
@@ -349,5 +393,14 @@ staff schedule/time-off management, assignment, booking/rescheduling/cancellatio
 grant revocation, session reload/logout, and 390px patient/provider layouts.
 No real SMTP credentials or recipients were used. H2 and generated SQL do not
 prove live MySQL/PostgreSQL compatibility, inbox delivery, or production behavior.
+
+The dashboard changes passed 22 affected backend tests (clinical access,
+migrations, appointment service/flow, authentication, and non-local security)
+against disposable H2, plus the frontend production build. Additional live
+browser checks verified all four section counts, manual appointment flags,
+HIGH/open/reviewed filters, doctor/staff completion audit, multi-doctor isolation,
+membership revocation, patient/admin control exclusion, off-page record drilldown,
+authenticated reload, and no horizontal overflow at 390px. These are targeted
+checks, not a new full-suite or live MySQL/PostgreSQL certification.
 
 The application-context and appointment-flow integration tests require a reachable development database and the connection environment variables described above. The integration test uses synthetic records and rolls its data back, but Liquibase creates or updates schema objects. Run tests only against a dedicated development/test database, never a production database.

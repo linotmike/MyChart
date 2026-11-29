@@ -3,6 +3,11 @@ package com.MyChart;
 import com.MyChart.models.Account;
 import com.MyChart.models.AccountRole;
 import com.MyChart.models.Provider;
+import com.MyChart.models.Appointment;
+import com.MyChart.models.AppointmentChange;
+import com.MyChart.models.AppointmentStatus;
+import com.MyChart.repositories.AppointmentRepository;
+import com.MyChart.repositories.PatientRepository;
 import com.MyChart.repositories.AccountRepository;
 import com.MyChart.repositories.ProviderRepository;
 import com.MyChart.utils.InvitationTokens;
@@ -57,6 +62,8 @@ class ClinicalAccessIntegrationTest {
     @Autowired private ProviderRepository providers;
     @Autowired private PasswordHasher hasher;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private AppointmentRepository appointmentRepository;
+    @Autowired private PatientRepository patientRepository;
     @MockitoBean private JavaMailSender mail;
     private Provider owner;
     private Provider other;
@@ -64,7 +71,7 @@ class ClinicalAccessIntegrationTest {
 
     @BeforeEach
     void setUp() throws Exception {
-        for (String table : new String[] {"invitations", "staff_assignments", "staff_memberships",
+        for (String table : new String[] {"doctor_review_items", "invitations", "staff_assignments", "staff_memberships",
                 "patient_provider_grants", "appointments", "encounters", "patients", "provider_time_off",
                 "provider_availability", "provider_applications", "providers", "accounts"}) {
             jdbc.update("DELETE FROM " + table);
@@ -235,15 +242,126 @@ class ClinicalAccessIntegrationTest {
                 Map.of("startsAt", first.plusSeconds(1800)), 409);
         json(post(path + "/" + id + "/reschedule"), "staff@example.test", "STAFF",
                 Map.of("startsAt", first.plusSeconds(3600)), 200);
+        assertEquals("RESCHEDULED", jdbc.queryForObject("SELECT last_change FROM appointments WHERE id = ?", String.class, UUID.fromString(id)));
         change(put(providerGrant()), "owner@example.test", "PROVIDER", 204);
         change(post(path + "/" + id + "/cancel"), "other@example.test", "PROVIDER", 403);
         change(delete("/api/v1/access/patients/" + patient + "/staff/" + staff), "owner@example.test", "PROVIDER", 204);
         json(post(path + "/" + id + "/reschedule"), "staff@example.test", "STAFF",
                 Map.of("startsAt", first), 403);
         change(post(path + "/" + id + "/cancel"), "owner@example.test", "PROVIDER", 200);
+        assertEquals("CANCELLED", jdbc.queryForObject("SELECT last_change FROM appointments WHERE id = ?", String.class, UUID.fromString(id)));
         json(post(path + "/" + id + "/reschedule"), "owner@example.test", "PROVIDER", Map.of("startsAt", first), 400);
         jdbc.update("UPDATE appointments SET starts_at = ? WHERE id = ?", Instant.now().minusSeconds(60), UUID.fromString(collision));
         json(post(path + "/" + collision + "/reschedule"), "owner@example.test", "PROVIDER", Map.of("startsAt", first), 400);
+    }
+
+    @Test
+    void dashboardUsesAddisAbabaDaysAndBoundedWindowsWithoutUnrelatedRecords() throws Exception {
+        LocalDate today = Instant.now().atZone(ZoneId.of("Africa/Addis_Ababa")).toLocalDate();
+        seedAppointment(patient, owner, today.atTime(9, 0).atZone(ZoneId.of("Africa/Addis_Ababa")).toInstant());
+        seedAppointment(patient, owner, today.plusDays(2).atStartOfDay(ZoneId.of("Africa/Addis_Ababa")).toInstant());
+        seedAppointment(patient, owner, today.plusDays(30).atTime(23, 30).atZone(ZoneId.of("Africa/Addis_Ababa")).toInstant());
+        seedAppointment(patient, owner, today.plusDays(31).atStartOfDay(ZoneId.of("Africa/Addis_Ababa")).toInstant());
+        Appointment recent = seedAppointment(patient, owner, Instant.now().minusSeconds(100));
+        recent.setStatus(AppointmentStatus.CANCELLED);
+        recent.markChanged(AppointmentChange.CANCELLED, Instant.now().minusSeconds(6 * 86400));
+        appointmentRepository.saveAndFlush(recent);
+        Appointment old = seedAppointment(patient, owner, Instant.now().minusSeconds(200));
+        old.setStatus(AppointmentStatus.CANCELLED);
+        old.markChanged(AppointmentChange.CANCELLED, Instant.now().minusSeconds(8 * 86400));
+        appointmentRepository.saveAndFlush(old);
+        UUID unrelated = UUID.fromString(json(post("/api/v1/patients"), "other@example.test", "PROVIDER",
+                Map.of("givenName", "Hidden", "familyName", "Patient", "dateOfBirth", "1990-01-01"), 201).get("id").asText());
+        seedAppointment(unrelated, owner, today.atTime(10, 0).atZone(ZoneId.of("Africa/Addis_Ababa")).toInstant());
+        read("/api/v1/dashboard/providers/" + owner.getId(), "owner@example.test", "PROVIDER", 200)
+                .andExpect(jsonPath("$.date").value(today.toString()))
+                .andExpect(jsonPath("$.timeZone").value("Africa/Addis_Ababa"))
+                .andExpect(jsonPath("$.today.length()").value(1))
+                .andExpect(jsonPath("$.upcoming.length()").value(2))
+                .andExpect(jsonPath("$.recentChanges.length()").value(1))
+                .andExpect(jsonPath("$.recentChanges[0].lastChange").value("CANCELLED"));
+        read("/api/v1/dashboard/providers/" + owner.getId(), "other@example.test", "PROVIDER", 403);
+        read("/api/v1/dashboard/providers/" + owner.getId(), "admin@example.test", "PLATFORM_ADMIN", 403);
+        accounts.saveAndFlush(new Account("patient@example.test", hasher.hash(PASSWORD), AccountRole.PATIENT));
+        read("/api/v1/dashboard/providers/" + owner.getId(), "patient@example.test", "PATIENT", 403);
+    }
+
+    @Test
+    void reviewQueueIsPriorityOrderedAndDoctorsOrAssignedStaffCanResolveIt() throws Exception {
+        String token = invite("/api/v1/invitations/staff", "staff@example.test");
+        accept(token, "staff@example.test", PASSWORD, 204);
+        UUID staff = accounts.findByEmail("staff@example.test").orElseThrow().getId();
+        String queue = "/api/v1/dashboard/providers/" + owner.getId() + "/review-items";
+        String create = "/api/v1/dashboard/providers/" + owner.getId() + "/patients/" + patient + "/review-items";
+        String normal = json(post(create), "owner@example.test", "PROVIDER",
+                Map.of("priority", "NORMAL", "summary", "Routine scheduling follow-up"), 201).get("id").asText();
+        read(queue, "staff@example.test", "STAFF", 200).andExpect(jsonPath("$.totalElements").value(0));
+        json(post(create), "staff@example.test", "STAFF", Map.of("priority", "HIGH", "summary", "Please review"), 403);
+        change(put("/api/v1/access/patients/" + patient + "/staff/" + staff), "owner@example.test", "PROVIDER", 204);
+        String high = json(post(create), "staff@example.test", "STAFF",
+                Map.of("priority", "HIGH", "summary", "Please review", "details", "Synthetic staff context",
+                        "createdBy", "admin@example.test"), 201).get("id").asText();
+        read(queue + "?size=1", "owner@example.test", "PROVIDER", 200)
+                .andExpect(jsonPath("$.totalElements").value(2))
+                .andExpect(jsonPath("$.content[0].id").value(high))
+                .andExpect(jsonPath("$.content[0].createdBy").value("staff@example.test"));
+        read(queue + "?highOnly=true", "owner@example.test", "PROVIDER", 200)
+                .andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.content[0].id").value(high));
+        json(post("/api/v1/dashboard/review-items/" + high + "/review"), "staff@example.test", "STAFF", Map.of(), 200);
+        read(queue + "?reviewed=true", "owner@example.test", "PROVIDER", 200)
+                .andExpect(jsonPath("$.content[0].reviewedBy").value("staff@example.test"))
+                .andExpect(jsonPath("$.content[0].reviewedAt").isNotEmpty());
+        change(post("/api/v1/dashboard/review-items/" + high + "/review"), "owner@example.test", "PROVIDER", 409);
+        change(delete("/api/v1/access/patients/" + patient + "/staff/" + staff), "owner@example.test", "PROVIDER", 204);
+        read(queue + "?reviewed=true", "staff@example.test", "STAFF", 200)
+                .andExpect(jsonPath("$.totalElements").value(0));
+        change(post("/api/v1/dashboard/review-items/" + normal + "/review"), "staff@example.test", "STAFF", 403);
+        change(post("/api/v1/dashboard/review-items/" + normal + "/review"), "owner@example.test", "PROVIDER", 200);
+        read(queue, "owner@example.test", "PROVIDER", 200).andExpect(jsonPath("$.totalElements").value(0));
+        read(queue + "?size=0", "owner@example.test", "PROVIDER", 400);
+        json(post(create), "owner@example.test", "PROVIDER", Map.of("priority", "HIGH", "summary", "x".repeat(241)), 400);
+    }
+
+    @Test
+    void multiDoctorMembershipDoesNotShareReviewQueuesOrAppointmentReferences() throws Exception {
+        String token = invite("/api/v1/invitations/staff", "staff@example.test");
+        accept(token, "staff@example.test", PASSWORD, 204);
+        accept(invite("/api/v1/invitations/staff", "staff@example.test", "other@example.test"), "staff@example.test", PASSWORD, 204);
+        UUID staff = accounts.findByEmail("staff@example.test").orElseThrow().getId();
+        change(put(providerGrant()), "owner@example.test", "PROVIDER", 204);
+        change(put("/api/v1/access/patients/" + patient + "/staff/" + staff), "owner@example.test", "PROVIDER", 204);
+        String create = "/api/v1/dashboard/providers/" + other.getId() + "/patients/" + patient + "/review-items";
+        String item = json(post(create), "other@example.test", "PROVIDER", Map.of("priority", "HIGH", "summary", "Other doctor review"), 201)
+                .get("id").asText();
+        seedAppointment(patient, other, Instant.now().plusSeconds(5 * 86400));
+        read("/api/v1/dashboard/providers/" + other.getId(), "staff@example.test", "STAFF", 200)
+                .andExpect(jsonPath("$.upcoming.length()").value(0));
+        read("/api/v1/dashboard/providers/" + other.getId() + "/review-items", "staff@example.test", "STAFF", 200)
+                .andExpect(jsonPath("$.totalElements").value(0));
+        change(post("/api/v1/dashboard/review-items/" + item + "/review"), "staff@example.test", "STAFF", 403);
+        change(post("/api/v1/dashboard/review-items/" + item + "/review"), "owner@example.test", "PROVIDER", 403);
+        Appointment wrong = seedAppointment(patient, owner, Instant.now().plusSeconds(86400));
+        json(post(create), "other@example.test", "PROVIDER",
+                Map.of("priority", "HIGH", "summary", "Wrong appointment", "appointmentId", wrong.getId()), 400);
+        change(put("/api/v1/access/patients/" + patient + "/staff/" + staff), "other@example.test", "PROVIDER", 204);
+        read("/api/v1/dashboard/providers/" + other.getId(), "staff@example.test", "STAFF", 200)
+                .andExpect(jsonPath("$.upcoming.length()").value(1));
+        read("/api/v1/dashboard/providers/" + other.getId() + "/review-items", "staff@example.test", "STAFF", 200)
+                .andExpect(jsonPath("$.totalElements").value(1));
+        change(delete(providerGrant()), "owner@example.test", "PROVIDER", 204);
+        read("/api/v1/dashboard/providers/" + other.getId() + "/review-items", "other@example.test", "PROVIDER", 200)
+                .andExpect(jsonPath("$.totalElements").value(0));
+        change(post("/api/v1/dashboard/review-items/" + item + "/review"), "other@example.test", "PROVIDER", 403);
+    }
+
+    private Appointment seedAppointment(UUID patientId, Provider provider, Instant start) {
+        Appointment appointment = new Appointment();
+        appointment.setPatient(patientRepository.findById(patientId).orElseThrow());
+        appointment.setProvider(provider);
+        appointment.setStartsAt(start);
+        appointment.setEndsAt(start.plusSeconds(1800));
+        return appointmentRepository.saveAndFlush(appointment);
     }
 
     private Provider provider(String email) {

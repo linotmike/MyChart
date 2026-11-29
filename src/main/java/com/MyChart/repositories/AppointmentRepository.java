@@ -19,6 +19,12 @@ public interface AppointmentRepository extends JpaRepository<Appointment, UUID> 
 
     List<Appointment> findByProvider_IdOrderByStartsAtAsc(UUID providerId);
 
+    List<Appointment> findByProvider_IdAndStatusAndStartsAtGreaterThanEqualAndStartsAtLessThanOrderByStartsAtAsc(
+            UUID providerId, AppointmentStatus status, Instant startsAt, Instant endsAt);
+
+    List<Appointment> findByProvider_IdAndLastChangeIsNotNullAndLastChangedAtGreaterThanEqualOrderByLastChangedAtDesc(
+            UUID providerId, Instant since);
+
     List<Appointment> findByProvider_IdAndStatusAndStartsAtLessThanAndEndsAtGreaterThan(
             UUID providerId,
             AppointmentStatus status,

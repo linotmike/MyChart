@@ -34,6 +34,30 @@ class AccountMigrationTest {
         assertClinicalSql(new PostgresDatabase(), "postgresql", "UUID", "TIMESTAMP WITH TIME ZONE");
     }
 
+    @Test
+    void dashboardMigrationUsesEngineTypesAndPreservesUnknownLegacyChangeDates() throws Exception {
+        for (Database database : new Database[] {new MySQLDatabase(), new PostgresDatabase()}) {
+            String platform = database instanceof MySQLDatabase ? "mysql" : "postgresql";
+            try (var resources = new ClassLoaderResourceAccessor()) {
+                String path = "db/changelog/db.changelog-" + platform + ".yaml";
+                var changelog = ChangeLogParserFactory.getInstance().getParser(path, resources)
+                        .parse(path, new ChangeLogParameters(database), resources);
+                String sql = changelog.getChangeSets().stream()
+                        .filter(changeSet -> changeSet.getId().startsWith("13-") || changeSet.getId().startsWith("14-"))
+                        .flatMap(changeSet -> changeSet.getChanges().stream())
+                        .flatMap(change -> Arrays.stream(change.generateStatements(database)))
+                        .flatMap(statement -> Arrays.stream(SqlGeneratorFactory.getInstance().generateSql(statement, database)))
+                        .map(statement -> statement.toSql().toUpperCase()).collect(Collectors.joining("\n"));
+                String instantType = platform.equals("mysql") ? "DATETIME(6)" : "TIMESTAMP WITH TIME ZONE";
+                assertTrue(sql.contains("LAST_CHANGED_AT " + instantType), sql);
+                org.junit.jupiter.api.Assertions.assertFalse(sql.contains("LAST_CHANGED_AT " + instantType + " NOT NULL"), sql);
+                assertTrue(sql.contains("FK_DOCTOR_REVIEW_REVIEWER"), sql);
+                assertTrue(sql.contains("FK_DOCTOR_REVIEW_APPOINTMENT"), sql);
+                assertTrue(sql.contains("CREATED_BY " + (platform.equals("mysql") ? "BINARY(16)" : "UUID")), sql);
+            }
+        }
+    }
+
     private void assertClinicalSql(Database database, String platform, String idType, String instantType)
             throws Exception {
         try (var resources = new ClassLoaderResourceAccessor()) {

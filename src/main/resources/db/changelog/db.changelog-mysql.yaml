@@ -252,3 +252,5 @@ databaseChangeLog:
       file: db/changelog/db.changelog-provider-onboarding.yaml
   - include:
       file: db/changelog/db.changelog-clinical-access.yaml
+  - include:
+      file: db/changelog/db.changelog-doctor-dashboard.yaml

@@ -7,6 +7,7 @@ import com.MyChart.exceptions.ResourceNotFoundException;
 import com.MyChart.exceptions.SlotUnavailableException;
 import com.MyChart.models.Appointment;
 import com.MyChart.models.AppointmentStatus;
+import com.MyChart.models.AppointmentChange;
 import com.MyChart.models.Patient;
 import com.MyChart.models.Provider;
 import com.MyChart.models.ProviderAvailability;
@@ -126,6 +127,7 @@ public class AppointmentService {
             throw new BadRequestException("A started appointment cannot be cancelled");
         }
         appointment.setStatus(AppointmentStatus.CANCELLED);
+        appointment.markChanged(AppointmentChange.CANCELLED, Instant.now());
         return AppointmentResponse.from(appointment);
     }
 
@@ -150,8 +152,11 @@ public class AppointmentService {
                         providerId, startsAt, endsAt, appointmentId)) {
             throw new SlotUnavailableException("Requested appointment slot is unavailable");
         }
-        appointment.setStartsAt(startsAt);
-        appointment.setEndsAt(endsAt);
+        if (!startsAt.equals(appointment.getStartsAt())) {
+            appointment.setStartsAt(startsAt);
+            appointment.setEndsAt(endsAt);
+            appointment.markChanged(AppointmentChange.RESCHEDULED, Instant.now());
+        }
         return AppointmentResponse.from(appointment);
     }
 

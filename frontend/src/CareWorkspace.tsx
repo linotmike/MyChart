@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { ApiError, careApi, type Appointment, type AvailabilityWindow, type Encounter,
   type Page, type Patient, type Provider, type Session, type Slot, type Staff } from './api';
+import { DoctorDashboard } from './DoctorDashboard';
 
 type Work = () => Promise<string | void>;
 type Run = (work: Work) => Promise<boolean>;
@@ -116,8 +117,36 @@ function Booking({ patient, providers, appointments, run, busy, refresh, fail }:
   </form>;
 }
 
-function PatientPanel({ patient, ownProvider, directory, isProvider, run, busy, refresh, fail }: {
+function ReviewFlagForm({ patient, providers, appointments, run, busy }: {
+  patient: Patient; providers: Provider[]; appointments: Appointment[]; run: Run; busy: boolean;
+}) {
+  const [selected, setSelected] = useState(providers[0]?.id ?? '');
+  const provider = providers.find((value) => value.id === selected) ?? providers[0];
+  if (!provider) return null;
+  return <form className="onboarding-form" onSubmit={(event) => void submit(event, run, async (form) => {
+    await careApi.flag(provider.id, patient.id, value(form, 'priority'), value(form, 'summary'),
+      value(form, 'details'), value(form, 'appointment') || undefined);
+    return 'Item flagged for doctor review.';
+  })}>
+    <h3>Flag information for doctor review</h3>
+    <label>Review doctor<select value={provider.id} disabled={busy} onChange={(event) => setSelected(event.target.value)}>
+      {providers.map((doctor) => <option key={doctor.id} value={doctor.id}>{doctor.displayName}</option>)}
+    </select></label>
+    <label>Related appointment (optional)<select name="appointment" key={provider.id} disabled={busy}>
+      <option value="">Patient-level item</option>
+      {appointments.filter((appointment) => appointment.providerId === provider.id).map((appointment) =>
+        <option key={appointment.id} value={appointment.id}>{new Date(appointment.startsAt).toLocaleString()} ({appointment.status})</option>)}
+    </select></label>
+    <label>Priority<select name="priority" disabled={busy}><option value="NORMAL">Normal</option><option value="HIGH">High</option></select></label>
+    <label>Review summary<input name="summary" maxLength={240} required disabled={busy} /></label>
+    <label>Additional staff context (optional)<textarea name="details" maxLength={1000} rows={3} disabled={busy} /></label>
+    <button className="button secondary" disabled={busy}>Flag for doctor review</button>
+  </form>;
+}
+
+function PatientPanel({ patient, ownProvider, directory, isProvider, careTeam, run, busy, refresh, fail }: {
   patient: Patient; ownProvider?: Provider; directory: Provider[]; isProvider: boolean;
+  careTeam: boolean;
   run: Run; busy: boolean; refresh: number; fail: Fail;
 }) {
   const [data, setData] = useState<{ providers: Provider[]; booking: Provider[]; appointments: Appointment[];
@@ -201,6 +230,7 @@ function PatientPanel({ patient, ownProvider, directory, isProvider, run, busy, 
             }}>Cancel appointment</button>}
         </p>)}
       </div>
+      {careTeam && <ReviewFlagForm patient={patient} providers={data.booking} appointments={data.appointments} run={run} busy={busy} />}
       <Booking patient={patient} providers={data.booking} appointments={data.appointments}
         run={run} busy={busy} refresh={refresh} fail={fail} />
     </>}
@@ -213,11 +243,14 @@ export function CareWorkspace({ session, expired }: { session: Session; expired:
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState('');
   const [scheduleId, setScheduleId] = useState('');
+  const [focusedId, setFocusedId] = useState('');
+  const [reviewed, setReviewed] = useState(false);
+  const [highOnly, setHighOnly] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const [data, setData] = useState<{ patients: Page<Patient>; providers: Provider[]; directory: Provider[]; staff: Staff[] } | null>(null);
+  const [data, setData] = useState<{ patients: Page<Patient>; providers: Provider[]; directory: Provider[]; staff: Staff[]; focused: Patient | null } | null>(null);
   const fail = useCallback((failure: unknown) => {
     if (failure instanceof ApiError && failure.status === 401) expired();
     else setError(failure instanceof Error ? failure.message : 'Could not complete the request.');
@@ -228,11 +261,17 @@ export function CareWorkspace({ session, expired }: { session: Session; expired:
     Promise.all([careApi.patients(page, controller.signal), careApi.context(controller.signal),
       isProvider ? careApi.directory(controller.signal) : Promise.resolve<Provider[]>([]),
       isProvider ? careApi.staff(null, controller.signal) : Promise.resolve<Staff[]>([]),
-    ]).then(([patients, context, directory, staff]) => {
-      if (!controller.signal.aborted) setData({ patients, providers: context.providers, directory, staff });
-    }).catch((failure: unknown) => { if (!controller.signal.aborted) fail(failure); });
+      focusedId ? careApi.patient(focusedId, controller.signal) : Promise.resolve<Patient | null>(null),
+    ]).then(([patients, context, directory, staff, focused]) => {
+      if (!controller.signal.aborted) setData({ patients, providers: context.providers, directory, staff, focused });
+    }).catch((failure: unknown) => {
+      if (!controller.signal.aborted) {
+        fail(failure);
+        if (focusedId && failure instanceof ApiError && [403, 404].includes(failure.status)) setFocusedId('');
+      }
+    });
     return () => controller.abort();
-  }, [page, refresh, isProvider, fail]);
+  }, [page, refresh, isProvider, focusedId, fail]);
   const run: Run = async (work) => {
     setBusy(true); setError(''); setNotice('');
     try {
@@ -246,7 +285,7 @@ export function CareWorkspace({ session, expired }: { session: Session; expired:
       return false;
     } finally { setBusy(false); }
   };
-  const patient = data?.patients.content.find((p) => p.id === selected) ?? data?.patients.content[0];
+  const patient = data?.focused ?? data?.patients.content.find((p) => p.id === selected) ?? data?.patients.content[0];
   const schedule = data?.providers.find((provider) => provider.id === scheduleId) ?? data?.providers[0];
   return <div className="care-workspace">
     {error && <p className="state error" role="alert">{error}</p>}
@@ -255,20 +294,26 @@ export function CareWorkspace({ session, expired }: { session: Session; expired:
       setError(''); setRefresh((current) => current + 1);
     }}>Refresh care workspace</button>
     {!data ? <p className="state" role="status">{error ? 'Workspace unavailable. Refresh to retry.' : 'Loading your care workspace...'}</p> : <>
+      {!isPatient && schedule && <DoctorDashboard key={schedule.id} provider={schedule} providers={data.providers}
+        chooseProvider={setScheduleId} reviewed={reviewed} chooseReviewed={setReviewed}
+        highOnly={highOnly} chooseHighOnly={setHighOnly}
+        onPatient={(id) => { setFocusedId(id); setNotice('Patient record selected below the dashboard.'); }}
+        run={run} busy={busy} refresh={refresh} fail={fail} />}
       <section className="panel">
         <div className="panel-heading"><div><h2>{isPatient ? 'Your patient record' : 'Accessible patients'}</h2>
           <p>Access is checked on every request. Staff membership alone does not grant patient access.</p></div></div>
-        <div className="state">{data.patients.content.length === 0 ? <p>No accessible patients.</p> :
-          <label>Patient<select value={patient?.id ?? ''} disabled={busy} onChange={(event) => setSelected(event.target.value)}>
+        <div className="state">{!patient ? <p>No accessible patients.</p> :
+          <label>Patient<select value={patient.id} disabled={busy} onChange={(event) => { setFocusedId(''); setSelected(event.target.value); }}>
+            {!data.patients.content.some((value) => value.id === patient.id) && <option value={patient.id}>{label(patient)} (selected record)</option>}
             {data.patients.content.map((p) => <option key={p.id} value={p.id}>{label(p)}</option>)}
           </select></label>}</div>
         <div className="pagination"><span>Page {page + 1} of {Math.max(1, data.patients.totalPages)}</span><div>
-          <button className="button secondary" disabled={busy || page === 0} onClick={() => setPage(page - 1)}>Previous</button>
-          <button className="button secondary" disabled={busy || page + 1 >= data.patients.totalPages} onClick={() => setPage(page + 1)}>Next</button>
+          <button className="button secondary" disabled={busy || page === 0} onClick={() => { setFocusedId(''); setPage(page - 1); }}>Previous</button>
+          <button className="button secondary" disabled={busy || page + 1 >= data.patients.totalPages} onClick={() => { setFocusedId(''); setPage(page + 1); }}>Next</button>
         </div></div>
         {isProvider && <form className="onboarding-form" onSubmit={(event) => void submit(event, run, async (form) => {
           await careApi.createPatient(value(form, 'given'), value(form, 'family'), value(form, 'dob'));
-          setPage(0); setSelected('');
+          setPage(0); setSelected(''); setFocusedId('');
         })}>
           <h3>Create a patient owned by your provider account</h3>
           <label>Given name<input name="given" maxLength={100} required disabled={busy} /></label>
@@ -278,7 +323,7 @@ export function CareWorkspace({ session, expired }: { session: Session; expired:
         </form>}
       </section>
       {patient && <PatientPanel key={patient.id} patient={patient} ownProvider={isProvider ? data.providers[0] : undefined}
-        directory={data.directory} isProvider={isProvider} run={run} busy={busy} refresh={refresh} fail={fail} />}
+        directory={data.directory} isProvider={isProvider} careTeam={!isPatient} run={run} busy={busy} refresh={refresh} fail={fail} />}
       {isProvider && <section className="panel">
         <div className="panel-heading"><div><h2>Your staff</h2><p>Membership permits schedule management. Patient access requires explicit assignment above.</p></div></div>
         <form className="onboarding-form" onSubmit={(event) => void submit(event, run, async (form) => {
@@ -297,9 +342,6 @@ export function CareWorkspace({ session, expired }: { session: Session; expired:
         </div>
       </section>}
       {!isPatient && <section>
-        {data.providers.length > 1 && <label>Schedule provider<select value={schedule?.id ?? ''} disabled={busy} onChange={(event) => setScheduleId(event.target.value)}>
-          {data.providers.map((provider) => <option key={provider.id} value={provider.id}>{provider.displayName}</option>)}
-        </select></label>}
         {schedule ? <Schedule key={schedule.id} provider={schedule} run={run} busy={busy} refresh={refresh} fail={fail} />
           : <p className="state">No active provider membership permits schedule management.</p>}
       </section>}
