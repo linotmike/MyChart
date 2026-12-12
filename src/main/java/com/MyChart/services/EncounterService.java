@@ -1,5 +1,7 @@
 package com.MyChart.services;
 
+import com.MyChart.audit.Audited;
+import com.MyChart.models.AccessAction;
 import com.MyChart.dto.CreateEncounterRequest;
 import com.MyChart.dto.EncounterResponse;
 import com.MyChart.dto.PageResponse;
@@ -30,6 +32,7 @@ public class EncounterService {
 
     @Transactional(readOnly = true)
     @PreAuthorize("@clinicalAccess.canReadPatient(#patientId)")
+    @Audited(AccessAction.ENCOUNTER_LIST, patient = "#patientId")
     public PageResponse<EncounterResponse> listPatientEncounters(UUID patientId, int page, int size) {
         if (!patientRepository.existsById(patientId)) {
             throw new ResourceNotFoundException("Patient not found");
@@ -43,6 +46,7 @@ public class EncounterService {
 
     @Transactional(readOnly = true)
     @PreAuthorize("@clinicalAccess.canReadPatient(#patientId)")
+    @Audited(AccessAction.ENCOUNTER_VIEW, patient = "#patientId", resource = "#encounterId")
     public EncounterResponse getPatientEncounter(UUID patientId, UUID encounterId) {
         return encounterRepository.findByIdAndPatient_Id(encounterId, patientId)
                 .map(EncounterResponse::from)
@@ -50,6 +54,7 @@ public class EncounterService {
     }
 
     @PreAuthorize("@clinicalAccess.canWriteEncounter(#patientId)")
+    @Audited(AccessAction.ENCOUNTER_CREATE, patient = "#patientId", resource = "#result?.id()")
     public EncounterResponse createPatientEncounter(UUID patientId, CreateEncounterRequest request) {
         Patient patient = patientRepository.findById(patientId)
                 .orElseThrow(() -> new ResourceNotFoundException("Patient not found"));

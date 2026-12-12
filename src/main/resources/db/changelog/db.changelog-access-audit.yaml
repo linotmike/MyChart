@@ -1,0 +1,92 @@
+databaseChangeLog:
+  - changeSet:
+      id: 13-create-access-events
+      author: mychart
+      comment: Append-only log of every read and change of patient data, including denied attempts.
+      changes:
+        - createTable:
+            tableName: access_events
+            columns:
+              - column:
+                  name: id
+                  type: UUID
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: occurred_at
+                  type: TIMESTAMP WITH TIME ZONE
+                  constraints:
+                    nullable: false
+              - column:
+                  name: action
+                  type: VARCHAR(40)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: outcome
+                  type: VARCHAR(10)
+                  constraints:
+                    nullable: false
+              # No foreign keys: the log must outlive the rows it describes and must
+              # never wait on locks held by the request being audited.
+              - column:
+                  name: actor_account_id
+                  type: UUID
+              - column:
+                  name: actor_email
+                  type: VARCHAR(254)
+              - column:
+                  name: actor_role
+                  type: VARCHAR(30)
+              - column:
+                  name: patient_id
+                  type: UUID
+              - column:
+                  name: resource_id
+                  type: UUID
+              - column:
+                  name: client_ip
+                  type: VARCHAR(45)
+        - createIndex:
+            tableName: access_events
+            indexName: idx_access_events_patient
+            columns:
+              - column:
+                  name: patient_id
+              - column:
+                  name: occurred_at
+        - createIndex:
+            tableName: access_events
+            indexName: idx_access_events_actor
+            columns:
+              - column:
+                  name: actor_account_id
+              - column:
+                  name: occurred_at
+  - changeSet:
+      id: 14-access-events-append-only
+      author: mychart
+      dbms: postgresql
+      comment: Reject UPDATE, DELETE and TRUNCATE on the access log at the database level.
+      changes:
+        - sql:
+            splitStatements: false
+            sql: >-
+              CREATE OR REPLACE FUNCTION access_events_append_only() RETURNS trigger AS $$
+              BEGIN
+                RAISE EXCEPTION 'access_events is append-only';
+              END;
+              $$ LANGUAGE plpgsql
+        - sql:
+            splitStatements: false
+            sql: >-
+              CREATE TRIGGER trg_access_events_no_change
+              BEFORE UPDATE OR DELETE ON access_events
+              FOR EACH ROW EXECUTE FUNCTION access_events_append_only()
+        - sql:
+            splitStatements: false
+            sql: >-
+              CREATE TRIGGER trg_access_events_no_truncate
+              BEFORE TRUNCATE ON access_events
+              FOR EACH STATEMENT EXECUTE FUNCTION access_events_append_only()

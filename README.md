@@ -232,6 +232,25 @@ Care-team messaging is a separate future milestone.
 
 The separate `a_java_apps/cms` codebase is a home-services booking marketplace, not a medical system. Its appointment scheduling and availability patterns may be useful references, but its customer/business model, database setup, authentication approach, and domain entities should not be copied directly into MyChart. Adapt the appointment lifecycle to clinic/provider workflows and review security, privacy, and local operational requirements before adding real patient data.
 
+## Access log
+
+Every read or change of patient data through the service layer is written to the
+append-only `access_events` table: who (account, email, role), what (action), which
+patient and record, when, from which client IP, and whether it was ALLOWED or DENIED.
+Denied attempts are recorded too. Service methods opt in with `@Audited`.
+
+- Entries are committed in their own transaction, so they survive a rollback of the
+  audited work. If an allowed access cannot be logged, the request fails instead of
+  returning data without a log entry.
+- On PostgreSQL a trigger rejects UPDATE, DELETE and TRUNCATE on `access_events`.
+  The log has no foreign keys, so it outlives the records it describes.
+- `GET /api/v1/patients/{patientId}/access-log?page=0&size=50` returns the newest
+  entries first, to the patient themselves or the owning provider only. Shared
+  providers, staff and platform administrators cannot read it. The client IP is
+  not returned, and reading the log is not itself logged.
+- Retention, export for investigations, and alerting on unusual access are not
+  implemented yet.
+
 ## Initial API
 
 The following local routes require role and record-level authorization.
