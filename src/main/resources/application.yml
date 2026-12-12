@@ -4,6 +4,9 @@ spring:
 
   profiles:
     active: local   # default profile; override with SPRING_PROFILES_ACTIVE
+  liquibase:
+    enabled: true
+    change-log: classpath:/db/changelog/db.changelog-master.yaml
   mail:
     host: ${MYCHART_SMTP_HOST:}
     port: ${MYCHART_SMTP_PORT:587}

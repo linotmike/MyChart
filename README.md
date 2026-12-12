@@ -8,8 +8,8 @@ The authentication foundation supports a privately provisioned platform administ
 
 ## Requirements
 
-- JDK 23
-- MySQL with a `mychart_db` database (or PostgreSQL when configured as below)
+- JDK 21 (LTS)
+- PostgreSQL 16 with a `mychart_db` database
 - Maven Wrapper (`mvnw.cmd` on Windows)
 
 ## Backend structure
@@ -37,11 +37,11 @@ routes, response formats, database tables, or the local-only controller profile.
 
 ## Local setup
 
-Create a local MySQL database and a dedicated development user with privileges to create and modify tables in that database. Set the username and password in your own PowerShell session before starting the application. Spring Boot's standard datasource environment variables override values in profile files. Do not paste credentials into chat or commit them to the project:
+Create a local PostgreSQL database and a dedicated development user with privileges to create and modify tables in that database. Set the username and password in your own PowerShell session before starting the application. Spring Boot's standard datasource environment variables override values in profile files. Do not paste credentials into chat or commit them to the project:
 
 ```powershell
 $env:SPRING_DATASOURCE_USERNAME = "your-local-database-user"
-$securePassword = Read-Host "MySQL password" -AsSecureString
+$securePassword = Read-Host "Database password" -AsSecureString
 $passwordPtr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($securePassword)
 try {
     $env:SPRING_DATASOURCE_PASSWORD = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($passwordPtr)
@@ -51,7 +51,7 @@ try {
 .\mvnw.cmd spring-boot:run
 ```
 
-The default connection is `localhost:3306/mychart_db`. Set `MYCHART_DB_URL` to a MySQL JDBC URL if your local server uses a different address or port. For development and production profiles, `MYCHART_DB_URL` must be supplied. The checked-in configuration uses `MYCHART_DB_USER` and `MYCHART_DB_PASSWORD` placeholders; the standard Spring environment variables above override datasource settings in all profiles. Configure the JDBC connection's session timezone as UTC; the default local URL does so. Remove the password from your shell when finished with `Remove-Item Env:SPRING_DATASOURCE_PASSWORD`.
+The default connection is `localhost:5432/mychart_db`. Set `MYCHART_DB_URL` to a PostgreSQL JDBC URL if your local server uses a different address or port. For development and production profiles, `MYCHART_DB_URL` must be supplied. The checked-in configuration uses `MYCHART_DB_USER` and `MYCHART_DB_PASSWORD` placeholders; the standard Spring environment variables above override datasource settings in all profiles. Hibernate writes timestamps in UTC. Remove the password from your shell when finished with `Remove-Item Env:SPRING_DATASOURCE_PASSWORD`.
 
 ### Private email configuration
 
@@ -76,16 +76,11 @@ variables or explicitly configure an external, ignored secrets file. The local
 improvement plan and progress report are also ignored and must remain untracked.
 Ignoring a file does not remove previously committed copies from Git history.
 
-### Using PostgreSQL instead
+### Database
 
-The application includes both JDBC drivers. For a PostgreSQL development database, set these variables alongside its own username and password before running Maven:
-
-```powershell
-$env:MYCHART_DB_PLATFORM = "postgresql"
-$env:MYCHART_DB_URL = "jdbc:postgresql://localhost:5432/mychart_db"
-```
-
-`MYCHART_DB_PLATFORM` selects the Liquibase changelog and must match the database in `MYCHART_DB_URL`: use `mysql` (the default) or `postgresql`. Spring Boot selects the driver from the JDBC URL. Each database has its own changelog: future schema changes must be added to both and tested against both engines. Changing these settings **does not migrate data** between databases; moving existing records requires a separately planned and verified data migration. PostgreSQL startup and schema validation have not yet been tested on this project.
+PostgreSQL is the only supported database. Earlier MySQL support was removed:
+there is one Liquibase changelog (`db/changelog/db.changelog-master.yaml`).
+Existing local MySQL data is not migrated; recreate synthetic data in PostgreSQL.
 
 The default `local` profile binds the server to `127.0.0.1:8080` and runs the selected Liquibase migrations on startup. Hibernate validates the schema; it does not create or update tables. API controllers are active only under the `local` profile. Clinical endpoints are permission-scoped; Swagger remains denied. Non-local profiles deny all HTTP requests. Use synthetic data on a trusted local machine only; do not expose this profile to a network or use it for real patient information.
 
@@ -336,11 +331,13 @@ provider sharing/revocation, explicit staff assignments, read-only roles, and
 booking/rescheduling collisions. The appointment-flow test now includes real
 security filters, CSRF, and a linked provider account.
 
-The full suite passed 38 tests with isolated H2 databases, using:
+Continuous integration (`.github/workflows/ci.yml`) runs the full backend suite
+against a disposable PostgreSQL 16 database and type-checks/builds the frontend on
+every pull request and on pushes to `develop` and `main`.
 
-```powershell
-.\mvnw.cmd test '-Dspring.datasource.url=jdbc:h2:mem:publishing-test;MODE=PostgreSQL;DB_CLOSE_DELAY=-1' '-Dspring.datasource.username=sa' '-Dspring.datasource.password=' '-Dspring.liquibase.change-log=classpath:db/changelog/db.changelog-postgresql.yaml' '-DMYCHART_BOOTSTRAP_EMAIL=' '-DMYCHART_BOOTSTRAP_PASSWORD='
-```
+To run the full suite locally, start a disposable PostgreSQL database and set
+`MYCHART_DB_URL`, `MYCHART_DB_USER`, and `MYCHART_DB_PASSWORD` as above, then run
+`.\mvnw.cmd verify`.
 
 The frontend production build passed. Live browser checks against disposable H2
 and loopback SMTP capture verified provider approval, patient/staff acceptance,
@@ -348,6 +345,6 @@ wrong-recipient rejection, token-fragment removal, shared/read-only records,
 staff schedule/time-off management, assignment, booking/rescheduling/cancellation,
 grant revocation, session reload/logout, and 390px patient/provider layouts.
 No real SMTP credentials or recipients were used. H2 and generated SQL do not
-prove live MySQL/PostgreSQL compatibility, inbox delivery, or production behavior.
+prove live PostgreSQL compatibility (CI covers that), inbox delivery, or production behavior.
 
-The application-context and appointment-flow integration tests require a reachable development database and the connection environment variables described above. The integration test uses synthetic records and rolls its data back, but Liquibase creates or updates schema objects. Run tests only against a dedicated development/test database, never a production database.
+The application-context and appointment-flow integration tests require a reachable PostgreSQL development database and the connection environment variables described above. The integration test uses synthetic records and rolls its data back, but Liquibase creates or updates schema objects. Run tests only against a dedicated development/test database, never a production database.

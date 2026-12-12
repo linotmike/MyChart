@@ -42,3 +42,6 @@ build/
 application-secrets.yml
 application-secrets.yaml
 application-secrets.properties
+
+### macOS ###
+.DS_Store

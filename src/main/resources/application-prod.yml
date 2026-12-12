@@ -13,10 +13,6 @@ spring:
         jdbc:
           time_zone: UTC
 
-  liquibase:
-    enabled: true
-    change-log: classpath:/db/changelog/db.changelog-${MYCHART_DB_PLATFORM:mysql}.yaml
-
 server:
   port: 8080
 
