@@ -61,14 +61,14 @@ public class CareTeamService {
 
     @Transactional(readOnly = true)
     @PreAuthorize("@clinicalAccess.canReadPatient(#patientId)")
-    @Audited(AccessAction.CARE_TEAM_VIEW, patient = "#patientId")
+    @Audited(value = AccessAction.CARE_TEAM_VIEW, patient = "#patientId")
     public List<ProviderResponse> providersForPatient(UUID patientId) {
         return patientProviders(requirePatient(patientId)).stream().map(ProviderResponse::from).toList();
     }
 
     @Transactional(readOnly = true)
     @PreAuthorize("@clinicalAccess.canReadPatient(#patientId)")
-    @Audited(AccessAction.CARE_TEAM_VIEW, patient = "#patientId")
+    @Audited(value = AccessAction.CARE_TEAM_VIEW, patient = "#patientId")
     public List<ProviderResponse> bookingProvidersForPatient(UUID patientId) {
         return patientProviders(requirePatient(patientId)).stream()
                 .filter(provider -> access.canBook(patientId, provider.getId()))
@@ -76,7 +76,7 @@ public class CareTeamService {
     }
 
     @PreAuthorize("@clinicalAccess.ownsPatient(#patientId)")
-    @Audited(AccessAction.SHARE_GRANT, patient = "#patientId", resource = "#providerId")
+    @Audited(value = AccessAction.SHARE_GRANT, patient = "#patientId", resource = "#providerId")
     public void addProvider(UUID patientId, UUID providerId) {
         Patient patient = lockPatient(patientId);
         Provider provider = providers.findById(providerId).filter(this::approved)
@@ -89,7 +89,7 @@ public class CareTeamService {
     }
 
     @PreAuthorize("@clinicalAccess.ownsPatient(#patientId)")
-    @Audited(AccessAction.SHARE_REVOKE, patient = "#patientId", resource = "#providerId")
+    @Audited(value = AccessAction.SHARE_REVOKE, patient = "#patientId", resource = "#providerId")
     public void removeProvider(UUID patientId, UUID providerId) {
         Patient patient = lockPatient(patientId);
         if (patient.getOwner().getId().equals(providerId)) {
@@ -115,7 +115,7 @@ public class CareTeamService {
     }
 
     @PreAuthorize("hasRole('PROVIDER') and @clinicalAccess.canReadPatient(#patientId)")
-    @Audited(AccessAction.STAFF_ASSIGN, patient = "#patientId", resource = "#staffId")
+    @Audited(value = AccessAction.STAFF_ASSIGN, patient = "#patientId", resource = "#staffId")
     public void assignStaff(UUID patientId, UUID staffId) {
         Provider provider = lockOwnProvider();
         Patient patient = lockPatient(patientId);
@@ -128,7 +128,7 @@ public class CareTeamService {
     }
 
     @PreAuthorize("hasRole('PROVIDER') and @clinicalAccess.canReadPatient(#patientId)")
-    @Audited(AccessAction.STAFF_UNASSIGN, patient = "#patientId", resource = "#staffId")
+    @Audited(value = AccessAction.STAFF_UNASSIGN, patient = "#patientId", resource = "#staffId")
     public void unassignStaff(UUID patientId, UUID staffId) {
         Provider provider = lockOwnProvider();
         if (assignments.deleteByPatient_IdAndProvider_IdAndStaff_Id(patientId, provider.getId(), staffId) == 0) {

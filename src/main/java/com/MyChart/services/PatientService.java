@@ -41,7 +41,7 @@ public class PatientService {
 
     @Transactional(readOnly = true)
     @PreAuthorize("@clinicalAccess.canReadPatient(#id)")
-    @Audited(AccessAction.PATIENT_VIEW, patient = "#id")
+    @Audited(value = AccessAction.PATIENT_VIEW, patient = "#id")
     public PatientResponse getPatient(UUID id) {
         return patientRepository.findById(id)
                 .map(PatientResponse::from)
@@ -49,7 +49,7 @@ public class PatientService {
     }
 
     @PreAuthorize("hasRole('PROVIDER')")
-    @Audited(AccessAction.PATIENT_CREATE, patient = "#result?.id()")
+    @Audited(value = AccessAction.PATIENT_CREATE, patient = "#result?.id()")
     public PatientResponse createPatient(CreatePatientRequest request) {
         Patient patient = new Patient();
         patient.setOwner(access.currentProvider());

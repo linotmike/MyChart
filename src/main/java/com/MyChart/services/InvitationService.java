@@ -62,7 +62,7 @@ public class InvitationService {
     }
 
     @PreAuthorize("@clinicalAccess.ownsPatient(#patientId)")
-    @Audited(AccessAction.PATIENT_INVITE, patient = "#patientId", resource = "#result?.id()")
+    @Audited(value = AccessAction.PATIENT_INVITE, patient = "#patientId", resource = "#result?.id()")
     public InvitationResponse invitePatient(UUID patientId, String recipient) {
         return issue(patientId, recipient, AccountRole.PATIENT);
     }
