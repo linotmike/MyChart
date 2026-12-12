@@ -1,5 +1,7 @@
 package com.MyChart.services;
 
+import com.MyChart.audit.Audited;
+import com.MyChart.models.AccessAction;
 import com.MyChart.dto.AcceptInvitationRequest;
 import com.MyChart.dto.InvitationResponse;
 import com.MyChart.exceptions.BadRequestException;
@@ -60,6 +62,7 @@ public class InvitationService {
     }
 
     @PreAuthorize("@clinicalAccess.ownsPatient(#patientId)")
+    @Audited(value = AccessAction.PATIENT_INVITE, patient = "#patientId", resource = "#result?.id()")
     public InvitationResponse invitePatient(UUID patientId, String recipient) {
         return issue(patientId, recipient, AccountRole.PATIENT);
     }

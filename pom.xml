@@ -49,6 +49,12 @@
 			<artifactId>spring-boot-starter-mail</artifactId>
 		</dependency>
 
+		<!-- Access audit aspect -->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-aop</artifactId>
+		</dependency>
+
 		<!-- Persistence: PostgreSQL + Liquibase -->
 		<dependency>
 			<groupId>org.springframework.boot</groupId>

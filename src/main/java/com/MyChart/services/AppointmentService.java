@@ -1,5 +1,7 @@
 package com.MyChart.services;
 
+import com.MyChart.audit.Audited;
+import com.MyChart.models.AccessAction;
 import com.MyChart.dto.AppointmentResponse;
 import com.MyChart.dto.BookAppointmentRequest;
 import com.MyChart.exceptions.BadRequestException;
@@ -62,6 +64,7 @@ public class AppointmentService {
     }
 
     @PreAuthorize("@clinicalAccess.canBook(#patientId, #request.providerId())")
+    @Audited(value = AccessAction.APPOINTMENT_BOOK, patient = "#patientId", resource = "#result?.id()")
     public AppointmentResponse book(UUID patientId, BookAppointmentRequest request) {
         Patient patient = patientRepository.findById(patientId)
                 .orElseThrow(() -> new ResourceNotFoundException("Patient not found"));
@@ -94,6 +97,7 @@ public class AppointmentService {
 
     @Transactional(readOnly = true)
     @PreAuthorize("@clinicalAccess.canReadPatient(#patientId)")
+    @Audited(value = AccessAction.APPOINTMENT_LIST, patient = "#patientId")
     public List<AppointmentResponse> listForPatient(UUID patientId) {
         if (!patientRepository.existsById(patientId)) {
             throw new ResourceNotFoundException("Patient not found");
@@ -105,6 +109,7 @@ public class AppointmentService {
 
     @Transactional(readOnly = true)
     @PreAuthorize("@clinicalAccess.canManageProvider(#providerId)")
+    @Audited(value = AccessAction.PROVIDER_SCHEDULE_VIEW, resource = "#providerId")
     public List<AppointmentResponse> listForProvider(UUID providerId) {
         if (!providerRepository.existsById(providerId)) {
             throw new ResourceNotFoundException("Provider not found");
@@ -116,6 +121,7 @@ public class AppointmentService {
     }
 
     @PreAuthorize("@clinicalAccess.canManageAppointment(#patientId, #appointmentId)")
+    @Audited(value = AccessAction.APPOINTMENT_CANCEL, patient = "#patientId", resource = "#appointmentId")
     public AppointmentResponse cancelForPatient(UUID patientId, UUID appointmentId) {
         Appointment appointment = appointmentRepository.findForUpdate(appointmentId, patientId)
                 .orElseThrow(() -> new ResourceNotFoundException("Appointment not found"));
@@ -130,6 +136,7 @@ public class AppointmentService {
     }
 
     @PreAuthorize("@clinicalAccess.canManageAppointment(#patientId, #appointmentId)")
+    @Audited(value = AccessAction.APPOINTMENT_RESCHEDULE, patient = "#patientId", resource = "#appointmentId")
     public AppointmentResponse reschedule(UUID patientId, UUID appointmentId, Instant startsAt) {
         UUID providerId = appointmentRepository.findProviderId(appointmentId, patientId)
                 .orElseThrow(() -> new ResourceNotFoundException("Appointment not found"));
