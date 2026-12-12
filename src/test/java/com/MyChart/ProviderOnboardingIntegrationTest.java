@@ -42,7 +42,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "spring.datasource.url=jdbc:h2:mem:provider-onboarding-test;MODE=PostgreSQL;DB_CLOSE_DELAY=-1",
         "spring.datasource.username=sa",
         "spring.datasource.password=",
-        "spring.liquibase.change-log=classpath:db/changelog/db.changelog-postgresql.yaml",
+        "spring.liquibase.change-log=classpath:db/changelog/db.changelog-master.yaml",
         "MYCHART_BOOTSTRAP_EMAIL=",
         "MYCHART_BOOTSTRAP_PASSWORD="
 })

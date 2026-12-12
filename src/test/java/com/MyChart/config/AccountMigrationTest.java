@@ -2,7 +2,6 @@ package com.MyChart.config;
 
 import liquibase.changelog.ChangeLogParameters;
 import liquibase.database.Database;
-import liquibase.database.core.MySQLDatabase;
 import liquibase.database.core.PostgresDatabase;
 import liquibase.parser.ChangeLogParserFactory;
 import liquibase.resource.ClassLoaderResourceAccessor;
@@ -17,27 +16,24 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class AccountMigrationTest {
 
     @Test
-    void accountMigrationUsesTheCorrectIdTypeForBothDatabaseEngines() throws Exception {
-        assertAccountSql(new MySQLDatabase(), "mysql", "BINARY(16)");
+    void accountMigrationUsesUuidIds() throws Exception {
         assertAccountSql(new PostgresDatabase(), "postgresql", "UUID");
     }
 
     @Test
-    void onboardingMigrationDefinesUniqueAccountLinksAndReviewAuditForBothEngines() throws Exception {
-        assertOnboardingSql(new MySQLDatabase(), "mysql", "BINARY(16)", "DATETIME(6)");
+    void onboardingMigrationDefinesUniqueAccountLinksAndReviewAudit() throws Exception {
         assertOnboardingSql(new PostgresDatabase(), "postgresql", "UUID", "TIMESTAMP WITH TIME ZONE");
     }
 
     @Test
     void clinicalMigrationPreservesLegacyPatientsAndConstrainsAccountLinksAndStaffMemberships() throws Exception {
-        assertClinicalSql(new MySQLDatabase(), "mysql", "BINARY(16)", "DATETIME(6)");
         assertClinicalSql(new PostgresDatabase(), "postgresql", "UUID", "TIMESTAMP WITH TIME ZONE");
     }
 
     private void assertClinicalSql(Database database, String platform, String idType, String instantType)
             throws Exception {
         try (var resources = new ClassLoaderResourceAccessor()) {
-            String path = "db/changelog/db.changelog-" + platform + ".yaml";
+            String path = "db/changelog/db.changelog-master.yaml";
             var changelog = ChangeLogParserFactory.getInstance().getParser(path, resources)
                     .parse(path, new ChangeLogParameters(database), resources);
             String sql = changelog.getChangeSets().stream()
@@ -62,7 +58,7 @@ class AccountMigrationTest {
     private void assertOnboardingSql(Database database, String platform, String idType, String instantType)
             throws Exception {
         try (var resources = new ClassLoaderResourceAccessor()) {
-            String path = "db/changelog/db.changelog-" + platform + ".yaml";
+            String path = "db/changelog/db.changelog-master.yaml";
             var changelog = ChangeLogParserFactory.getInstance().getParser(path, resources)
                     .parse(path, new ChangeLogParameters(database), resources);
             String sql = changelog.getChangeSets().stream()
@@ -85,7 +81,7 @@ class AccountMigrationTest {
 
     private void assertAccountSql(Database database, String platform, String idType) throws Exception {
         try (var resources = new ClassLoaderResourceAccessor()) {
-            String path = "db/changelog/db.changelog-" + platform + ".yaml";
+            String path = "db/changelog/db.changelog-master.yaml";
             var changelog = ChangeLogParserFactory.getInstance().getParser(path, resources)
                     .parse(path, new ChangeLogParameters(database), resources);
             var change = changelog.getChangeSets().stream()

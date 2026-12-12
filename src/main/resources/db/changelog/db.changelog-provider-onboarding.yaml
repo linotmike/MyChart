@@ -1,16 +1,8 @@
 databaseChangeLog:
   - property:
       name: onboardingIdType
-      value: BINARY(16)
-      dbms: mysql
-  - property:
-      name: onboardingIdType
       value: UUID
       dbms: postgresql,h2
-  - property:
-      name: onboardingInstantType
-      value: DATETIME(6)
-      dbms: mysql
   - property:
       name: onboardingInstantType
       value: TIMESTAMP WITH TIME ZONE

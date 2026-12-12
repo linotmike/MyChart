@@ -1,16 +1,8 @@
 databaseChangeLog:
   - property:
       name: accessIdType
-      value: BINARY(16)
-      dbms: mysql
-  - property:
-      name: accessIdType
       value: UUID
       dbms: postgresql,h2
-  - property:
-      name: accessInstantType
-      value: DATETIME(6)
-      dbms: mysql
   - property:
       name: accessInstantType
       value: TIMESTAMP WITH TIME ZONE

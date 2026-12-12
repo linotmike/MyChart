@@ -1,10 +1,6 @@
 databaseChangeLog:
   - property:
       name: accountIdType
-      value: BINARY(16)
-      dbms: mysql
-  - property:
-      name: accountIdType
       value: UUID
       dbms: postgresql,h2
   - changeSet:
