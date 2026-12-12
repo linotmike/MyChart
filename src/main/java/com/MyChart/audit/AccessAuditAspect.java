@@ -12,6 +12,7 @@ import org.springframework.context.expression.MethodBasedEvaluationContext;
 import org.springframework.core.DefaultParameterNameDiscoverer;
 import org.springframework.core.Ordered;
 import org.springframework.core.ParameterNameDiscoverer;
+import org.springframework.core.annotation.AnnotationUtils;
 import org.springframework.core.annotation.Order;
 import org.springframework.expression.EvaluationException;
 import org.springframework.expression.Expression;
@@ -28,7 +29,7 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * Writes an access-log entry around every {@link Audited} method.
  *
- * <p>It runs outside Spring Security's method interceptors (highest precedence), so it sees the
+ * <p>It runs outside Spring Security's method interceptors (see {@link #ORDER}), so it sees the
  * {@link AccessDeniedException} that a failed {@code @PreAuthorize} throws and records it as DENIED.
  * It also runs outside the method's own transaction, so the entry is committed separately and
  * survives a rollback of the audited work.
@@ -38,8 +39,13 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 @Aspect
 @Component
-@Order(Ordered.HIGHEST_PRECEDENCE)
+@Order(AccessAuditAspect.ORDER)
 public class AccessAuditAspect {
+    /**
+     * After Spring's ExposeInvocationInterceptor (HIGHEST_PRECEDENCE + 1) but well before Spring
+     * Security's method interceptors (which start at HIGHEST_PRECEDENCE + 100), so denials pass through here.
+     */
+    static final int ORDER = Ordered.HIGHEST_PRECEDENCE + 10;
     private static final Logger logger = LoggerFactory.getLogger(AccessAuditAspect.class);
     private final AccessLogService log;
     private final ExpressionParser parser = new SpelExpressionParser();
@@ -50,9 +56,11 @@ public class AccessAuditAspect {
         this.log = log;
     }
 
-    @Around("@annotation(audited)")
-    public Object audit(ProceedingJoinPoint call, Audited audited) throws Throwable {
+    @Around("@annotation(com.MyChart.audit.Audited)")
+    public Object audit(ProceedingJoinPoint call) throws Throwable {
         Method method = ((MethodSignature) call.getSignature()).getMethod();
+        Audited audited = AnnotationUtils.findAnnotation(method, Audited.class);
+        if (audited == null) return call.proceed();
         Object[] args = call.getArgs();
         Object result;
         try {
