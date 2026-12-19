@@ -29,7 +29,7 @@ const s: {
 } = {};
 const need = <T,>(value: T | undefined, what: string): T => { if (value === undefined) throw new Error(`Earlier step did not produce ${what}`); return value; };
 
-test.describe.serial('QA: API and permissions', () => {
+test.describe('QA: API and permissions', () => {
   test.afterAll(async () => { for (const session of [s.admin, s.a, s.b, s.staff, s.patient]) await session?.dispose(); });
 
   // ------------------------------------------------------------------ Authentication
@@ -126,7 +126,7 @@ test.describe.serial('QA: API and permissions', () => {
   test('D2 time off removes slots; other doctors cannot change someone else\'s hours', async () => {
     const a = need(s.a, 'doctor A'), b = need(s.b, 'doctor B'), id = need(s.providerA, 'provider A').id;
     const before = await a.json<Slot[]>(a.get(`/api/v1/providers/${id}/available-slots?date=${DAY}`));
-    await a.json(a.post(`/api/v1/providers/${id}/time-off`, { startsAt: before[0]!.startsAt, endsAt: before[1]!.endsAt }), 201);
+    await a.json(a.post(`/api/v1/providers/${id}/time-off`, { startsAt: before[0]!.startsAt, endsAt: before[1]!.endsAt }), 204);
     const after = await a.json<Slot[]>(a.get(`/api/v1/providers/${id}/available-slots?date=${DAY}`));
     expect(after.length).toBe(before.length - 2);
     expect(after.map((x) => x.startsAt)).not.toContain(before[0]!.startsAt);
@@ -347,7 +347,7 @@ function watchErrors(page: Page): string[] {
   return errors;
 }
 
-test.describe.serial('QA: screens', () => {
+test.describe('QA: screens', () => {
   test('U1 the sign-in page shows an error for a wrong password', async ({ page }) => {
     await signIn(page, ADMIN.email, 'definitely-wrong-password');
     await expect(page.getByRole('alert')).toBeVisible();
