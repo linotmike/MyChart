@@ -232,6 +232,26 @@ Care-team messaging is a separate future milestone.
 
 The separate `a_java_apps/cms` codebase is a home-services booking marketplace, not a medical system. Its appointment scheduling and availability patterns may be useful references, but its customer/business model, database setup, authentication approach, and domain entities should not be copied directly into MyChart. Adapt the appointment lifecycle to clinic/provider workflows and review security, privacy, and local operational requirements before adding real patient data.
 
+## Facilities
+
+Hospitals, clinics, health centers, laboratories, pharmacies and imaging centers are
+`facilities`, each with a type, ownership (public, private or NGO), region, city,
+optional sub-city, address, phone and license number (unique, case-insensitive), and a
+status (active or suspended). A provider can work at several facilities.
+
+- Platform administrators manage facilities and affiliations:
+  `POST /api/v1/admin/facilities`, `PUT /api/v1/admin/facilities/{id}`,
+  `POST /api/v1/admin/facilities/{id}/suspend` and `/activate`,
+  `GET /api/v1/admin/facilities?status=`, and
+  `PUT` / `DELETE /api/v1/admin/facilities/{id}/providers/{providerId}`.
+- Any signed-in user can search active facilities with
+  `GET /api/v1/facilities?q=&type=&city=&page=&size=` (partial, case-insensitive name
+  match; exact city), and see a facility with its providers at
+  `GET /api/v1/facilities/{id}`. Suspended facilities are hidden from everyone except
+  administrators and cannot take new providers.
+- Facility administrators, appointments and patients tied to a facility, and a
+  frontend for facility search are not implemented yet.
+
 ## Access log
 
 Every read or change of patient data through the service layer is written to the
