@@ -11,3 +11,5 @@ databaseChangeLog:
       file: db/changelog/db.changelog-access-audit.yaml
   - include:
       file: db/changelog/db.changelog-facilities.yaml
+  - include:
+      file: db/changelog/db.changelog-patient-identity.yaml

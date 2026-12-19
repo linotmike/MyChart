@@ -8,6 +8,8 @@ export interface Patient {
   givenName: string;
   familyName: string;
   dateOfBirth: string;
+  nationalId: string | null;
+  phoneNumber: string | null;
   ownerProviderId: string | null;
   accountLinked: boolean;
 }

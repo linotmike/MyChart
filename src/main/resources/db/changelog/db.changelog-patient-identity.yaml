@@ -1,0 +1,27 @@
+databaseChangeLog:
+  - changeSet:
+      id: 17-patient-national-id-and-phone
+      author: mychart
+      comment: Fayda national ID (unique) and phone number in E.164 form, both optional.
+      changes:
+        - addColumn:
+            tableName: patients
+            columns:
+              - column:
+                  name: national_id
+                  type: VARCHAR(12)
+              - column:
+                  name: phone_number
+                  type: VARCHAR(16)
+        - addUniqueConstraint:
+            tableName: patients
+            columnNames: national_id
+            constraintName: uk_patients_national_id
+        - createIndex:
+            tableName: patients
+            indexName: idx_patients_phone_dob
+            columns:
+              - column:
+                  name: phone_number
+              - column:
+                  name: date_of_birth

@@ -37,6 +37,14 @@ public class Patient {
     @Column(name = "created_at", nullable = false)
     private OffsetDateTime createdAt;
 
+    /** 12-digit Fayda number, unique across all patients. */
+    @Column(name = "national_id", length = 12, unique = true)
+    private String nationalId;
+
+    /** E.164, e.g. +251911234567. Not unique: families often share a phone. */
+    @Column(name = "phone_number", length = 16)
+    private String phoneNumber;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "owner_provider_id")
     private Provider owner;
@@ -101,5 +109,21 @@ public class Patient {
 
     public void setAccount(Account account) {
         this.account = account;
+    }
+
+    public String getNationalId() {
+        return nationalId;
+    }
+
+    public void setNationalId(String nationalId) {
+        this.nationalId = nationalId;
+    }
+
+    public String getPhoneNumber() {
+        return phoneNumber;
+    }
+
+    public void setPhoneNumber(String phoneNumber) {
+        this.phoneNumber = phoneNumber;
     }
 }

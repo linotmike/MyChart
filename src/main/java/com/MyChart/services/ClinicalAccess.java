@@ -66,6 +66,11 @@ public class ClinicalAccess {
                 && account.getId().equals(patient.getOwner().getAccount().getId())).orElse(false);
     }
 
+    /** The patient themselves, or the owning provider, may correct the patient's identifiers. */
+    public boolean canManageIdentity(UUID id) {
+        return canViewAccessLog(id);
+    }
+
     /** The patient themselves, or the owning provider, may see who accessed the record. */
     public boolean canViewAccessLog(UUID id) {
         Account account = currentAccount();
