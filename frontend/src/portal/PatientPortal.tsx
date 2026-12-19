@@ -97,7 +97,7 @@ export function PatientPortal({ session, onSignOut }: { session: Session; onSign
     <a className="skip" href="#portal-main">Skip to main content</a>
     <header className="portal-header">
       <div className="portal-header-inner">
-        <button className="menu-button" onClick={() => setMenuOpen(true)} aria-expanded={menuOpen} aria-controls="portal-menu">
+        <button className="menu-button" aria-label="Menu" onClick={() => setMenuOpen(true)} aria-expanded={menuOpen} aria-controls="portal-menu">
           <Icon name="menu" /><span>Menu</span>
         </button>
         <a className="portal-brand" href="#home" aria-label="MyChart Ethiopia home"><Logo /><span>MyChart <b>Ethiopia</b></span></a>
@@ -109,7 +109,7 @@ export function PatientPortal({ session, onSignOut }: { session: Session; onSign
             </select>
           </label>}
           {patient && <span className="avatar-chip" title={`${patient.givenName} ${patient.familyName}`}>{initials(patient)}</span>}
-          <button className="header-link" onClick={onSignOut}><Icon name="signout" size={20} /><span>Log out</span></button>
+          <button className="header-link" aria-label="Log out" onClick={onSignOut}><Icon name="signout" size={20} /><span>Log out</span></button>
         </div>
       </div>
       <nav className="shortcut-bar" aria-label="Shortcuts">

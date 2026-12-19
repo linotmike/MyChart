@@ -344,7 +344,11 @@ async function signIn(page: Page, mail: string, password = PASSWORD) {
 function watchErrors(page: Page): string[] {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
-  page.on('console', (m) => { if (m.type() === 'error') errors.push(`console: ${m.text()}`); });
+  // The browser also logs every non-2xx response as "Failed to load resource". Those are expected here
+  // (401 before sign-in, 404 for sections not built yet); real script errors still fail the test.
+  page.on('console', (m) => {
+    if (m.type() === 'error' && !m.text().startsWith('Failed to load resource')) errors.push(`console: ${m.text()}`);
+  });
   return errors;
 }
 
