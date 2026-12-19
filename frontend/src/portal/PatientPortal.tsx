@@ -6,16 +6,16 @@ import {
 } from './portalApi';
 import './portal.css';
 
-const ZONE = 'Africa/Addis_Ababa';
-const birr = new Intl.NumberFormat('en-ET', { style: 'currency', currency: 'ETB' });
-const fmt = (iso: string, options: Intl.DateTimeFormatOptions) =>
+export const ZONE = 'Africa/Addis_Ababa';
+export const birr = new Intl.NumberFormat('en-ET', { style: 'currency', currency: 'ETB' });
+export const fmt = (iso: string, options: Intl.DateTimeFormatOptions) =>
   new Intl.DateTimeFormat('en-US', { timeZone: ZONE, ...options }).format(new Date(iso));
-const longDate = (iso: string) => fmt(iso, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
-const shortDate = (iso: string) => fmt(iso, { month: 'short', day: 'numeric', year: 'numeric' });
-const time = (iso: string) => fmt(iso, { hour: 'numeric', minute: '2-digit' });
-const dateOnly = (value: string) => shortDate(`${value}T12:00:00+03:00`);
-const errorText = (error: unknown) => error instanceof Error ? error.message : 'Something went wrong. Please try again.';
-const todayInAddis = () => new Intl.DateTimeFormat('en-CA', { timeZone: ZONE }).format(new Date());
+export const longDate = (iso: string) => fmt(iso, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+export const shortDate = (iso: string) => fmt(iso, { month: 'short', day: 'numeric', year: 'numeric' });
+export const time = (iso: string) => fmt(iso, { hour: 'numeric', minute: '2-digit' });
+export const dateOnly = (value: string) => shortDate(`${value}T12:00:00+03:00`);
+export const errorText = (error: unknown) => error instanceof Error ? error.message : 'Something went wrong. Please try again.';
+export const todayInAddis = () => new Intl.DateTimeFormat('en-CA', { timeZone: ZONE }).format(new Date());
 
 type Page = 'home' | 'messages' | 'visits' | 'results' | 'medications' | 'billing' | 'health' | 'profile' | 'access';
 const PAGES: { id: Page; label: string; icon: IconName; shortcut: boolean }[] = [
@@ -59,7 +59,7 @@ function useChart(patientId: string | null, version: number) {
 }
 
 const initials = (patient: PatientSummary) => `${patient.givenName[0] ?? ''}${patient.familyName[0] ?? ''}`;
-const greeting = () => {
+export const greeting = () => {
   const hour = Number(new Intl.DateTimeFormat('en-US', { timeZone: ZONE, hour: 'numeric', hour12: false }).format(new Date()));
   return hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
 };
@@ -162,21 +162,21 @@ export function PatientPortal({ session, onSignOut }: { session: Session; onSign
   </div>;
 }
 
-function Loading() {
+export function Loading() {
   return <div className="loading" role="status"><span className="spinner" />Loading your health record…</div>;
 }
 
-function EmptyCard({ icon, title, text, children }: { icon: IconName; title: string; text: string; children?: ReactNode }) {
+export function EmptyCard({ icon, title, text, children }: { icon: IconName; title: string; text: string; children?: ReactNode }) {
   return <div className="card empty"><span className="empty-icon"><Icon name={icon} size={28} /></span>
     <h3>{title}</h3><p>{text}</p>{children}</div>;
 }
 
-function PageTitle({ title, icon, children }: { title: string; icon: IconName; children?: ReactNode }) {
-  return <div className="page-title"><a className="back" href="#home" aria-label="Back to home"><Icon name="back" /></a>
+export function PageTitle({ title, icon, children, back = true }: { title: string; icon: IconName; children?: ReactNode; back?: boolean }) {
+  return <div className="page-title">{back && <a className="back" href="#home" aria-label="Back to home"><Icon name="back" /></a>}
     <span className="page-icon"><Icon name={icon} size={26} /></span><h1>{title}</h1>{children}</div>;
 }
 
-function DateBlock({ iso }: { iso: string }) {
+export function DateBlock({ iso }: { iso: string }) {
   return <div className="date-block"><span>{fmt(iso, { month: 'short' }).toUpperCase()}</span>
     <strong>{fmt(iso, { day: 'numeric' })}</strong><span>{fmt(iso, { weekday: 'short' })}</span></div>;
 }
@@ -632,7 +632,7 @@ function Profile({ patient, session, refresh, notify }: {
 
 /* ------------------------------- Access log ------------------------------- */
 
-const ACTIONS: Record<string, string> = {
+export const ACTIONS: Record<string, string> = {
   PATIENT_VIEW: 'Opened your record', PATIENT_LIST: 'Viewed patient list', PATIENT_CREATE: 'Created your record',
   PATIENT_INVITE: 'Sent you an invitation', ENCOUNTER_LIST: 'Viewed your visits', ENCOUNTER_VIEW: 'Opened a visit',
   ENCOUNTER_CREATE: 'Recorded a visit', APPOINTMENT_LIST: 'Viewed your appointments', APPOINTMENT_BOOK: 'Booked an appointment',
