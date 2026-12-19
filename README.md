@@ -232,6 +232,23 @@ Care-team messaging is a separate future milestone.
 
 The separate `a_java_apps/cms` codebase is a home-services booking marketplace, not a medical system. Its appointment scheduling and availability patterns may be useful references, but its customer/business model, database setup, authentication approach, and domain entities should not be copied directly into MyChart. Adapt the appointment lifecycle to clinic/provider workflows and review security, privacy, and local operational requirements before adding real patient data.
 
+## Clinical record: allergies, health issues and medications
+
+- `GET /api/v1/patients/{id}/allergies`, `/conditions`, `/medications` for anyone who
+  may read the patient (the patient, their providers, assigned staff).
+- `POST` to the same paths records an entry; `PUT .../{entryId}/status` changes it.
+  Only providers with access to the patient may write. Allergies are unique per
+  substance (case-insensitive) while active. Conditions take an optional ICD-10 code
+  (stored upper-case) and onset date. Medications take dose, instructions, start date
+  and 0-12 refills.
+- Nothing is deleted. A mistake is marked `ENTERED_IN_ERROR`: it disappears from the
+  lists, stays in the database, and cannot be changed again. Conditions can be
+  `RESOLVED` (still listed) and medications `STOPPED` (no longer listed).
+- Patients request refills with `POST .../medications/{id}/refill-requests` (one pending
+  request per medication); `GET .../refill-requests` lists them for the care team.
+  Approving or denying refills is not implemented yet.
+- Every read and change is in the access log.
+
 ## Patient identity
 
 Patients can carry two optional identifiers so the same person is recognized at every

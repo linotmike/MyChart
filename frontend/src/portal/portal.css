@@ -335,3 +335,5 @@
   .portal .schedule-list .badge { display: none; }
   .portal .schedule-list .slot-time { width: 64px; }
 }
+.portal .summary-grid .wide-card { grid-column: 1 / -1; }
+.portal .summary-grid .card .form { margin-top: 14px; padding-top: 14px; border-top: 1px dashed var(--line); }

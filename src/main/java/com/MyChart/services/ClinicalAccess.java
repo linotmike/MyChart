@@ -73,12 +73,14 @@ public class ClinicalAccess {
 
     /** The patient themselves, or the owning provider, may see who accessed the record. */
     public boolean canViewAccessLog(UUID id) {
+        return currentAccount().getRole() == AccountRole.PATIENT ? isPatientSelf(id) : ownsPatient(id);
+    }
+
+    /** The signed-in account is this patient's own portal account. */
+    public boolean isPatientSelf(UUID id) {
         Account account = currentAccount();
-        if (account.getRole() == AccountRole.PATIENT) {
-            return patients.findById(id).map(patient -> patient.getAccount() != null
-                    && account.getId().equals(patient.getAccount().getId())).orElse(false);
-        }
-        return ownsPatient(id);
+        return account.getRole() == AccountRole.PATIENT && patients.findById(id).map(patient -> patient.getAccount() != null
+                && account.getId().equals(patient.getAccount().getId())).orElse(false);
     }
 
     public boolean canWriteEncounter(UUID id) {

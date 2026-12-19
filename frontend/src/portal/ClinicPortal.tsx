@@ -7,6 +7,7 @@ import { Icon, IconName, Logo } from './icons';
 import {
   DateBlock, EmptyCard, Loading, PageTitle, dateOnly, errorText, fmt, greeting, longDate, shortDate, time, todayInAddis,
 } from './PatientPortal';
+import { Allergy, Condition, Medication, RefillRequest, Severity, portalApi } from './portalApi';
 import './portal.css';
 
 // The clinic side: doctors, front-desk staff and platform administrators.
@@ -238,7 +239,7 @@ function Register({ onDone }: { onDone: (id?: string) => void }) {
 function Chart({ patient, me, directory, isProvider, notify, back }: {
   patient: ClinicPatient; me: Provider | null; directory: Provider[]; isProvider: boolean; notify: (t: string) => void; back: () => void;
 }) {
-  const [tab, setTab] = useState<'overview' | 'visits' | 'book' | 'sharing'>('overview');
+  const [tab, setTab] = useState<'overview' | 'record' | 'visits' | 'book' | 'sharing'>('overview');
   const [data, setData] = useState<{ appointments: Appointment[]; encounters: Encounter[]; team: Provider[]; booking: Provider[]; staff: Staff[] } | null>(null);
   const [version, setVersion] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -273,7 +274,7 @@ function Chart({ patient, me, directory, isProvider, notify, back }: {
         }}>Invite to portal</button>}
     </section>
     <div className="tabs" role="tablist">
-      {([['overview', 'Overview'], ['visits', 'Visits'], ['book', 'Book appointment'], ['sharing', 'Care team']] as const).map(([id, label]) =>
+      {([['overview', 'Overview'], ['record', 'Health record'], ['visits', 'Visits'], ['book', 'Book appointment'], ['sharing', 'Care team']] as const).map(([id, label]) =>
         <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>{label}</button>)}
     </div>
     {error && <div className="banner error" role="alert">{error}</div>}
@@ -292,6 +293,8 @@ function Chart({ patient, me, directory, isProvider, notify, back }: {
         <section className="card"><h2>Care team</h2><ul className="rows">{data.team.map((p) => <li key={p.id}><span><strong>{p.displayName.split(' · ')[0]}</strong>
           <span className="muted">{p.displayName.split(' · ')[1] ?? ''}{p.id === patient.ownerProviderId ? ' · Primary' : ''}</span></span></li>)}</ul></section>
       </div>}
+
+      {tab === 'record' && <HealthRecord patientId={patient.id} canWrite={isProvider} notify={notify} />}
 
       {tab === 'visits' && <div>
         {isProvider && <section className="card"><h2>Record a visit</h2>
@@ -483,5 +486,91 @@ function Applications({ notify }: { notify: (t: string) => void }) {
         </div>}
         {a.status !== 'PENDING' && <span className={`badge ${a.status === 'APPROVED' ? 'ok' : 'danger'}`}>{title(a.status)}</span>}
       </section>)}</div>}
+  </div>;
+}
+
+/* ------------------------------ Health record ----------------------------- */
+
+const SEVERITIES: Severity[] = ['MILD', 'MODERATE', 'SEVERE'];
+
+function HealthRecord({ patientId, canWrite, notify }: { patientId: string; canWrite: boolean; notify: (t: string) => void }) {
+  const [data, setData] = useState<{ allergies: Allergy[]; conditions: Condition[]; medications: Medication[]; refills: RefillRequest[] } | null>(null);
+  const [version, setVersion] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    const controller = new AbortController(); const s = controller.signal;
+    Promise.all([portalApi.allergies(patientId, s), portalApi.conditions(patientId, s), portalApi.medications(patientId, s),
+      portalApi.refillRequests(patientId, s)])
+      .then(([allergies, conditions, medications, refills]) => setData({ allergies, conditions, medications, refills }))
+      .catch((failure: unknown) => { if (!s.aborted) setError(errorText(failure)); });
+    return () => controller.abort();
+  }, [patientId, version]);
+  const run = async (work: () => Promise<unknown>, done: string, form?: HTMLFormElement) => {
+    setBusy(true); setError('');
+    try { await work(); notify(done); form?.reset(); setVersion((v) => v + 1); }
+    catch (failure) { setError(errorText(failure)); } finally { setBusy(false); }
+  };
+  const mark = (kind: 'allergies' | 'conditions' | 'medications', id: string, status: string, done: string) => {
+    if (status === 'ENTERED_IN_ERROR' && !window.confirm('Mark this entry as entered in error? It is removed from the record but kept in its history.')) return;
+    void run(() => portalApi.setStatus(patientId, kind, id, status), done);
+  };
+  const pending = (data?.refills ?? []).filter((r) => r.status === 'PENDING');
+  if (!data) return error ? <div className="banner error" role="alert">{error}</div> : <Loading />;
+
+  return <div>
+    {error && <div className="banner error" role="alert">{error}</div>}
+    {pending.length > 0 && <div className="banner warn" role="note"><Icon name="medications" size={20} />
+      Refill requested: {pending.map((r) => `${r.medicationName} (${shortDate(r.requestedAt)})`).join(', ')}</div>}
+    <div className="summary-grid">
+      <section className="card"><h2>Allergies</h2>
+        {data.allergies.length === 0 ? <p className="muted">No known allergies.</p> : <ul className="rows">{data.allergies.map((a) => <li key={a.id}>
+          <span><strong>{a.substance}</strong><span className="muted">{a.reaction ?? 'Reaction not recorded'}</span></span>
+          <span className="row-end"><span className={`badge ${a.severity === 'SEVERE' ? 'danger' : 'warn'}`}>{title(a.severity)}</span>
+            {canWrite && <button className="button small" disabled={busy} onClick={() => mark('allergies', a.id, 'ENTERED_IN_ERROR', 'Allergy removed.')}>Remove</button>}</span></li>)}</ul>}
+        {canWrite && <form className="form" onSubmit={(event) => { event.preventDefault(); const el = event.currentTarget; const f = new FormData(el);
+          void run(() => portalApi.recordAllergy(patientId, { substance: String(f.get('substance')).trim(), reaction: String(f.get('reaction')).trim(),
+            severity: String(f.get('severity')) as Severity }), 'Allergy added.', el); }}>
+          <div className="two-col"><div><label htmlFor="al-sub">Allergic to</label><input id="al-sub" name="substance" maxLength={120} required disabled={busy} /></div>
+            <div><label htmlFor="al-sev">Severity</label><select id="al-sev" name="severity" disabled={busy}>{SEVERITIES.map((v) => <option key={v} value={v}>{title(v)}</option>)}</select></div></div>
+          <label htmlFor="al-react">Reaction</label><input id="al-react" name="reaction" maxLength={200} placeholder="e.g. Hives, swelling" disabled={busy} />
+          <div className="actions"><button className="button primary" disabled={busy}>Add allergy</button></div></form>}
+      </section>
+
+      <section className="card"><h2>Health issues</h2>
+        {data.conditions.length === 0 ? <p className="muted">No health issues recorded.</p> : <ul className="rows">{data.conditions.map((c) => <li key={c.id}>
+          <span><strong>{c.name}</strong><span className="muted">{c.icd10Code ? `${c.icd10Code} · ` : ''}Since {dateOnly(c.since)}</span></span>
+          <span className="row-end">{c.status === 'RESOLVED' && <span className="badge ok">Resolved</span>}
+            {canWrite && (c.status === 'RESOLVED'
+              ? <button className="button small" disabled={busy} onClick={() => mark('conditions', c.id, 'ACTIVE', 'Marked active again.')}>Reactivate</button>
+              : <button className="button small" disabled={busy} onClick={() => mark('conditions', c.id, 'RESOLVED', 'Marked resolved.')}>Resolve</button>)}
+            {canWrite && <button className="button small danger" disabled={busy} onClick={() => mark('conditions', c.id, 'ENTERED_IN_ERROR', 'Entry removed.')}>Error</button>}</span></li>)}</ul>}
+        {canWrite && <form className="form" onSubmit={(event) => { event.preventDefault(); const el = event.currentTarget; const f = new FormData(el);
+          void run(() => portalApi.recordCondition(patientId, { name: String(f.get('name')).trim(), icd10Code: String(f.get('icd')).trim(),
+            onsetDate: String(f.get('onset')) || null }), 'Health issue added.', el); }}>
+          <label htmlFor="co-name">Health issue</label><input id="co-name" name="name" maxLength={200} required placeholder="e.g. High blood pressure" disabled={busy} />
+          <div className="two-col"><div><label htmlFor="co-icd">ICD-10 code <span className="muted inline">optional</span></label><input id="co-icd" name="icd" maxLength={8} placeholder="e.g. I10" disabled={busy} /></div>
+            <div><label htmlFor="co-onset">Since <span className="muted inline">optional</span></label><input id="co-onset" name="onset" type="date" max={todayInAddis()} disabled={busy} /></div></div>
+          <div className="actions"><button className="button primary" disabled={busy}>Add health issue</button></div></form>}
+      </section>
+
+      <section className="card wide-card"><h2>Current medications</h2>
+        {data.medications.length === 0 ? <p className="muted">No current medications.</p> : <ul className="rows">{data.medications.map((m) => <li key={m.id}>
+          <span><strong>{m.name} {m.dose}</strong><span className="muted">{m.instructions}</span>
+            <span className="muted">{m.prescribedBy} · since {dateOnly(m.startedOn)} · {m.refillsLeft} refill{m.refillsLeft === 1 ? '' : 's'} left</span></span>
+          <span className="row-end">{m.refillPending && <span className="badge warn">Refill requested</span>}
+            {canWrite && <button className="button small" disabled={busy} onClick={() => mark('medications', m.id, 'STOPPED', 'Medication stopped.')}>Stop</button>}
+            {canWrite && <button className="button small danger" disabled={busy} onClick={() => mark('medications', m.id, 'ENTERED_IN_ERROR', 'Entry removed.')}>Error</button>}</span></li>)}</ul>}
+        {canWrite && <form className="form" onSubmit={(event) => { event.preventDefault(); const el = event.currentTarget; const f = new FormData(el);
+          void run(() => portalApi.prescribe(patientId, { name: String(f.get('name')).trim(), dose: String(f.get('dose')).trim(),
+            instructions: String(f.get('instructions')).trim(), startedOn: String(f.get('started')), refills: Number(f.get('refills')) }), 'Medication prescribed.', el); }}>
+          <div className="two-col"><div><label htmlFor="me-name">Medication</label><input id="me-name" name="name" maxLength={120} required placeholder="e.g. Amlodipine" disabled={busy} /></div>
+            <div><label htmlFor="me-dose">Dose and form</label><input id="me-dose" name="dose" maxLength={80} required placeholder="e.g. 5 mg tablet" disabled={busy} /></div></div>
+          <label htmlFor="me-instr">How to take it</label><input id="me-instr" name="instructions" maxLength={300} required placeholder="e.g. 1 tablet by mouth every morning" disabled={busy} />
+          <div className="two-col"><div><label htmlFor="me-start">Start date</label><input id="me-start" name="started" type="date" required defaultValue={todayInAddis()} disabled={busy} /></div>
+            <div><label htmlFor="me-refills">Refills</label><input id="me-refills" name="refills" type="number" min={0} max={12} defaultValue={0} required disabled={busy} /></div></div>
+          <div className="actions"><button className="button primary" disabled={busy}>Prescribe</button></div></form>}
+      </section>
+    </div>
   </div>;
 }

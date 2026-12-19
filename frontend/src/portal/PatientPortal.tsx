@@ -483,7 +483,7 @@ function Results({ results }: { results: LabResult[] }) {
 function Medications({ patient, medications, notify }: {
   patient: PatientSummary; medications: Medication[]; notify: (text: string) => void;
 }) {
-  const [requested, setRequested] = useState<Set<string>>(new Set());
+  const [requested, setRequested] = useState<Set<string>>(() => new Set(medications.filter((m) => m.refillPending).map((m) => m.id)));
   async function refill(medication: Medication) {
     try {
       await portalApi.requestRefill(patient.id, medication.id);
@@ -575,7 +575,8 @@ function HealthSummary({ chart }: { chart: Chart }) {
       </section>
       <section className="card"><h2>Health issues</h2>
         {chart.conditions.length === 0 ? <p className="muted">No health issues on file.</p> : <ul className="rows">
-          {chart.conditions.map((c) => <li key={c.id}><span><strong>{c.name}</strong><span className="muted">Since {dateOnly(c.since)}</span></span></li>)}</ul>}
+          {chart.conditions.map((c) => <li key={c.id}><span><strong>{c.name}</strong><span className="muted">Since {dateOnly(c.since)}{c.icd10Code ? ` · ${c.icd10Code}` : ''}</span></span>
+            {c.status === 'RESOLVED' && <span className="badge ok">Resolved</span>}</li>)}</ul>}
       </section>
       <section className="card"><h2>Current medications</h2>
         {chart.medications.length === 0 ? <p className="muted">No current medications.</p> : <ul className="rows">

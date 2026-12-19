@@ -1,0 +1,78 @@
+package com.MyChart.dto;
+
+import com.MyChart.models.*;
+import jakarta.validation.constraints.*;
+
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.UUID;
+
+/** Requests and responses for allergies, conditions, medications and refill requests. */
+public final class ClinicalRecordDtos {
+    private ClinicalRecordDtos() {}
+
+    public record RecordAllergyRequest(
+            @NotBlank @Size(max = 120) String substance,
+            @Size(max = 200) String reaction,
+            @NotNull AllergySeverity severity) {}
+
+    public record RecordConditionRequest(
+            @NotBlank @Size(max = 200) String name,
+            @Pattern(regexp = "^$|^[A-Za-z][0-9][0-9A-Za-z](\\.[0-9A-Za-z]{1,4})?$", message = "must be an ICD-10 code such as I10 or E11.9")
+            String icd10Code,
+            @PastOrPresent LocalDate onsetDate) {}
+
+    public record PrescribeMedicationRequest(
+            @NotBlank @Size(max = 120) String name,
+            @NotBlank @Size(max = 80) String dose,
+            @NotBlank @Size(max = 300) String instructions,
+            @NotNull LocalDate startedOn,
+            @Min(0) @Max(12) int refills) {}
+
+    public record AllergyStatusRequest(@NotNull AllergyStatus status) {}
+
+    public record ConditionStatusRequest(@NotNull ConditionStatus status) {}
+
+    public record MedicationStatusRequest(@NotNull MedicationStatus status) {}
+
+    public record AllergyResponse(UUID id, String substance, String reaction, AllergySeverity severity,
+                                  AllergyStatus status, String recordedBy, Instant recordedAt) {
+        public static AllergyResponse from(Allergy allergy) {
+            return new AllergyResponse(allergy.getId(), allergy.getSubstance(), allergy.getReaction(), allergy.getSeverity(),
+                    allergy.getStatus(), name(allergy.getRecordedBy()), allergy.getRecordedAt());
+        }
+    }
+
+    /** {@code since} is the onset date when known, otherwise the date it was recorded. */
+    public record ConditionResponse(UUID id, String name, String icd10Code, LocalDate since, ConditionStatus status,
+                                    String recordedBy) {
+        public static ConditionResponse from(Condition condition) {
+            LocalDate since = condition.getOnsetDate() != null ? condition.getOnsetDate()
+                    : LocalDate.ofInstant(condition.getRecordedAt(), ZoneOffset.ofHours(3));
+            return new ConditionResponse(condition.getId(), condition.getName(), condition.getIcd10Code(), since,
+                    condition.getStatus(), name(condition.getRecordedBy()));
+        }
+    }
+
+    public record MedicationResponse(UUID id, String name, String dose, String instructions, String prescribedBy,
+                                     LocalDate startedOn, int refillsLeft, MedicationStatus status, boolean refillPending) {
+        public static MedicationResponse from(Medication medication, boolean refillPending) {
+            return new MedicationResponse(medication.getId(), medication.getName(), medication.getDose(),
+                    medication.getInstructions(), name(medication.getPrescribedBy()), medication.getStartedOn(),
+                    medication.getRefillsLeft(), medication.getStatus(), refillPending);
+        }
+    }
+
+    public record RefillRequestResponse(UUID id, UUID medicationId, String medicationName, RefillStatus status,
+                                        Instant requestedAt) {
+        public static RefillRequestResponse from(RefillRequest request) {
+            return new RefillRequestResponse(request.getId(), request.getMedication().getId(),
+                    request.getMedication().getName(), request.getStatus(), request.getRequestedAt());
+        }
+    }
+
+    private static String name(Provider provider) {
+        return provider == null ? null : provider.getDisplayName();
+    }
+}
