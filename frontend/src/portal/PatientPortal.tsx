@@ -1,0 +1,668 @@
+import { FormEvent, ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
+import { ApiError, Appointment, Encounter, Provider, Session, Slot, careApi } from '../api';
+import { Icon, IconName, Logo } from './icons';
+import {
+  AccessEvent, Allergy, Bill, Condition, LabResult, Medication, Message, PatientSummary, PaymentMethod, portalApi,
+} from './portalApi';
+import './portal.css';
+
+const ZONE = 'Africa/Addis_Ababa';
+const birr = new Intl.NumberFormat('en-ET', { style: 'currency', currency: 'ETB' });
+const fmt = (iso: string, options: Intl.DateTimeFormatOptions) =>
+  new Intl.DateTimeFormat('en-US', { timeZone: ZONE, ...options }).format(new Date(iso));
+const longDate = (iso: string) => fmt(iso, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+const shortDate = (iso: string) => fmt(iso, { month: 'short', day: 'numeric', year: 'numeric' });
+const time = (iso: string) => fmt(iso, { hour: 'numeric', minute: '2-digit' });
+const dateOnly = (value: string) => shortDate(`${value}T12:00:00+03:00`);
+const errorText = (error: unknown) => error instanceof Error ? error.message : 'Something went wrong. Please try again.';
+const todayInAddis = () => new Intl.DateTimeFormat('en-CA', { timeZone: ZONE }).format(new Date());
+
+type Page = 'home' | 'messages' | 'visits' | 'results' | 'medications' | 'billing' | 'health' | 'profile' | 'access';
+const PAGES: { id: Page; label: string; icon: IconName; shortcut: boolean }[] = [
+  { id: 'messages', label: 'Messages', icon: 'messages', shortcut: true },
+  { id: 'visits', label: 'Visits', icon: 'visits', shortcut: true },
+  { id: 'results', label: 'Test Results', icon: 'results', shortcut: true },
+  { id: 'medications', label: 'Medications', icon: 'medications', shortcut: true },
+  { id: 'billing', label: 'Billing', icon: 'billing', shortcut: true },
+  { id: 'health', label: 'Health Summary', icon: 'health', shortcut: true },
+  { id: 'profile', label: 'Personal Information', icon: 'profile', shortcut: false },
+  { id: 'access', label: 'Who Viewed My Record', icon: 'shield', shortcut: false },
+];
+const isPage = (value: string): value is Page => value === 'home' || PAGES.some((page) => page.id === value);
+const readHash = (): Page => { const value = location.hash.slice(1); return isPage(value) ? value : 'home'; };
+
+interface Chart {
+  appointments: Appointment[]; encounters: Encounter[]; careTeam: Provider[]; results: LabResult[];
+  medications: Medication[]; allergies: Allergy[]; conditions: Condition[]; messages: Message[]; bills: Bill[];
+}
+
+function useChart(patientId: string | null, version: number) {
+  const [chart, setChart] = useState<Chart | null>(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    if (!patientId) return;
+    const controller = new AbortController();
+    const signal = controller.signal;
+    setError('');
+    Promise.all([
+      careApi.appointments(patientId, signal), careApi.encounters(patientId, 0, signal),
+      careApi.patientProviders(patientId, signal), portalApi.results(patientId, signal),
+      portalApi.medications(patientId, signal), portalApi.allergies(patientId, signal),
+      portalApi.conditions(patientId, signal), portalApi.messages(patientId, signal), portalApi.bills(patientId, signal),
+    ]).then(([appointments, encounters, careTeam, results, medications, allergies, conditions, messages, bills]) => {
+      setChart({ appointments, encounters: encounters.content, careTeam, results, medications, allergies, conditions,
+        messages, bills });
+    }).catch((failure: unknown) => { if (!signal.aborted) setError(errorText(failure)); });
+    return () => controller.abort();
+  }, [patientId, version]);
+  return { chart, error };
+}
+
+const initials = (patient: PatientSummary) => `${patient.givenName[0] ?? ''}${patient.familyName[0] ?? ''}`;
+const greeting = () => {
+  const hour = Number(new Intl.DateTimeFormat('en-US', { timeZone: ZONE, hour: 'numeric', hour12: false }).format(new Date()));
+  return hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
+};
+
+export function PatientPortal({ session, onSignOut }: { session: Session; onSignOut: () => void }) {
+  const [page, setPage] = useState<Page>(readHash);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [patients, setPatients] = useState<PatientSummary[] | null>(null);
+  const [patientId, setPatientId] = useState<string | null>(null);
+  const [version, setVersion] = useState(0);
+  const [toast, setToast] = useState('');
+  const [loadError, setLoadError] = useState('');
+  const refresh = useCallback(() => setVersion((value) => value + 1), []);
+  const notify = useCallback((text: string) => { setToast(text); window.setTimeout(() => setToast(''), 4000); }, []);
+
+  useEffect(() => {
+    const sync = () => { setPage(readHash()); setMenuOpen(false); window.scrollTo(0, 0); };
+    window.addEventListener('hashchange', sync);
+    return () => window.removeEventListener('hashchange', sync);
+  }, []);
+  useEffect(() => {
+    const controller = new AbortController();
+    portalApi.patients(controller.signal).then((list) => {
+      setPatients(list);
+      setPatientId((current) => current ?? list[0]?.id ?? null);
+    }).catch((failure: unknown) => { if (!controller.signal.aborted) setLoadError(errorText(failure)); });
+    return () => controller.abort();
+  }, [version]);
+
+  const { chart, error } = useChart(patientId, version);
+  const patient = patients?.find((item) => item.id === patientId) ?? null;
+  const go = (target: Page) => { location.hash = target; };
+
+  return <div className="portal">
+    <a className="skip" href="#portal-main">Skip to main content</a>
+    <header className="portal-header">
+      <div className="portal-header-inner">
+        <button className="menu-button" onClick={() => setMenuOpen(true)} aria-expanded={menuOpen} aria-controls="portal-menu">
+          <Icon name="menu" /><span>Menu</span>
+        </button>
+        <a className="portal-brand" href="#home" aria-label="MyChart Ethiopia home"><Logo /><span>MyChart <b>Ethiopia</b></span></a>
+        <div className="header-actions">
+          {patients && patients.length > 1 && <label className="switcher">
+            <span className="sr-only">Viewing record of</span>
+            <select value={patientId ?? ''} onChange={(event) => setPatientId(event.target.value)}>
+              {patients.map((item) => <option key={item.id} value={item.id}>{item.givenName} {item.familyName}</option>)}
+            </select>
+          </label>}
+          {patient && <span className="avatar-chip" title={`${patient.givenName} ${patient.familyName}`}>{initials(patient)}</span>}
+          <button className="header-link" onClick={onSignOut}><Icon name="signout" size={20} /><span>Log out</span></button>
+        </div>
+      </div>
+      <nav className="shortcut-bar" aria-label="Shortcuts">
+        <div className="shortcut-inner">
+          {PAGES.filter((item) => item.shortcut).map((item) => <a key={item.id} href={`#${item.id}`}
+            className={page === item.id ? 'active' : ''} aria-current={page === item.id ? 'page' : undefined}>
+            <Icon name={item.icon} size={24} /><span>{item.label}</span>
+            {item.id === 'messages' && chart && chart.messages.some((m) => m.unread) && <i className="dot" aria-label="unread" />}
+            {item.id === 'results' && chart && chart.results.some((r) => r.isNew) && <i className="dot" aria-label="new" />}
+          </a>)}
+        </div>
+      </nav>
+    </header>
+
+    {menuOpen && <div className="menu-scrim" onClick={() => setMenuOpen(false)} />}
+    <aside id="portal-menu" className={`menu-drawer${menuOpen ? ' open' : ''}`} aria-hidden={!menuOpen}>
+      <div className="menu-top"><strong>Menu</strong>
+        <button className="icon-button" onClick={() => setMenuOpen(false)} aria-label="Close menu"><Icon name="close" /></button></div>
+      <p className="menu-section">Your health</p>
+      <a href="#home"><Icon name="home" />Home</a>
+      {PAGES.slice(0, 6).map((item) => <a key={item.id} href={`#${item.id}`}><Icon name={item.icon} />{item.label}</a>)}
+      <p className="menu-section">Account</p>
+      {PAGES.slice(6).map((item) => <a key={item.id} href={`#${item.id}`}><Icon name={item.icon} />{item.label}</a>)}
+      <button className="menu-signout" onClick={onSignOut}><Icon name="signout" />Log out</button>
+    </aside>
+
+    <main id="portal-main" className="portal-main" tabIndex={-1}>
+      {(loadError || error) && <div className="banner error" role="alert">{loadError || error}
+        <button className="link-button" onClick={refresh}>Try again</button></div>}
+      {patients && patients.length === 0 && <EmptyCard icon="profile" title="Your record is not linked yet"
+        text="Ask your clinic to send you an invitation link. Once you accept it, your health record appears here." />}
+      {!patient || !chart ? (!loadError && !error && patients?.length !== 0 && <Loading />) : <>
+        {page === 'home' && <Home patient={patient} chart={chart} go={go} />}
+        {page === 'messages' && <Messages patient={patient} messages={chart.messages} careTeam={chart.careTeam}
+          refresh={refresh} notify={notify} />}
+        {page === 'visits' && <Visits patient={patient} chart={chart} refresh={refresh} notify={notify} />}
+        {page === 'results' && <Results results={chart.results} />}
+        {page === 'medications' && <Medications patient={patient} medications={chart.medications} notify={notify} />}
+        {page === 'billing' && <Billing patient={patient} bills={chart.bills} refresh={refresh} notify={notify} />}
+        {page === 'health' && <HealthSummary chart={chart} />}
+        {page === 'profile' && <Profile patient={patient} session={session} refresh={refresh} notify={notify} />}
+        {page === 'access' && <AccessLog patient={patient} />}
+      </>}
+    </main>
+    <footer className="portal-footer">
+      <span>MyChart Ethiopia</span><a href="#access">Who viewed my record</a><a href="#profile">Personal information</a>
+      <span>Your information is protected under Ethiopia's Personal Data Protection Proclamation.</span>
+    </footer>
+    {toast && <div className="toast" role="status"><Icon name="check" size={20} />{toast}</div>}
+  </div>;
+}
+
+function Loading() {
+  return <div className="loading" role="status"><span className="spinner" />Loading your health record…</div>;
+}
+
+function EmptyCard({ icon, title, text, children }: { icon: IconName; title: string; text: string; children?: ReactNode }) {
+  return <div className="card empty"><span className="empty-icon"><Icon name={icon} size={28} /></span>
+    <h3>{title}</h3><p>{text}</p>{children}</div>;
+}
+
+function PageTitle({ title, icon, children }: { title: string; icon: IconName; children?: ReactNode }) {
+  return <div className="page-title"><a className="back" href="#home" aria-label="Back to home"><Icon name="back" /></a>
+    <span className="page-icon"><Icon name={icon} size={26} /></span><h1>{title}</h1>{children}</div>;
+}
+
+function DateBlock({ iso }: { iso: string }) {
+  return <div className="date-block"><span>{fmt(iso, { month: 'short' }).toUpperCase()}</span>
+    <strong>{fmt(iso, { day: 'numeric' })}</strong><span>{fmt(iso, { weekday: 'short' })}</span></div>;
+}
+
+function providerName(careTeam: Provider[], id: string) {
+  return careTeam.find((provider) => provider.id === id)?.displayName ?? 'Your care team';
+}
+
+/* ---------------------------------- Home ---------------------------------- */
+
+function Home({ patient, chart, go }: { patient: PatientSummary; chart: Chart; go: (page: Page) => void }) {
+  const upcoming = chart.appointments.filter((a) => a.status === 'SCHEDULED' && Date.parse(a.startsAt) > Date.now())
+    .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
+  const next = upcoming[0];
+  const newResults = chart.results.filter((r) => r.isNew);
+  const unread = chart.messages.filter((m) => m.unread);
+  const due = chart.bills.filter((b) => b.status === 'DUE');
+  const balance = due.reduce((sum, bill) => sum + bill.amountEtb, 0);
+  const todo = [
+    newResults.length > 0 && { icon: 'results' as IconName, text: `${newResults.length} new test result${newResults.length > 1 ? 's' : ''}`,
+      action: 'View results', page: 'results' as Page },
+    unread.length > 0 && { icon: 'messages' as IconName, text: `${unread.length} unread message${unread.length > 1 ? 's' : ''} from your care team`,
+      action: 'Read messages', page: 'messages' as Page },
+    balance > 0 && { icon: 'billing' as IconName, text: `${birr.format(balance)} due`, action: 'Pay now', page: 'billing' as Page },
+    chart.medications.some((m) => m.refillsLeft === 0) && { icon: 'medications' as IconName,
+      text: 'A medication has no refills left', action: 'Request a refill', page: 'medications' as Page },
+  ].filter((item): item is { icon: IconName; text: string; action: string; page: Page } => Boolean(item));
+
+  return <div className="home">
+    <section className="p-welcome">
+      <h1>{greeting()}, {patient.givenName}</h1>
+      <p>Here's what needs your attention today.</p>
+    </section>
+    <div className="home-grid">
+      <div className="home-main">
+        {next ? <section className="card appointment-hero" aria-labelledby="next-visit">
+          <p className="card-label" id="next-visit">Upcoming visit</p>
+          <div className="appointment-row">
+            <DateBlock iso={next.startsAt} />
+            <div><h2>Office visit with {providerName(chart.careTeam, next.providerId)}</h2>
+              <p className="muted">{longDate(next.startsAt)} at {time(next.startsAt)}</p>
+              <p className="arrive"><Icon name="clock" size={18} />Arrive by {time(new Date(Date.parse(next.startsAt) - 15 * 60e3).toISOString())}</p></div>
+          </div>
+          <div className="actions"><button className="button primary" onClick={() => go('visits')}>View details</button>
+            <button className="button" onClick={() => go('visits')}>Reschedule or cancel</button></div>
+        </section> : <section className="card appointment-hero">
+          <p className="card-label">Upcoming visit</p><h2>No visits scheduled</h2>
+          <p className="muted">Book a visit with a doctor on your care team.</p>
+          <div className="actions"><button className="button primary" onClick={() => go('visits')}>Schedule an appointment</button></div>
+        </section>}
+
+        <section className="card" aria-labelledby="todo-title">
+          <div className="card-head"><h2 id="todo-title">To Do</h2><span className="count">{todo.length}</span></div>
+          {todo.length === 0 ? <p className="all-done"><Icon name="check" />You're all caught up.</p> : <ul className="todo">
+            {todo.map((item) => <li key={item.text}><span className="todo-icon"><Icon name={item.icon} /></span>
+              <span>{item.text}</span><button className="link-button" onClick={() => go(item.page)}>{item.action}<Icon name="chevron" size={18} /></button></li>)}
+          </ul>}
+        </section>
+
+        {newResults[0] && <section className="card" aria-labelledby="latest-result">
+          <div className="card-head"><h2 id="latest-result">Latest test result</h2><span className="badge new">New</span></div>
+          <button className="result-teaser" onClick={() => { location.hash = 'results'; }}>
+            <span><strong>{newResults[0].name}</strong><span className="muted">Collected {shortDate(newResults[0].collectedAt)} · Ordered by {newResults[0].orderedBy}</span></span>
+            <Icon name="chevron" /></button>
+        </section>}
+      </div>
+
+      <aside className="home-side">
+        <section className="card">
+          <h2>Your care team</h2>
+          {chart.careTeam.length === 0 ? <p className="muted">No doctors are linked to your record yet.</p> :
+            <ul className="team">{chart.careTeam.map((doctor) => <li key={doctor.id}>
+              <span className="avatar-chip small">{doctor.displayName.replace(/^Dr\.\s*/, '').slice(0, 1)}</span>
+              <span><strong>{doctor.displayName.split(' · ')[0]}</strong>
+                <span className="muted">{doctor.displayName.split(' · ')[1] ?? 'Care team'}</span></span></li>)}</ul>}
+          <button className="button full" onClick={() => go('messages')}><Icon name="messages" size={20} />Message your care team</button>
+        </section>
+        <section className="card quiet">
+          <h2><Icon name="shield" size={20} />Your privacy</h2>
+          <p className="muted">You can see every time someone opens your record, including attempts that were blocked.</p>
+          <button className="link-button" onClick={() => go('access')}>See who viewed my record<Icon name="chevron" size={18} /></button>
+        </section>
+      </aside>
+    </div>
+  </div>;
+}
+
+/* -------------------------------- Messages -------------------------------- */
+
+function Messages({ patient, messages, careTeam, refresh, notify }: {
+  patient: PatientSummary; messages: Message[]; careTeam: Provider[]; refresh: () => void; notify: (text: string) => void;
+}) {
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [composing, setComposing] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const open = messages.find((m) => m.id === openId) ?? null;
+
+  async function read(message: Message) {
+    setOpenId(message.id); setComposing(false);
+    if (message.unread) { try { await portalApi.markRead(patient.id, message.id); refresh(); } catch { /* stays unread */ } }
+  }
+  async function send(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    setBusy(true); setError('');
+    try {
+      await portalApi.sendMessage(patient.id, String(form.get('subject')).trim(), String(form.get('body')).trim());
+      setComposing(false); notify('Message sent to your care team.'); refresh();
+    } catch (failure) { setError(errorText(failure)); } finally { setBusy(false); }
+  }
+
+  return <div>
+    <PageTitle title="Messages" icon="messages">
+      <button className="button primary push" onClick={() => { setComposing(true); setOpenId(null); }}><Icon name="plus" size={20} />Send a message</button>
+    </PageTitle>
+    <div className="split">
+      <section className="card list-card" aria-label="Inbox">
+        {messages.length === 0 ? <p className="muted pad">No messages yet.</p> : <ul className="inbox">
+          {messages.map((m) => <li key={m.id}><button className={`${m.unread ? 'unread' : ''}${m.id === openId ? ' selected' : ''}`}
+            onClick={() => void read(m)}>
+            <span className="inbox-from">{m.unread && <i className="dot inline" />}{m.from}<time>{shortDate(m.sentAt)}</time></span>
+            <span className="inbox-subject">{m.subject}</span><span className="inbox-preview">{m.body}</span></button></li>)}
+        </ul>}
+      </section>
+      <section className="card reader">
+        {composing ? <form className="form" onSubmit={(event) => void send(event)}>
+          <h2>New message</h2>
+          <p className="muted">To: {careTeam.map((d) => d.displayName.split(' · ')[0]).join(', ') || 'your care team'}. Replies usually come within 2 business days. For emergencies call 907.</p>
+          <label htmlFor="msg-subject">Subject</label><input id="msg-subject" name="subject" maxLength={120} required disabled={busy} />
+          <label htmlFor="msg-body">Message</label><textarea id="msg-body" name="body" rows={7} maxLength={4000} required disabled={busy} />
+          {error && <p className="field-error" role="alert">{error}</p>}
+          <div className="actions"><button className="button primary" disabled={busy}>{busy ? 'Sending…' : 'Send'}</button>
+            <button type="button" className="button" onClick={() => setComposing(false)}>Cancel</button></div>
+        </form> : open ? <article>
+          <h2>{open.subject}</h2><p className="muted">From {open.from} · {longDate(open.sentAt)} at {time(open.sentAt)}</p>
+          <p className="message-body">{open.body}</p>
+          <button className="button" onClick={() => setComposing(true)}>Reply</button>
+        </article> : <div className="reader-empty"><Icon name="messages" size={36} /><p>Select a message to read it.</p></div>}
+      </section>
+    </div>
+  </div>;
+}
+
+/* --------------------------------- Visits --------------------------------- */
+
+function Visits({ patient, chart, refresh, notify }: {
+  patient: PatientSummary; chart: Chart; refresh: () => void; notify: (text: string) => void;
+}) {
+  const [tab, setTab] = useState<'upcoming' | 'past'>('upcoming');
+  const [scheduling, setScheduling] = useState(false);
+  const [rescheduling, setRescheduling] = useState<Appointment | null>(null);
+  const [busy, setBusy] = useState(false);
+  const upcoming = chart.appointments.filter((a) => a.status === 'SCHEDULED' && Date.parse(a.startsAt) > Date.now())
+    .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
+  const past = [...chart.encounters].sort((a, b) => b.encounterAt.localeCompare(a.encounterAt));
+
+  async function cancel(appointment: Appointment) {
+    if (!window.confirm(`Cancel your visit on ${longDate(appointment.startsAt)} at ${time(appointment.startsAt)}?`)) return;
+    setBusy(true);
+    try { await careApi.cancel(patient.id, appointment.id); notify('Your appointment was canceled.'); refresh(); }
+    catch (failure) { notify(errorText(failure)); } finally { setBusy(false); }
+  }
+
+  if (scheduling || rescheduling) {
+    return <Scheduler patient={patient} existing={rescheduling} onDone={(text) => {
+      setScheduling(false); setRescheduling(null); if (text) { notify(text); refresh(); }
+    }} />;
+  }
+  return <div>
+    <PageTitle title="Visits" icon="visits">
+      <button className="button primary push" onClick={() => setScheduling(true)}><Icon name="plus" size={20} />Schedule an appointment</button>
+    </PageTitle>
+    <div className="tabs" role="tablist">
+      <button role="tab" aria-selected={tab === 'upcoming'} onClick={() => setTab('upcoming')}>Upcoming ({upcoming.length})</button>
+      <button role="tab" aria-selected={tab === 'past'} onClick={() => setTab('past')}>Past visits ({past.length})</button>
+    </div>
+    {tab === 'upcoming' ? (upcoming.length === 0
+      ? <EmptyCard icon="visits" title="No upcoming visits" text="When you book a visit, it appears here with the time to arrive.">
+        <button className="button primary" onClick={() => setScheduling(true)}>Schedule an appointment</button></EmptyCard>
+      : <div className="stack">{upcoming.map((a) => <section key={a.id} className="card visit">
+        <DateBlock iso={a.startsAt} />
+        <div className="visit-body"><h2>Office visit</h2>
+          <p><strong>{time(a.startsAt)}</strong> · {providerName(chart.careTeam, a.providerId)}</p>
+          <p className="arrive"><Icon name="clock" size={18} />Arrive 15 minutes early and bring your Fayda ID card.</p></div>
+        <div className="visit-actions"><button className="button" disabled={busy} onClick={() => setRescheduling(a)}>Reschedule</button>
+          <button className="button danger" disabled={busy} onClick={() => void cancel(a)}>Cancel</button></div>
+      </section>)}</div>)
+      : (past.length === 0 ? <EmptyCard icon="visits" title="No past visits" text="Visits your doctor records appear here." />
+        : <section className="card"><ul className="rows">{past.map((e) => <li key={e.id}>
+          <span><strong>{e.visitType}</strong><span className="muted">{longDate(e.encounterAt)}</span></span>
+          <span className={`badge ${e.status === 'COMPLETED' ? 'ok' : ''}`}>{e.status === 'COMPLETED' ? 'Completed' : e.status.replace('_', ' ').toLowerCase()}</span>
+        </li>)}</ul></section>)}
+  </div>;
+}
+
+function Scheduler({ patient, existing, onDone }: {
+  patient: PatientSummary; existing: Appointment | null; onDone: (message?: string) => void;
+}) {
+  const [doctors, setDoctors] = useState<Provider[] | null>(null);
+  const [doctor, setDoctor] = useState(existing?.providerId ?? '');
+  const [date, setDate] = useState(todayInAddis());
+  const [slots, setSlots] = useState<Slot[] | null>(null);
+  const [slot, setSlot] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    const controller = new AbortController();
+    careApi.bookingProviders(patient.id, controller.signal).then((list) => {
+      setDoctors(list); setDoctor((current) => current || list[0]?.id || '');
+    }).catch((failure: unknown) => { if (!controller.signal.aborted) setError(errorText(failure)); });
+    return () => controller.abort();
+  }, [patient.id]);
+  useEffect(() => {
+    if (!doctor || !date) return;
+    const controller = new AbortController();
+    setSlots(null); setSlot('');
+    careApi.slots(doctor, date, controller.signal).then(setSlots)
+      .catch((failure: unknown) => { if (!controller.signal.aborted) setError(errorText(failure)); });
+    return () => controller.abort();
+  }, [doctor, date]);
+
+  async function confirm() {
+    setBusy(true); setError('');
+    try {
+      if (existing) await careApi.reschedule(patient.id, existing.id, slot);
+      else await careApi.book(patient.id, doctor, slot);
+      onDone(existing ? 'Your appointment was rescheduled.' : 'Your appointment is booked.');
+    } catch (failure) {
+      setError(failure instanceof ApiError && failure.status === 409 ? 'That time was just taken. Please choose another.' : errorText(failure));
+    } finally { setBusy(false); }
+  }
+  const morning = (slots ?? []).filter((s) => Number(fmt(s.startsAt, { hour: 'numeric', hour12: false })) < 12);
+  const afternoon = (slots ?? []).filter((s) => !morning.includes(s));
+  const steps = ['Choose a doctor', 'Pick a time', 'Confirm'];
+  const step = !doctor ? 0 : !slot ? 1 : 2;
+
+  return <div>
+    <div className="page-title"><button className="back" onClick={() => onDone()} aria-label="Back to visits"><Icon name="back" /></button>
+      <span className="page-icon"><Icon name="visits" size={26} /></span><h1>{existing ? 'Reschedule appointment' : 'Schedule an appointment'}</h1></div>
+    <ol className="stepper">{steps.map((label, index) => <li key={label} className={index <= step ? 'on' : ''}><span>{index + 1}</span>{label}</li>)}</ol>
+    <section className="card form">
+      <label htmlFor="doctor">Doctor</label>
+      {doctors === null ? <p className="muted">Loading your care team…</p> : doctors.length === 0
+        ? <p className="muted">No doctors are available for booking. Contact your clinic.</p>
+        : <select id="doctor" value={doctor} disabled={Boolean(existing)} onChange={(event) => setDoctor(event.target.value)}>
+          {doctors.map((d) => <option key={d.id} value={d.id}>{d.displayName}</option>)}</select>}
+      <label htmlFor="visit-date">Date</label>
+      <input id="visit-date" type="date" value={date} min={todayInAddis()} onChange={(event) => setDate(event.target.value)} />
+      <p className="hint">Times are shown in Addis Ababa time.</p>
+      {slots === null ? <p className="muted">Finding open times…</p> : slots.length === 0
+        ? <p className="muted">No open times on this day. Try another date.</p>
+        : <>{[['Morning', morning], ['Afternoon', afternoon]].map(([label, list]) => (list as Slot[]).length > 0 && <div key={label as string}>
+          <p className="slot-label">{label as string}</p>
+          <div className="slots">{(list as Slot[]).map((s) => <button key={s.startsAt} type="button"
+            className={slot === s.startsAt ? 'slot selected' : 'slot'} aria-pressed={slot === s.startsAt}
+            onClick={() => setSlot(s.startsAt)}>{time(s.startsAt)}</button>)}</div></div>)}</>}
+      {slot && <div className="confirm-box"><Icon name="visits" />
+        <span><strong>{longDate(slot)} at {time(slot)}</strong>
+          <span className="muted">{doctors?.find((d) => d.id === doctor)?.displayName}</span></span></div>}
+      {error && <p className="field-error" role="alert">{error}</p>}
+      <div className="actions"><button className="button primary" disabled={!slot || busy} onClick={() => void confirm()}>
+        {busy ? 'Saving…' : existing ? 'Confirm new time' : 'Book appointment'}</button>
+        <button className="button" onClick={() => onDone()}>Cancel</button></div>
+    </section>
+  </div>;
+}
+
+/* --------------------------------- Results -------------------------------- */
+
+function Results({ results }: { results: LabResult[] }) {
+  const [openId, setOpenId] = useState<string | null>(null);
+  const sorted = useMemo(() => [...results].sort((a, b) => b.collectedAt.localeCompare(a.collectedAt)), [results]);
+  const open = sorted.find((r) => r.id === openId);
+  if (open) {
+    return <div>
+      <div className="page-title"><button className="back" onClick={() => setOpenId(null)} aria-label="Back to results"><Icon name="back" /></button>
+        <span className="page-icon"><Icon name="results" size={26} /></span><h1>{open.name}</h1></div>
+      <section className="card">
+        <p className="muted">Collected {longDate(open.collectedAt)} · Ordered by {open.orderedBy} · <span className={`badge ${open.status === 'FINAL' ? 'ok' : ''}`}>{open.status === 'FINAL' ? 'Final result' : 'Preliminary'}</span></p>
+        {open.note && <div className="note"><strong>Note from your doctor</strong><p>{open.note}</p></div>}
+        <table className="result-table"><thead><tr><th>Component</th><th>Your value</th><th>Standard range</th></tr></thead>
+          <tbody>{open.components.map((c) => <tr key={c.name} className={c.flag ? 'flagged' : ''}>
+            <td>{c.name}</td><td><strong>{c.value} {c.unit}</strong>{c.flag && <span className="flag">{c.flag === 'H' ? 'High' : 'Low'}</span>}</td>
+            <td className="muted">{c.range} {c.unit}</td></tr>)}</tbody></table>
+      </section>
+    </div>;
+  }
+  return <div>
+    <PageTitle title="Test Results" icon="results" />
+    {sorted.length === 0 ? <EmptyCard icon="results" title="No test results yet" text="Lab and imaging results appear here as soon as your clinic releases them." />
+      : <section className="card list-card"><ul className="rows clickable">{sorted.map((r) => <li key={r.id}>
+        <button onClick={() => setOpenId(r.id)}><span><strong>{r.name}</strong>
+          <span className="muted">{shortDate(r.collectedAt)} · {r.orderedBy}</span></span>
+          <span className="row-end">{r.isNew && <span className="badge new">New</span>}
+            {r.components.some((c) => c.flag) && <span className="badge warn">Needs review</span>}<Icon name="chevron" /></span></button>
+      </li>)}</ul></section>}
+  </div>;
+}
+
+/* ------------------------------- Medications ------------------------------ */
+
+function Medications({ patient, medications, notify }: {
+  patient: PatientSummary; medications: Medication[]; notify: (text: string) => void;
+}) {
+  const [requested, setRequested] = useState<Set<string>>(new Set());
+  async function refill(medication: Medication) {
+    try {
+      await portalApi.requestRefill(patient.id, medication.id);
+      setRequested((current) => new Set(current).add(medication.id));
+      notify(`Refill requested for ${medication.name}.`);
+    } catch (failure) { notify(errorText(failure)); }
+  }
+  return <div>
+    <PageTitle title="Medications" icon="medications" />
+    {medications.length === 0 ? <EmptyCard icon="medications" title="No current medications" text="Medicines your doctor prescribes appear here with how to take them." />
+      : <div className="stack">{medications.map((m) => <section key={m.id} className="card med">
+        <span className="med-icon"><Icon name="medications" size={26} /></span>
+        <div className="med-body"><h2>{m.name} <span className="muted">{m.dose}</span></h2>
+          <p>{m.instructions}</p>
+          <p className="muted">Prescribed by {m.prescribedBy} · Started {dateOnly(m.startedOn)} · {m.refillsLeft} refill{m.refillsLeft === 1 ? '' : 's'} left</p></div>
+        <button className="button" disabled={requested.has(m.id)} onClick={() => void refill(m)}>
+          {requested.has(m.id) ? 'Refill requested' : 'Request refill'}</button>
+      </section>)}</div>}
+  </div>;
+}
+
+/* --------------------------------- Billing -------------------------------- */
+
+const METHODS: { id: PaymentMethod; name: string; hint: string }[] = [
+  { id: 'TELEBIRR', name: 'telebirr', hint: 'Pay from your telebirr wallet' },
+  { id: 'CHAPA', name: 'Chapa', hint: 'Bank card, bank account or other wallets' },
+  { id: 'CBE_BIRR', name: 'CBE Birr', hint: 'Commercial Bank of Ethiopia mobile money' },
+];
+
+function Billing({ patient, bills, refresh, notify }: {
+  patient: PatientSummary; bills: Bill[]; refresh: () => void; notify: (text: string) => void;
+}) {
+  const [paying, setPaying] = useState<Bill | null>(null);
+  const [method, setMethod] = useState<PaymentMethod>('TELEBIRR');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const due = bills.filter((b) => b.status === 'DUE');
+  const balance = due.reduce((sum, b) => sum + b.amountEtb, 0);
+
+  async function pay() {
+    if (!paying) return;
+    setBusy(true); setError('');
+    try {
+      const receipt = await portalApi.pay(patient.id, paying.id, method);
+      setPaying(null); notify(`Payment received. Receipt ${receipt.receipt ?? ''}`.trim()); refresh();
+    } catch (failure) { setError(errorText(failure)); } finally { setBusy(false); }
+  }
+
+  return <div>
+    <PageTitle title="Billing" icon="billing" />
+    <section className="card balance">
+      <div><p className="card-label">Amount due</p><p className="big">{birr.format(balance)}</p>
+        <p className="muted">{due.length === 0 ? 'You have no bills to pay.' : `${due.length} bill${due.length > 1 ? 's' : ''} · next due ${dateOnly(due[0]!.dueDate)}`}</p></div>
+      {due[0] && <button className="button primary" onClick={() => setPaying(due[0]!)}>Pay now</button>}
+    </section>
+    {paying && <section className="card form pay" aria-labelledby="pay-title">
+      <h2 id="pay-title">Pay {birr.format(paying.amountEtb)}</h2>
+      <p className="muted">{paying.description} · {paying.facility}</p>
+      <fieldset><legend>Payment method</legend>
+        {METHODS.map((m) => <label key={m.id} className={`method${method === m.id ? ' selected' : ''}`}>
+          <input type="radio" name="method" value={m.id} checked={method === m.id} onChange={() => setMethod(m.id)} />
+          <span><strong>{m.name}</strong><span className="muted">{m.hint}</span></span></label>)}
+      </fieldset>
+      {error && <p className="field-error" role="alert">{error}</p>}
+      <div className="actions"><button className="button primary" disabled={busy} onClick={() => void pay()}>
+        {busy ? 'Waiting for confirmation…' : `Pay with ${METHODS.find((m) => m.id === method)!.name}`}</button>
+        <button className="button" disabled={busy} onClick={() => setPaying(null)}>Cancel</button></div>
+    </section>}
+    {bills.length === 0 ? <EmptyCard icon="billing" title="No bills" text="Bills from your visits appear here, and you can pay them by mobile money." />
+      : <section className="card list-card"><h2 className="pad">Statements</h2><ul className="rows">{bills.map((b) => <li key={b.id}>
+        <span><strong>{b.description}</strong><span className="muted">{b.facility} · Service date {dateOnly(b.serviceDate)}</span></span>
+        <span className="row-end"><strong>{birr.format(b.amountEtb)}</strong>
+          {b.status === 'PAID' ? <span className="badge ok">Paid{b.receipt ? ` · ${b.receipt}` : ''}</span>
+            : <button className="button small" onClick={() => setPaying(b)}>Pay</button>}</span>
+      </li>)}</ul></section>}
+  </div>;
+}
+
+/* ----------------------------- Health summary ----------------------------- */
+
+function HealthSummary({ chart }: { chart: Chart }) {
+  return <div>
+    <PageTitle title="Health Summary" icon="health" />
+    <div className="summary-grid">
+      <section className="card"><h2>Allergies</h2>
+        {chart.allergies.length === 0 ? <p className="muted">No known allergies on file.</p> : <ul className="rows">
+          {chart.allergies.map((a) => <li key={a.id}><span><strong>{a.substance}</strong><span className="muted">{a.reaction}</span></span>
+            <span className={`badge ${a.severity === 'SEVERE' ? 'danger' : 'warn'}`}>{a.severity.toLowerCase()}</span></li>)}</ul>}
+      </section>
+      <section className="card"><h2>Health issues</h2>
+        {chart.conditions.length === 0 ? <p className="muted">No health issues on file.</p> : <ul className="rows">
+          {chart.conditions.map((c) => <li key={c.id}><span><strong>{c.name}</strong><span className="muted">Since {dateOnly(c.since)}</span></span></li>)}</ul>}
+      </section>
+      <section className="card"><h2>Current medications</h2>
+        {chart.medications.length === 0 ? <p className="muted">No current medications.</p> : <ul className="rows">
+          {chart.medications.map((m) => <li key={m.id}><span><strong>{m.name} {m.dose}</strong><span className="muted">{m.instructions}</span></span></li>)}</ul>}
+      </section>
+      <section className="card"><h2>Recent visits</h2>
+        {chart.encounters.length === 0 ? <p className="muted">No visits recorded.</p> : <ul className="rows">
+          {chart.encounters.slice(0, 4).map((e) => <li key={e.id}><span><strong>{e.visitType}</strong><span className="muted">{shortDate(e.encounterAt)}</span></span></li>)}</ul>}
+      </section>
+    </div>
+  </div>;
+}
+
+/* --------------------------------- Profile -------------------------------- */
+
+function Profile({ patient, session, refresh, notify }: {
+  patient: PatientSummary; session: Session; refresh: () => void; notify: (text: string) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    setBusy(true); setError('');
+    try {
+      await portalApi.updateIdentifiers(patient.id, String(form.get('nationalId')), String(form.get('phone')));
+      setEditing(false); notify('Your information was updated.'); refresh();
+    } catch (failure) { setError(errorText(failure)); } finally { setBusy(false); }
+  }
+  return <div>
+    <PageTitle title="Personal Information" icon="profile" />
+    <section className="card">
+      <div className="profile-head"><span className="avatar-chip large">{initials(patient)}</span>
+        <div><h2>{patient.givenName} {patient.familyName}</h2><p className="muted">Signed in as {session.email}</p></div></div>
+      {editing ? <form className="form" onSubmit={(event) => void save(event)}>
+        <label htmlFor="fayda">Fayda ID number</label>
+        <input id="fayda" name="nationalId" inputMode="numeric" defaultValue={patient.nationalId ?? ''} placeholder="12 digits" maxLength={20} disabled={busy} />
+        <label htmlFor="phone">Mobile phone</label>
+        <input id="phone" name="phone" type="tel" defaultValue={patient.phoneNumber ?? ''} placeholder="09… or +251 9…" maxLength={24} disabled={busy} />
+        <p className="hint">We send appointment reminders and sign-in codes to this number.</p>
+        {error && <p className="field-error" role="alert">{error}</p>}
+        <div className="actions"><button className="button primary" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
+          <button type="button" className="button" onClick={() => setEditing(false)}>Cancel</button></div>
+      </form> : <dl className="details">
+        <div><dt>Date of birth</dt><dd>{dateOnly(patient.dateOfBirth)}</dd></div>
+        <div><dt>Fayda ID number</dt><dd>{patient.nationalId ? `•••• •••• ${patient.nationalId.slice(-4)}` : 'Not added'}</dd></div>
+        <div><dt>Mobile phone</dt><dd>{patient.phoneNumber ?? 'Not added'}</dd></div>
+        <div className="dl-action"><button className="button" onClick={() => setEditing(true)}>Edit</button></div>
+      </dl>}
+    </section>
+  </div>;
+}
+
+/* ------------------------------- Access log ------------------------------- */
+
+const ACTIONS: Record<string, string> = {
+  PATIENT_VIEW: 'Opened your record', PATIENT_LIST: 'Viewed patient list', PATIENT_CREATE: 'Created your record',
+  PATIENT_INVITE: 'Sent you an invitation', ENCOUNTER_LIST: 'Viewed your visits', ENCOUNTER_VIEW: 'Opened a visit',
+  ENCOUNTER_CREATE: 'Recorded a visit', APPOINTMENT_LIST: 'Viewed your appointments', APPOINTMENT_BOOK: 'Booked an appointment',
+  APPOINTMENT_CANCEL: 'Canceled an appointment', APPOINTMENT_RESCHEDULE: 'Rescheduled an appointment',
+  CARE_TEAM_VIEW: 'Viewed your care team', SHARE_GRANT: 'Shared your record with a doctor',
+  SHARE_REVOKE: 'Stopped sharing your record', STAFF_ASSIGN: 'Assigned clinic staff', STAFF_UNASSIGN: 'Removed clinic staff',
+  PATIENT_IDENTIFIERS_UPDATE: 'Updated your ID or phone',
+};
+
+function AccessLog({ patient }: { patient: PatientSummary }) {
+  const [events, setEvents] = useState<AccessEvent[] | null>(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    const controller = new AbortController();
+    portalApi.accessLog(patient.id, controller.signal).then(setEvents)
+      .catch((failure: unknown) => { if (!controller.signal.aborted) setError(errorText(failure)); });
+    return () => controller.abort();
+  }, [patient.id]);
+  const blocked = events?.filter((e) => e.outcome === 'DENIED').length ?? 0;
+  return <div>
+    <PageTitle title="Who Viewed My Record" icon="shield" />
+    <p className="lead">Every time someone opens or changes your record, it is logged here, including attempts that were blocked. This log cannot be edited or deleted.</p>
+    {error && <div className="banner error" role="alert">{error}</div>}
+    {events === null ? (!error && <Loading />) : events.length === 0 ? <EmptyCard icon="shield" title="No activity yet" text="Activity on your record will appear here." />
+      : <>{blocked > 0 && <div className="banner warn" role="note"><Icon name="shield" size={20} />{blocked} blocked attempt{blocked > 1 ? 's' : ''} to open your record. Blocked attempts did not see any of your information.</div>}
+        <section className="card list-card"><ul className="rows">{events.map((e) => <li key={e.id}>
+          <span><strong>{ACTIONS[e.action] ?? e.action}</strong>
+            <span className="muted">{e.actorEmail ?? 'Unknown'}{e.actorRole ? ` · ${e.actorRole.toLowerCase().replace('_', ' ')}` : ''}</span></span>
+          <span className="row-end"><span className="muted">{shortDate(e.occurredAt)} · {time(e.occurredAt)}</span>
+            {e.outcome === 'DENIED' ? <span className="badge danger">Blocked</span> : <span className="badge ok">Allowed</span>}</span>
+        </li>)}</ul></section></>}
+  </div>;
+}
