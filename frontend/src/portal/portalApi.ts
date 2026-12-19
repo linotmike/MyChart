@@ -1,0 +1,92 @@
+import { ApiError } from '../api';
+
+// Patient-portal data. Endpoints marked "planned" are not on the backend yet: until they are,
+// they answer 404 and the portal shows an empty state instead of an error.
+
+export interface AccessEvent {
+  id: string; occurredAt: string; action: string; outcome: 'ALLOWED' | 'DENIED';
+  actorEmail: string | null; actorRole: string | null; resourceId: string | null;
+}
+export interface ResultComponent { name: string; value: string; unit: string; range: string; flag: 'H' | 'L' | null }
+export interface LabResult {
+  id: string; name: string; collectedAt: string; orderedBy: string; status: 'FINAL' | 'PRELIMINARY';
+  isNew: boolean; note: string | null; components: ResultComponent[];
+}
+export interface Medication {
+  id: string; name: string; dose: string; instructions: string; prescribedBy: string; startedOn: string; refillsLeft: number;
+}
+export interface Allergy { id: string; substance: string; reaction: string; severity: 'MILD' | 'MODERATE' | 'SEVERE' }
+export interface Condition { id: string; name: string; since: string }
+export interface Message { id: string; subject: string; from: string; sentAt: string; unread: boolean; body: string }
+export interface Bill {
+  id: string; description: string; facility: string; serviceDate: string; amountEtb: number;
+  status: 'DUE' | 'PAID'; dueDate: string; receipt: string | null;
+}
+export type PaymentMethod = 'TELEBIRR' | 'CHAPA' | 'CBE_BIRR';
+export interface PatientSummary { id: string; givenName: string; familyName: string; dateOfBirth: string;
+  nationalId: string | null; phoneNumber: string | null }
+
+async function call(path: string, init: RequestInit = {}): Promise<Response> {
+  let response: Response;
+  try {
+    response = await fetch(path, { ...init, credentials: 'same-origin', cache: 'no-store' });
+  } catch (error) {
+    if (init.signal?.aborted) throw error;
+    throw new Error('We could not reach MyChart Ethiopia. Check your connection and try again.');
+  }
+  if (!response.ok) {
+    let detail = response.status === 401 ? 'Please sign in again.' : 'Something went wrong. Please try again.';
+    if (response.headers.get('Content-Type')?.includes('json')) {
+      const problem: unknown = await response.json();
+      if (typeof problem === 'object' && problem !== null && 'detail' in problem && typeof problem.detail === 'string') {
+        detail = problem.detail;
+      }
+    }
+    throw new ApiError(response.status, detail);
+  }
+  return response;
+}
+
+async function send(path: string, method: string, body?: unknown): Promise<Response> {
+  const token = await (await call('/api/v1/auth/csrf')).json() as { headerName: string; token: string };
+  const headers = new Headers({ [token.headerName]: token.token });
+  if (body !== undefined) headers.set('Content-Type', 'application/json');
+  return call(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+}
+
+const read = async <T,>(path: string, signal?: AbortSignal) => (await call(path, { signal })).json() as Promise<T>;
+
+/** A planned endpoint: a 404 means "not offered yet", so return the empty value. */
+async function planned<T>(path: string, empty: T, signal?: AbortSignal): Promise<T> {
+  try {
+    return await read<T>(path, signal);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return empty;
+    throw error;
+  }
+}
+
+const base = (patient: string) => `/api/v1/patients/${encodeURIComponent(patient)}`;
+
+export const portalApi = {
+  patients: (signal: AbortSignal) =>
+    read<{ content: PatientSummary[] }>('/api/v1/patients?page=0&size=20', signal).then((page) => page.content),
+  accessLog: (patient: string, signal: AbortSignal) =>
+    read<{ content: AccessEvent[] }>(`${base(patient)}/access-log?size=50`, signal).then((page) => page.content),
+  updateIdentifiers: async (patient: string, nationalId: string, phoneNumber: string) =>
+    (await send(`${base(patient)}/identifiers`, 'PUT', { nationalId, phoneNumber })).json() as Promise<PatientSummary>,
+  // Planned endpoints.
+  results: (patient: string, signal: AbortSignal) => planned<LabResult[]>(`${base(patient)}/results`, [], signal),
+  medications: (patient: string, signal: AbortSignal) => planned<Medication[]>(`${base(patient)}/medications`, [], signal),
+  allergies: (patient: string, signal: AbortSignal) => planned<Allergy[]>(`${base(patient)}/allergies`, [], signal),
+  conditions: (patient: string, signal: AbortSignal) => planned<Condition[]>(`${base(patient)}/conditions`, [], signal),
+  messages: (patient: string, signal: AbortSignal) => planned<Message[]>(`${base(patient)}/messages`, [], signal),
+  bills: (patient: string, signal: AbortSignal) => planned<Bill[]>(`${base(patient)}/bills`, [], signal),
+  markRead: (patient: string, message: string) => send(`${base(patient)}/messages/${message}/read`, 'POST'),
+  sendMessage: (patient: string, subject: string, body: string) =>
+    send(`${base(patient)}/messages`, 'POST', { subject, body }),
+  requestRefill: (patient: string, medication: string) =>
+    send(`${base(patient)}/medications/${medication}/refill-requests`, 'POST'),
+  pay: async (patient: string, bill: string, method: PaymentMethod) =>
+    (await send(`${base(patient)}/bills/${bill}/payments`, 'POST', { method })).json() as Promise<Bill>,
+};

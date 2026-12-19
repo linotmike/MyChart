@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { ApiError, careApi, onboardingApi, type ApplicationStatus, type Page, type ProviderApplication, type Session } from './api';
 import { CareWorkspace } from './CareWorkspace';
+import { ClinicPortal } from './portal/ClinicPortal';
+import { PatientPortal } from './portal/PatientPortal';
+import { SignIn } from './portal/SignIn';
 
 function readInvitation(): string | null {
   const token = new URLSearchParams(window.location.hash.slice(1)).get('invite');
@@ -188,6 +191,12 @@ export function Onboarding() {
     } catch (failure) {
       setError(message(failure));
     } finally { form.reset(); setBusy(false); }
+  }
+
+  if (!loading && invitation === null) {
+    if (session?.roles.includes('ROLE_PATIENT')) return <PatientPortal session={session} onSignOut={() => void logout()} />;
+    if (session) return <ClinicPortal key={session.email} session={session} onSignOut={() => void logout()} />;
+    if (!session) return <SignIn busy={busy} error={error} notice={notice} onSubmit={(event, action) => void submit(event, action)} />;
   }
 
   return (

@@ -1,0 +1,487 @@
+import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  ApiError, Appointment, AvailabilityWindow, Encounter, Provider, ProviderApplication, Session, Slot, Staff,
+  ApplicationStatus, careApi, onboardingApi, api,
+} from '../api';
+import { Icon, IconName, Logo } from './icons';
+import {
+  DateBlock, EmptyCard, Loading, PageTitle, dateOnly, errorText, fmt, greeting, longDate, shortDate, time, todayInAddis,
+} from './PatientPortal';
+import './portal.css';
+
+// The clinic side: doctors, front-desk staff and platform administrators.
+
+interface ClinicPatient {
+  id: string; givenName: string; familyName: string; dateOfBirth: string; nationalId: string | null;
+  phoneNumber: string | null; ownerProviderId: string | null; accountLinked: boolean;
+}
+type Page = 'today' | 'patients' | 'chart' | 'register' | 'schedule' | 'staff' | 'applications';
+const name = (p: ClinicPatient) => `${p.givenName} ${p.familyName}`;
+const initials = (p: ClinicPatient) => `${p.givenName[0] ?? ''}${p.familyName[0] ?? ''}`;
+const age = (dob: string) => {
+  const birth = new Date(`${dob}T12:00:00Z`), now = new Date();
+  let years = now.getUTCFullYear() - birth.getUTCFullYear();
+  if (now.getUTCMonth() < birth.getUTCMonth() || (now.getUTCMonth() === birth.getUTCMonth() && now.getUTCDate() < birth.getUTCDate())) years -= 1;
+  return years;
+};
+const masked = (id: string | null) => id ? `•••• ${id.slice(-4)}` : '—';
+const DAYS = ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY', 'SUNDAY'];
+const title = (value: string) => value.charAt(0) + value.slice(1).toLowerCase();
+
+async function csrfSend(path: string, body: unknown): Promise<Response> {
+  const token = await (await fetch('/api/v1/auth/csrf', { credentials: 'same-origin' })).json() as { headerName: string; token: string };
+  return fetch(path, { method: 'POST', credentials: 'same-origin',
+    headers: { [token.headerName]: token.token, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+}
+
+export function ClinicPortal({ session, onSignOut }: { session: Session; onSignOut: () => void }) {
+  const isAdmin = session.roles.includes('ROLE_PLATFORM_ADMIN');
+  const isProvider = session.roles.includes('ROLE_PROVIDER');
+  const [page, setPage] = useState<Page>(isAdmin ? 'applications' : 'today');
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [patients, setPatients] = useState<ClinicPatient[] | null>(null);
+  const [me, setMe] = useState<Provider | null>(null);
+  const [directory, setDirectory] = useState<Provider[]>([]);
+  const [chartId, setChartId] = useState<string | null>(null);
+  const [version, setVersion] = useState(0);
+  const [toast, setToast] = useState('');
+  const [error, setError] = useState('');
+  const refresh = useCallback(() => setVersion((v) => v + 1), []);
+  const notify = useCallback((text: string) => { setToast(text); window.setTimeout(() => setToast(''), 4000); }, []);
+  const go = (target: Page) => { setPage(target); setMenuOpen(false); window.scrollTo(0, 0); };
+  const openChart = (id: string) => { setChartId(id); go('chart'); };
+
+  useEffect(() => {
+    if (isAdmin) return;
+    const controller = new AbortController();
+    const signal = controller.signal;
+    Promise.all([careApi.patients(0, signal), careApi.context(signal), isProvider ? careApi.directory(signal) : Promise.resolve([])])
+      .then(([page0, context, providers]) => {
+        setPatients(page0.content as ClinicPatient[]); setMe(context.providers[0] ?? null); setDirectory(providers);
+      }).catch((failure: unknown) => { if (!signal.aborted) setError(errorText(failure)); });
+    return () => controller.abort();
+  }, [isAdmin, isProvider, version]);
+
+  const nav: { id: Page; label: string; icon: IconName }[] = isAdmin
+    ? [{ id: 'applications', label: 'Applications', icon: 'clipboard' }]
+    : [{ id: 'today', label: 'Today', icon: 'today' }, { id: 'patients', label: 'Patients', icon: 'users' },
+      { id: 'schedule', label: 'Schedule', icon: 'visits' }, ...(isProvider ? [{ id: 'staff' as Page, label: 'Staff', icon: 'profile' as IconName }] : [])];
+  const who = isAdmin ? 'Platform administrator' : isProvider ? (me?.displayName.split(' · ')[0] ?? session.email) : 'Clinic staff';
+  const chartPatient = patients?.find((p) => p.id === chartId) ?? null;
+
+  return <div className="portal clinic">
+    <a className="skip" href="#clinic-main">Skip to main content</a>
+    <header className="portal-header">
+      <div className="portal-header-inner">
+        <button className="menu-button" onClick={() => setMenuOpen(true)} aria-expanded={menuOpen}><Icon name="menu" /><span>Menu</span></button>
+        <button className="portal-brand as-button" onClick={() => go(isAdmin ? 'applications' : 'today')}>
+          <Logo /><span>MyChart <b>Ethiopia</b><small className="brand-tag">{isAdmin ? 'Admin' : 'Clinic'}</small></span></button>
+        <div className="header-actions">
+          <span className="header-who">{who}</span>
+          <button className="header-link" onClick={onSignOut}><Icon name="signout" size={20} /><span>Log out</span></button>
+        </div>
+      </div>
+      <nav className="shortcut-bar" aria-label="Sections"><div className="shortcut-inner">
+        {nav.map((item) => <a key={item.id} href={`#${item.id}`} className={page === item.id || (item.id === 'patients' && (page === 'chart' || page === 'register')) ? 'active' : ''}
+          onClick={(event) => { event.preventDefault(); go(item.id); }}><Icon name={item.icon} size={24} /><span>{item.label}</span></a>)}
+      </div></nav>
+    </header>
+    {menuOpen && <div className="menu-scrim" onClick={() => setMenuOpen(false)} />}
+    <aside className={`menu-drawer${menuOpen ? ' open' : ''}`} aria-hidden={!menuOpen}>
+      <div className="menu-top"><strong>Menu</strong><button className="icon-button" onClick={() => setMenuOpen(false)} aria-label="Close menu"><Icon name="close" /></button></div>
+      <p className="menu-section">{isAdmin ? 'Administration' : 'Clinic'}</p>
+      {nav.map((item) => <a key={item.id} href={`#${item.id}`} onClick={(event) => { event.preventDefault(); go(item.id); }}><Icon name={item.icon} />{item.label}</a>)}
+      {!isAdmin && isProvider && <a href="#register" onClick={(event) => { event.preventDefault(); go('register'); }}><Icon name="plus" />Register a patient</a>}
+      <button className="menu-signout" onClick={onSignOut}><Icon name="signout" />Log out</button>
+    </aside>
+    <main id="clinic-main" className="portal-main">
+      {error && <div className="banner error" role="alert">{error}<button className="link-button" onClick={() => { setError(''); refresh(); }}>Try again</button></div>}
+      {isAdmin ? <Applications notify={notify} /> : !patients ? (!error && <Loading />) : <>
+        {page === 'today' && <Today who={who} me={me} patients={patients} isProvider={isProvider} openChart={openChart} go={go} />}
+        {page === 'patients' && <Patients patients={patients} isProvider={isProvider} openChart={openChart} go={go} />}
+        {page === 'register' && <Register onDone={(id) => { refresh(); if (id) { notify('Patient registered.'); openChart(id); } else go('patients'); }} />}
+        {page === 'chart' && chartPatient && <Chart patient={chartPatient} me={me} directory={directory} isProvider={isProvider}
+          notify={notify} back={() => go('patients')} />}
+        {page === 'schedule' && (me ? <Schedule provider={me} notify={notify} /> : <EmptyCard icon="visits" title="No schedule" text="You are not linked to a provider yet." />)}
+        {page === 'staff' && isProvider && <StaffPage notify={notify} />}
+      </>}
+    </main>
+    <footer className="portal-footer"><span>MyChart Ethiopia · {isAdmin ? 'Administration' : 'Clinic'}</span><span>{isAdmin ? 'Administrators cannot open patient records.' : 'Every record you open is logged and visible to the patient.'}</span></footer>
+    {toast && <div className="toast" role="status"><Icon name="check" size={20} />{toast}</div>}
+  </div>;
+}
+
+/* ---------------------------------- Today --------------------------------- */
+
+function Today({ who, me, patients, isProvider, openChart, go }: {
+  who: string; me: Provider | null; patients: ClinicPatient[]; isProvider: boolean; openChart: (id: string) => void; go: (p: Page) => void;
+}) {
+  const [appointments, setAppointments] = useState<Appointment[] | null>(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    if (!me) { setAppointments([]); return; }
+    const controller = new AbortController();
+    api.appointments(me.id, controller.signal).then(setAppointments)
+      .catch((failure: unknown) => { if (!controller.signal.aborted) setError(errorText(failure)); });
+    return () => controller.abort();
+  }, [me]);
+  const today = todayInAddis();
+  const day = (iso: string) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Addis_Ababa' }).format(new Date(iso));
+  const scheduled = (appointments ?? []).filter((a) => a.status === 'SCHEDULED').sort((a, b) => a.startsAt.localeCompare(b.startsAt));
+  const todays = scheduled.filter((a) => day(a.startsAt) === today);
+  const upcoming = scheduled.filter((a) => day(a.startsAt) > today);
+  const patient = (id: string) => patients.find((p) => p.id === id);
+
+  const row = (a: Appointment) => {
+    const p = patient(a.patientId);
+    return <li key={a.id}><button onClick={() => p && openChart(p.id)} disabled={!p}>
+      <span className="slot-time">{time(a.startsAt)}</span>
+      <span className="avatar-chip small">{p ? initials(p) : '?'}</span>
+      <span className="grow"><strong>{p ? name(p) : 'Patient'}</strong>
+        <span className="muted">{p ? `${age(p.dateOfBirth)} yrs · ${p.phoneNumber ?? 'no phone'}` : 'Not in your patient list'}</span></span>
+      <span className="badge ok">Scheduled</span><Icon name="chevron" /></button></li>;
+  };
+
+  return <div>
+    <section className="p-welcome"><h1>{isProvider ? `${greeting()}, ${who.split(' · ')[0]}` : greeting()}</h1><p>{longDate(new Date().toISOString())} · Addis Ababa time</p></section>
+    <div className="stat-row">
+      <div className="stat-card"><span className="stat-num">{todays.length}</span><span className="muted">visits today</span></div>
+      <div className="stat-card"><span className="stat-num">{upcoming.length}</span><span className="muted">upcoming</span></div>
+      <div className="stat-card"><span className="stat-num">{patients.length}</span><span className="muted">patients</span></div>
+      {isProvider && <button className="stat-card action" onClick={() => go('register')}><Icon name="plus" size={26} /><span>Register a patient</span></button>}
+    </div>
+    {error && <div className="banner error" role="alert">{error}</div>}
+    <section className="card list-card"><div className="card-head pad"><h2>Today's schedule</h2><span className="count">{todays.length}</span></div>
+      {appointments === null ? <Loading /> : todays.length === 0 ? <p className="muted pad pad-bottom">No visits booked for today.</p>
+        : <ul className="rows clickable schedule-list">{todays.map(row)}</ul>}
+    </section>
+    <section className="card list-card"><div className="card-head pad"><h2>Coming up</h2></div>
+      {upcoming.length === 0 ? <p className="muted pad pad-bottom">Nothing booked after today.</p>
+        : <ul className="rows clickable schedule-list">{upcoming.slice(0, 8).map((a) => <li key={a.id}>
+          <button onClick={() => { const p = patient(a.patientId); if (p) openChart(p.id); }}>
+            <DateBlock iso={a.startsAt} /><span className="grow"><strong>{patient(a.patientId) ? name(patient(a.patientId)!) : 'Patient'}</strong>
+              <span className="muted">{time(a.startsAt)} · Office visit</span></span><Icon name="chevron" /></button></li>)}</ul>}
+    </section>
+  </div>;
+}
+
+/* --------------------------------- Patients ------------------------------- */
+
+function Patients({ patients, isProvider, openChart, go }: {
+  patients: ClinicPatient[]; isProvider: boolean; openChart: (id: string) => void; go: (p: Page) => void;
+}) {
+  const [query, setQuery] = useState('');
+  const shown = useMemo(() => {
+    const q = query.trim().toLowerCase().replace(/[\s-]/g, '');
+    return patients.filter((p) => !q || name(p).toLowerCase().replace(/\s/g, '').includes(q)
+      || (p.nationalId ?? '').includes(q) || (p.phoneNumber ?? '').replace('+251', '0').includes(q) || (p.phoneNumber ?? '').includes(q));
+  }, [patients, query]);
+  return <div>
+    <PageTitle back={false} title="Patients" icon="users">{isProvider && <button className="button primary push" onClick={() => go('register')}><Icon name="plus" size={20} />Register a patient</button>}</PageTitle>
+    <label className="search"><Icon name="search" /><span className="sr-only">Search patients</span>
+      <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search by name, Fayda ID or phone" /></label>
+    {shown.length === 0 ? <EmptyCard icon="users" title={patients.length ? 'No matches' : 'No patients yet'}
+      text={patients.length ? 'Try a different name, Fayda ID or phone number.' : 'Register a patient to start their record.'} />
+      : <section className="card list-card"><ul className="rows clickable">{shown.map((p) => <li key={p.id}><button onClick={() => openChart(p.id)}>
+        <span className="avatar-chip small">{initials(p)}</span>
+        <span className="grow"><strong>{name(p)}</strong><span className="muted">{dateOnly(p.dateOfBirth)} · {age(p.dateOfBirth)} yrs</span></span>
+        <span className="patient-meta"><span className="muted">Fayda {masked(p.nationalId)}</span><span className="muted">{p.phoneNumber ?? 'No phone'}</span></span>
+        {p.accountLinked && <span className="badge ok">Portal active</span>}<Icon name="chevron" /></button></li>)}</ul></section>}
+  </div>;
+}
+
+function Register({ onDone }: { onDone: (id?: string) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [possibleDuplicate, setPossibleDuplicate] = useState(false);
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    setBusy(true); setError('');
+    try {
+      const response = await csrfSend('/api/v1/patients', {
+        givenName: String(form.get('given')).trim(), familyName: String(form.get('family')).trim(), dateOfBirth: String(form.get('dob')),
+        nationalId: String(form.get('fayda')), phoneNumber: String(form.get('phone')), acknowledgePossibleDuplicate: form.get('ack') === 'on',
+      });
+      const body: unknown = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const code = typeof body === 'object' && body !== null && 'code' in body ? String(body.code) : '';
+        const detail = typeof body === 'object' && body !== null && 'detail' in body ? String(body.detail) : 'Could not register the patient.';
+        if (code === 'possible-duplicate') setPossibleDuplicate(true);
+        throw new Error(code === 'patient-exists' ? 'This Fayda ID is already registered. Ask the patient to share their record with you instead.' : detail);
+      }
+      onDone((body as { id: string }).id);
+    } catch (failure) { setError(errorText(failure)); } finally { setBusy(false); }
+  }
+  return <div>
+    <div className="page-title"><button className="back" onClick={() => onDone()} aria-label="Back to patients"><Icon name="back" /></button>
+      <span className="page-icon"><Icon name="plus" size={26} /></span><h1>Register a patient</h1></div>
+    <section className="card"><form className="form two-col" onSubmit={(event) => void submit(event)}>
+      <div><label htmlFor="r-given">First name</label><input id="r-given" name="given" maxLength={100} required disabled={busy} /></div>
+      <div><label htmlFor="r-family">Father's name</label><input id="r-family" name="family" maxLength={100} required disabled={busy} /></div>
+      <div><label htmlFor="r-dob">Date of birth</label><input id="r-dob" name="dob" type="date" max={todayInAddis()} required disabled={busy} /></div>
+      <div><label htmlFor="r-fayda">Fayda ID number <span className="muted inline">optional</span></label>
+        <input id="r-fayda" name="fayda" inputMode="numeric" maxLength={20} placeholder="12 digits" disabled={busy} /></div>
+      <div><label htmlFor="r-phone">Mobile phone <span className="muted inline">optional</span></label>
+        <input id="r-phone" name="phone" type="tel" maxLength={24} placeholder="09… or +251 9…" disabled={busy} /></div>
+      {possibleDuplicate && <label className="method selected wide"><input type="checkbox" name="ack" />
+        <span><strong>This is a different person</strong><span className="muted">A patient with this phone and date of birth already exists. Check with the patient before continuing.</span></span></label>}
+      {error && <p className="field-error wide" role="alert">{error}</p>}
+      <div className="actions wide"><button className="button primary" disabled={busy}>{busy ? 'Registering…' : 'Register patient'}</button>
+        <button type="button" className="button" onClick={() => onDone()}>Cancel</button></div>
+    </form></section>
+  </div>;
+}
+
+/* ---------------------------------- Chart --------------------------------- */
+
+function Chart({ patient, me, directory, isProvider, notify, back }: {
+  patient: ClinicPatient; me: Provider | null; directory: Provider[]; isProvider: boolean; notify: (t: string) => void; back: () => void;
+}) {
+  const [tab, setTab] = useState<'overview' | 'visits' | 'book' | 'sharing'>('overview');
+  const [data, setData] = useState<{ appointments: Appointment[]; encounters: Encounter[]; team: Provider[]; booking: Provider[]; staff: Staff[] } | null>(null);
+  const [version, setVersion] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const owner = isProvider && me?.id === patient.ownerProviderId;
+  useEffect(() => {
+    const controller = new AbortController(); const s = controller.signal;
+    Promise.all([careApi.appointments(patient.id, s), careApi.encounters(patient.id, 0, s), careApi.patientProviders(patient.id, s),
+      careApi.bookingProviders(patient.id, s), isProvider ? careApi.staff(patient.id, s) : Promise.resolve<Staff[]>([])])
+      .then(([appointments, encounters, team, booking, staff]) => setData({ appointments, encounters: encounters.content, team, booking, staff }))
+      .catch((failure: unknown) => { if (!s.aborted) setError(errorText(failure)); });
+    return () => controller.abort();
+  }, [patient.id, isProvider, version]);
+  const run = async (work: () => Promise<unknown>, done: string) => {
+    setBusy(true); setError('');
+    try { await work(); notify(done); setVersion((v) => v + 1); } catch (failure) { setError(errorText(failure)); } finally { setBusy(false); }
+  };
+  const upcoming = (data?.appointments ?? []).filter((a) => a.status === 'SCHEDULED' && Date.parse(a.startsAt) > Date.now())
+    .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
+  const providerName = (id: string) => data?.team.find((p) => p.id === id)?.displayName ?? 'Provider';
+
+  return <div>
+    <section className="chart-banner">
+      <button className="back light" onClick={back} aria-label="Back to patients"><Icon name="back" /></button>
+      <span className="avatar-chip large">{initials(patient)}</span>
+      <div className="grow"><h1>{name(patient)}</h1>
+        <p>{age(patient.dateOfBirth)} yrs · Born {dateOnly(patient.dateOfBirth)} · Fayda {masked(patient.nationalId)} · {patient.phoneNumber ?? 'No phone'}</p></div>
+      {patient.accountLinked ? <span className="badge ok">Portal active</span> : owner &&
+        <button className="button on-dark" disabled={busy} onClick={() => {
+          const email = window.prompt(`Email address to invite ${patient.givenName} to the patient portal`);
+          if (email) void run(() => careApi.invite(email.trim(), patient.id), `Invitation sent to ${email.trim()}.`);
+        }}>Invite to portal</button>}
+    </section>
+    <div className="tabs" role="tablist">
+      {([['overview', 'Overview'], ['visits', 'Visits'], ['book', 'Book appointment'], ['sharing', 'Care team']] as const).map(([id, label]) =>
+        <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>{label}</button>)}
+    </div>
+    {error && <div className="banner error" role="alert">{error}</div>}
+    {!data ? (!error && <Loading />) : <>
+      {tab === 'overview' && <div className="summary-grid">
+        <section className="card"><h2>Upcoming appointments</h2>
+          {upcoming.length === 0 ? <p className="muted">None booked.</p> : <ul className="rows">{upcoming.map((a) => <li key={a.id}>
+            <span><strong>{longDate(a.startsAt)}</strong><span className="muted">{time(a.startsAt)} · {providerName(a.providerId)}</span></span>
+            <button className="button small danger" disabled={busy} onClick={() => window.confirm('Cancel this appointment?')
+              && void run(() => careApi.cancel(patient.id, a.id), 'Appointment canceled.')}>Cancel</button></li>)}</ul>}
+          <button className="link-button" onClick={() => setTab('book')}>Book an appointment<Icon name="chevron" size={18} /></button></section>
+        <section className="card"><h2>Recent visits</h2>
+          {data.encounters.length === 0 ? <p className="muted">No visits recorded.</p> : <ul className="rows">{data.encounters.slice(0, 5).map((e) => <li key={e.id}>
+            <span><strong>{e.visitType}</strong><span className="muted">{shortDate(e.encounterAt)}</span></span><span className="badge ok">{title(e.status)}</span></li>)}</ul>}
+          {isProvider && <button className="link-button" onClick={() => setTab('visits')}>Record a visit<Icon name="chevron" size={18} /></button>}</section>
+        <section className="card"><h2>Care team</h2><ul className="rows">{data.team.map((p) => <li key={p.id}><span><strong>{p.displayName.split(' · ')[0]}</strong>
+          <span className="muted">{p.displayName.split(' · ')[1] ?? ''}{p.id === patient.ownerProviderId ? ' · Primary' : ''}</span></span></li>)}</ul></section>
+      </div>}
+
+      {tab === 'visits' && <div>
+        {isProvider && <section className="card"><h2>Record a visit</h2>
+          <form className="form two-col" onSubmit={(event) => { event.preventDefault(); const f = new FormData(event.currentTarget); const el = event.currentTarget;
+            void run(() => careApi.createEncounter(patient.id, new Date(String(f.get('when'))).toISOString(), String(f.get('type')).trim()), 'Visit recorded.').then(() => el.reset()); }}>
+            <div><label htmlFor="v-when">Date and time</label><input id="v-when" name="when" type="datetime-local" required disabled={busy} /></div>
+            <div><label htmlFor="v-type">Visit type</label><input id="v-type" name="type" maxLength={80} placeholder="e.g. Blood pressure follow-up" required disabled={busy} /></div>
+            <div className="actions wide"><button className="button primary" disabled={busy}>Save visit</button></div>
+          </form></section>}
+        <section className="card list-card"><h2 className="pad">Visit history</h2>
+          {data.encounters.length === 0 ? <p className="muted pad pad-bottom">No visits recorded.</p> : <ul className="rows">{data.encounters.map((e) => <li key={e.id}>
+            <span><strong>{e.visitType}</strong><span className="muted">{longDate(e.encounterAt)} · {time(e.encounterAt)}</span></span>
+            <span className="badge ok">{title(e.status)}</span></li>)}</ul>}</section>
+      </div>}
+
+      {tab === 'book' && <Booking patient={patient} providers={data.booking} busy={busy}
+        book={(provider, slot) => run(() => careApi.book(patient.id, provider, slot), 'Appointment booked.').then(() => setTab('overview'))} />}
+
+      {tab === 'sharing' && <div className="summary-grid">
+        <section className="card"><h2><Icon name="share" size={20} />Doctors with access</h2>
+          <ul className="rows">{data.team.map((p) => <li key={p.id}><span><strong>{p.displayName}</strong>
+            <span className="muted">{p.id === patient.ownerProviderId ? 'Primary doctor' : 'Shared access'}</span></span>
+            {owner && p.id !== patient.ownerProviderId && <button className="button small danger" disabled={busy}
+              onClick={() => void run(() => careApi.share(patient.id, p.id, true), 'Access removed.')}>Remove</button>}</li>)}</ul>
+          {owner ? <form className="form" onSubmit={(event) => { event.preventDefault(); const v = String(new FormData(event.currentTarget).get('provider'));
+            if (v) void run(() => careApi.share(patient.id, v), 'Record shared.'); }}>
+            <label htmlFor="share-with">Share this record with</label>
+            <select id="share-with" name="provider" disabled={busy}><option value="">Choose a doctor</option>
+              {directory.filter((d) => !data.team.some((t) => t.id === d.id)).map((d) => <option key={d.id} value={d.id}>{d.displayName}</option>)}</select>
+            <div className="actions"><button className="button primary" disabled={busy}>Share record</button></div></form>
+            : <p className="muted">Only the primary doctor can change who has access.</p>}
+        </section>
+        {isProvider && <section className="card"><h2>Clinic staff on this patient</h2>
+          {data.staff.length === 0 ? <p className="muted">No staff in your clinic yet.</p> : <ul className="rows">{data.staff.map((s) => <li key={s.id}>
+            <span><strong>{s.email}</strong><span className="muted">{s.assigned ? 'Can open this record' : 'No access'}</span></span>
+            <button className={`button small${s.assigned ? ' danger' : ''}`} disabled={busy}
+              onClick={() => void run(() => careApi.assign(patient.id, s.id, s.assigned), s.assigned ? 'Staff unassigned.' : 'Staff assigned.')}>
+              {s.assigned ? 'Unassign' : 'Assign'}</button></li>)}</ul>}</section>}
+      </div>}
+    </>}
+  </div>;
+}
+
+function Booking({ patient, providers, busy, book }: {
+  patient: ClinicPatient; providers: Provider[]; busy: boolean; book: (provider: string, slot: string) => Promise<unknown>;
+}) {
+  const [provider, setProvider] = useState(providers[0]?.id ?? '');
+  const [date, setDate] = useState(todayInAddis());
+  const [slots, setSlots] = useState<Slot[] | null>(null);
+  const [slot, setSlot] = useState('');
+  useEffect(() => {
+    if (!provider) return;
+    const controller = new AbortController(); setSlots(null); setSlot('');
+    careApi.slots(provider, date, controller.signal).then(setSlots).catch(() => { if (!controller.signal.aborted) setSlots([]); });
+    return () => controller.abort();
+  }, [provider, date]);
+  if (providers.length === 0) return <EmptyCard icon="visits" title="No bookable doctors" text={`No doctor on ${patient.givenName}'s care team has open hours.`} />;
+  return <section className="card form">
+    <div className="two-col">
+      <div><label htmlFor="b-doc">Doctor</label><select id="b-doc" value={provider} onChange={(event) => setProvider(event.target.value)}>
+        {providers.map((p) => <option key={p.id} value={p.id}>{p.displayName}</option>)}</select></div>
+      <div><label htmlFor="b-date">Date</label><input id="b-date" type="date" min={todayInAddis()} value={date} onChange={(event) => setDate(event.target.value)} /></div>
+    </div>
+    {slots === null ? <p className="muted">Finding open times…</p> : slots.length === 0 ? <p className="muted">No open times on this day.</p>
+      : <div className="slots">{slots.map((s) => <button key={s.startsAt} type="button" className={slot === s.startsAt ? 'slot selected' : 'slot'}
+        aria-pressed={slot === s.startsAt} onClick={() => setSlot(s.startsAt)}>{time(s.startsAt)}</button>)}</div>}
+    <div className="actions"><button className="button primary" disabled={!slot || busy} onClick={() => void book(provider, slot)}>
+      {slot ? `Book ${fmt(slot, { weekday: 'short', month: 'short', day: 'numeric' })} at ${time(slot)}` : 'Choose a time'}</button></div>
+  </section>;
+}
+
+/* -------------------------------- Schedule -------------------------------- */
+
+function Schedule({ provider, notify }: { provider: Provider; notify: (t: string) => void }) {
+  const [windows, setWindows] = useState<AvailabilityWindow[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const load = useCallback((signal?: AbortSignal) => careApi.availability(provider.id, signal ?? new AbortController().signal)
+    .then(setWindows).catch((failure: unknown) => setError(errorText(failure))), [provider.id]);
+  useEffect(() => { const c = new AbortController(); void load(c.signal); return () => c.abort(); }, [load]);
+  const save = async (next: AvailabilityWindow[], done: string) => {
+    setBusy(true); setError('');
+    try { await careApi.replaceAvailability(provider.id, next); notify(done); await load(); } catch (failure) { setError(errorText(failure)); } finally { setBusy(false); }
+  };
+  const hhmm = (t: string) => t.slice(0, 5);
+  return <div>
+    <PageTitle back={false} title="Schedule" icon="visits" />
+    <p className="lead">Weekly hours for {provider.displayName}. Patients can book 30-minute visits inside these hours, in Addis Ababa time.</p>
+    {error && <div className="banner error" role="alert">{error}</div>}
+    <div className="summary-grid">
+      <section className="card"><h2>Weekly hours</h2>
+        {windows === null ? <Loading /> : <ul className="rows week">{DAYS.map((d) => {
+          const list = windows.filter((w) => w.dayOfWeek === d);
+          return <li key={d}><strong>{title(d)}</strong><span className="row-end">{list.length === 0 ? <span className="muted">Closed</span>
+            : list.map((w) => <span key={w.startTime} className="hours-chip">{hhmm(w.startTime)}–{hhmm(w.endTime)}
+              <button aria-label={`Remove ${title(d)} ${hhmm(w.startTime)}`} disabled={busy}
+                onClick={() => void save(windows.filter((x) => x !== w), 'Hours removed.')}><Icon name="close" size={14} /></button></span>)}</span></li>;
+        })}</ul>}</section>
+      <div>
+        <section className="card"><h2>Add hours</h2>
+          <form className="form" onSubmit={(event) => { event.preventDefault(); const f = new FormData(event.currentTarget);
+            if (windows) void save([...windows, { dayOfWeek: String(f.get('day')), startTime: `${String(f.get('start'))}:00`, endTime: `${String(f.get('end'))}:00` }], 'Hours added.'); }}>
+            <label htmlFor="h-day">Day</label><select id="h-day" name="day">{DAYS.map((d) => <option key={d} value={d}>{title(d)}</option>)}</select>
+            <div className="two-col"><div><label htmlFor="h-start">From</label><input id="h-start" name="start" type="time" required defaultValue="08:30" /></div>
+              <div><label htmlFor="h-end">To</label><input id="h-end" name="end" type="time" required defaultValue="12:30" /></div></div>
+            <div className="actions"><button className="button primary" disabled={busy}>Add hours</button></div></form></section>
+        <section className="card"><h2>Time off</h2>
+          <form className="form" onSubmit={(event) => { event.preventDefault(); const f = new FormData(event.currentTarget); const el = event.currentTarget;
+            setBusy(true); careApi.timeOff(provider.id, new Date(String(f.get('from'))).toISOString(), new Date(String(f.get('to'))).toISOString())
+              .then(() => { notify('Time off added. Those hours are no longer bookable.'); el.reset(); })
+              .catch((failure: unknown) => setError(errorText(failure))).finally(() => setBusy(false)); }}>
+            <div className="two-col"><div><label htmlFor="t-from">From</label><input id="t-from" name="from" type="datetime-local" required /></div>
+              <div><label htmlFor="t-to">To</label><input id="t-to" name="to" type="datetime-local" required /></div></div>
+            <div className="actions"><button className="button" disabled={busy}>Block this time</button></div></form></section>
+      </div>
+    </div>
+  </div>;
+}
+
+/* ---------------------------------- Staff --------------------------------- */
+
+function StaffPage({ notify }: { notify: (t: string) => void }) {
+  const [staff, setStaff] = useState<Staff[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const load = useCallback(() => careApi.staff(null, new AbortController().signal).then(setStaff).catch((f: unknown) => setError(errorText(f))), []);
+  useEffect(() => { void load(); }, [load]);
+  return <div>
+    <PageTitle back={false} title="Staff" icon="profile" />
+    <p className="lead">Nurses and front-desk staff can manage your schedule. They open a patient's record only after you assign them to that patient.</p>
+    {error && <div className="banner error" role="alert">{error}</div>}
+    <div className="summary-grid">
+      <section className="card list-card"><h2 className="pad">Your staff</h2>
+        {staff === null ? <Loading /> : staff.length === 0 ? <p className="muted pad pad-bottom">No staff yet.</p> : <ul className="rows">{staff.map((s) => <li key={s.id}>
+          <span className="grow"><strong>{s.email}</strong></span>
+          <button className="button small danger" disabled={busy} onClick={() => { if (!window.confirm(`Remove ${s.email} from your clinic?`)) return;
+            setBusy(true); careApi.revokeStaff(s.id).then(() => { notify('Staff removed.'); return load(); })
+              .catch((f: unknown) => setError(errorText(f))).finally(() => setBusy(false)); }}>Remove</button></li>)}</ul>}
+      </section>
+      <section className="card"><h2>Invite staff</h2>
+        <form className="form" onSubmit={(event) => { event.preventDefault(); const el = event.currentTarget; const email = String(new FormData(el).get('email')).trim();
+          setBusy(true); careApi.invite(email).then(() => { notify(`Invitation sent to ${email}.`); el.reset(); })
+            .catch((f: unknown) => setError(errorText(f))).finally(() => setBusy(false)); }}>
+          <label htmlFor="s-email">Work email</label><input id="s-email" name="email" type="email" required maxLength={254} disabled={busy} />
+          <p className="hint">They receive a link that expires in 48 hours.</p>
+          <div className="actions"><button className="button primary" disabled={busy}>Send invitation</button></div></form></section>
+    </div>
+  </div>;
+}
+
+/* ------------------------------- Applications ----------------------------- */
+
+function Applications({ notify }: { notify: (t: string) => void }) {
+  const [status, setStatus] = useState<ApplicationStatus>('PENDING');
+  const [items, setItems] = useState<ProviderApplication[] | null>(null);
+  const [reasons, setReasons] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [version, setVersion] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController(); setItems(null);
+    onboardingApi.applications(status, 0, controller.signal).then((page) => setItems(page.content))
+      .catch((f: unknown) => { if (!controller.signal.aborted) setError(errorText(f)); });
+    return () => controller.abort();
+  }, [status, version]);
+  async function decide(app: ProviderApplication, approve: boolean) {
+    setBusy(true); setError('');
+    try {
+      if (approve) await onboardingApi.approve(app.id); else await onboardingApi.deny(app.id, reasons[app.id]?.trim() ?? '');
+      notify(approve ? `${app.displayName} approved. They can now log in.` : 'Application denied.'); setVersion((v) => v + 1);
+    } catch (failure) { setError(failure instanceof ApiError && failure.status === 409 ? 'Someone else already reviewed this application.' : errorText(failure)); }
+    finally { setBusy(false); }
+  }
+  return <div>
+    <PageTitle back={false} title="Doctor and clinic applications" icon="clipboard" />
+    <div className="tabs" role="tablist">{(['PENDING', 'APPROVED', 'DENIED'] as const).map((s) =>
+      <button key={s} role="tab" aria-selected={status === s} onClick={() => setStatus(s)}>{title(s)}</button>)}</div>
+    {error && <div className="banner error" role="alert">{error}</div>}
+    {items === null ? (!error && <Loading />) : items.length === 0 ? <EmptyCard icon="clipboard" title={`No ${status.toLowerCase()} applications`} text="New applications appear here for review." />
+      : <div className="stack">{items.map((a) => <section key={a.id} className="card application">
+        <div className="grow"><h2>{a.displayName}</h2><p className="muted">{a.email} · Applied {shortDate(a.submittedAt)}</p>
+          {a.reviewedBy && <p className="muted">Reviewed by {a.reviewedBy}{a.reviewedAt ? ` on ${shortDate(a.reviewedAt)}` : ''}{a.denialReason ? ` · Reason: ${a.denialReason}` : ''}</p>}</div>
+        {a.status === 'PENDING' && <div className="form review">
+          <label htmlFor={`reason-${a.id}`}>Reason if denying</label>
+          <input id={`reason-${a.id}`} value={reasons[a.id] ?? ''} maxLength={500} disabled={busy}
+            onChange={(event) => setReasons((r) => ({ ...r, [a.id]: event.target.value }))} />
+          <div className="actions"><button className="button primary" disabled={busy} onClick={() => void decide(a, true)}>Approve</button>
+            <button className="button danger" disabled={busy || !(reasons[a.id]?.trim())} onClick={() => void decide(a, false)}>Deny</button></div>
+        </div>}
+        {a.status !== 'PENDING' && <span className={`badge ${a.status === 'APPROVED' ? 'ok' : 'danger'}`}>{title(a.status)}</span>}
+      </section>)}</div>}
+  </div>;
+}
