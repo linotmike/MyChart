@@ -1,0 +1,116 @@
+databaseChangeLog:
+  - changeSet:
+      id: 15-create-facilities
+      author: mychart
+      comment: Hospitals, clinics, health centers, laboratories, pharmacies and imaging centers.
+      changes:
+        - createTable:
+            tableName: facilities
+            columns:
+              - column:
+                  name: id
+                  type: UUID
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: name
+                  type: VARCHAR(160)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: facility_type
+                  type: VARCHAR(30)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: ownership
+                  type: VARCHAR(20)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: region
+                  type: VARCHAR(60)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: city
+                  type: VARCHAR(80)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: sub_city
+                  type: VARCHAR(80)
+              - column:
+                  name: address_line
+                  type: VARCHAR(200)
+              - column:
+                  name: phone
+                  type: VARCHAR(30)
+              - column:
+                  name: license_number
+                  type: VARCHAR(60)
+              - column:
+                  name: status
+                  type: VARCHAR(20)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITH TIME ZONE
+                  constraints:
+                    nullable: false
+              - column:
+                  name: updated_at
+                  type: TIMESTAMP WITH TIME ZONE
+                  constraints:
+                    nullable: false
+        - addUniqueConstraint:
+            tableName: facilities
+            columnNames: license_number
+            constraintName: uk_facilities_license_number
+        - createIndex:
+            tableName: facilities
+            indexName: idx_facilities_status_city
+            columns:
+              - column:
+                  name: status
+              - column:
+                  name: city
+  - changeSet:
+      id: 16-create-provider-facility-affiliations
+      author: mychart
+      comment: Which facilities a provider works at. A provider may work at several.
+      changes:
+        - createTable:
+            tableName: provider_facility_affiliations
+            columns:
+              - column:
+                  name: provider_id
+                  type: UUID
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_affiliations_provider
+                    references: providers(id)
+              - column:
+                  name: facility_id
+                  type: UUID
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_affiliations_facility
+                    references: facilities(id)
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITH TIME ZONE
+                  constraints:
+                    nullable: false
+        - addPrimaryKey:
+            tableName: provider_facility_affiliations
+            columnNames: provider_id, facility_id
+            constraintName: pk_provider_facility_affiliations
+        - createIndex:
+            tableName: provider_facility_affiliations
+            indexName: idx_affiliations_facility
+            columns:
+              - column:
+                  name: facility_id

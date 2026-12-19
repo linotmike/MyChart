@@ -70,6 +70,9 @@ public class SecurityConfig {
                                 .hasRole("PLATFORM_ADMIN")
                             .requestMatchers(HttpMethod.POST, "/api/v1/onboarding/provider-applications/*/approve",
                                     "/api/v1/onboarding/provider-applications/*/deny").hasRole("PLATFORM_ADMIN")
+                            .requestMatchers(HttpMethod.GET, "/api/v1/facilities", "/api/v1/facilities/**")
+                                .hasAnyRole("PROVIDER", "STAFF", "PATIENT", "PLATFORM_ADMIN")
+                            .requestMatchers("/api/v1/admin/**").hasRole("PLATFORM_ADMIN")
                             .requestMatchers("/api/v1/auth/me").authenticated()
                             .anyRequest().denyAll())
                     .formLogin(login -> login
