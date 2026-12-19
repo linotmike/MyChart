@@ -1,4 +1,5 @@
-import { expect, Page, test } from '@playwright/test';
+import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { ADMIN, PASSWORD, Session, addisDate, email, invitationToken, status, RUN } from './helpers';
 
 // One QA session across every role, in order. Later steps use what earlier steps created.

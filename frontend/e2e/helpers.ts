@@ -1,4 +1,5 @@
-import { APIRequestContext, APIResponse, expect, request } from '@playwright/test';
+import { expect, request } from '@playwright/test';
+import type { APIRequestContext, APIResponse } from '@playwright/test';
 
 export const BASE = process.env.E2E_BASE_URL ?? 'http://127.0.0.1:5173';
 export const MAILPIT = process.env.E2E_MAILPIT_URL ?? 'http://127.0.0.1:8025';
@@ -7,7 +8,13 @@ export const PASSWORD = 'qa-synthetic-password-1';
 
 /** A signed-in (or anonymous) API session that behaves like the browser: cookie session plus CSRF header. */
 export class Session {
-  private constructor(readonly ctx: APIRequestContext, readonly email: string | null) {}
+  readonly ctx: APIRequestContext;
+  readonly email: string | null;
+
+  private constructor(ctx: APIRequestContext, email: string | null) {
+    this.ctx = ctx;
+    this.email = email;
+  }
 
   static async anonymous(): Promise<Session> {
     return new Session(await request.newContext({ baseURL: BASE }), null);
