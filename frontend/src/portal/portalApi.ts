@@ -14,9 +14,12 @@ export interface LabResult {
 }
 export interface Medication {
   id: string; name: string; dose: string; instructions: string; prescribedBy: string; startedOn: string; refillsLeft: number;
+  status?: 'ACTIVE' | 'STOPPED' | 'ENTERED_IN_ERROR'; refillPending?: boolean;
 }
-export interface Allergy { id: string; substance: string; reaction: string; severity: 'MILD' | 'MODERATE' | 'SEVERE' }
-export interface Condition { id: string; name: string; since: string }
+export type Severity = 'MILD' | 'MODERATE' | 'SEVERE';
+export interface Allergy { id: string; substance: string; reaction: string | null; severity: Severity; recordedBy?: string | null }
+export interface Condition { id: string; name: string; since: string; icd10Code?: string | null; status?: 'ACTIVE' | 'RESOLVED' }
+export interface RefillRequest { id: string; medicationId: string; medicationName: string; status: 'PENDING' | 'APPROVED' | 'DENIED'; requestedAt: string }
 export interface Message { id: string; subject: string; from: string; sentAt: string; unread: boolean; body: string }
 export interface Bill {
   id: string; description: string; facility: string; serviceDate: string; amountEtb: number;
@@ -87,6 +90,16 @@ export const portalApi = {
     send(`${base(patient)}/messages`, 'POST', { subject, body }),
   requestRefill: (patient: string, medication: string) =>
     send(`${base(patient)}/medications/${medication}/refill-requests`, 'POST'),
+  // Clinic side: recording and correcting entries.
+  recordAllergy: async (patient: string, body: { substance: string; reaction: string; severity: Severity }) =>
+    (await send(`${base(patient)}/allergies`, 'POST', body)).json() as Promise<Allergy>,
+  recordCondition: async (patient: string, body: { name: string; icd10Code: string; onsetDate: string | null }) =>
+    (await send(`${base(patient)}/conditions`, 'POST', body)).json() as Promise<Condition>,
+  prescribe: async (patient: string, body: { name: string; dose: string; instructions: string; startedOn: string; refills: number }) =>
+    (await send(`${base(patient)}/medications`, 'POST', body)).json() as Promise<Medication>,
+  setStatus: (patient: string, kind: 'allergies' | 'conditions' | 'medications', id: string, status: string) =>
+    send(`${base(patient)}/${kind}/${id}/status`, 'PUT', { status }),
+  refillRequests: (patient: string, signal: AbortSignal) => planned<RefillRequest[]>(`${base(patient)}/refill-requests`, [], signal),
   pay: async (patient: string, bill: string, method: PaymentMethod) =>
     (await send(`${base(patient)}/bills/${bill}/payments`, 'POST', { method })).json() as Promise<Bill>,
 };

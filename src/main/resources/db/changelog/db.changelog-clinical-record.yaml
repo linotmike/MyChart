@@ -1,0 +1,88 @@
+databaseChangeLog:
+  - changeSet:
+      id: 18-create-allergies
+      author: mychart
+      comment: Patient allergies. Never deleted; corrections change the status.
+      changes:
+        - createTable:
+            tableName: allergies
+            columns:
+              - column: { name: id, type: UUID, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: patient_id, type: UUID, constraints: { nullable: false, foreignKeyName: fk_allergies_patient, references: patients(id) } }
+              - column: { name: substance, type: VARCHAR(120), constraints: { nullable: false } }
+              - column: { name: reaction, type: VARCHAR(200) }
+              - column: { name: severity, type: VARCHAR(10), constraints: { nullable: false } }
+              - column: { name: status, type: VARCHAR(20), constraints: { nullable: false } }
+              - column: { name: recorded_by_provider_id, type: UUID, constraints: { foreignKeyName: fk_allergies_provider, references: providers(id) } }
+              - column: { name: recorded_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+              - column: { name: updated_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+        - createIndex:
+            tableName: allergies
+            indexName: idx_allergies_patient
+            columns:
+              - column: { name: patient_id }
+  - changeSet:
+      id: 19-create-conditions
+      author: mychart
+      comment: Problem list (health issues), optionally coded with ICD-10.
+      changes:
+        - createTable:
+            tableName: conditions
+            columns:
+              - column: { name: id, type: UUID, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: patient_id, type: UUID, constraints: { nullable: false, foreignKeyName: fk_conditions_patient, references: patients(id) } }
+              - column: { name: name, type: VARCHAR(200), constraints: { nullable: false } }
+              - column: { name: icd10_code, type: VARCHAR(10) }
+              - column: { name: onset_date, type: DATE }
+              - column: { name: status, type: VARCHAR(20), constraints: { nullable: false } }
+              - column: { name: recorded_by_provider_id, type: UUID, constraints: { foreignKeyName: fk_conditions_provider, references: providers(id) } }
+              - column: { name: recorded_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+              - column: { name: updated_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+        - createIndex:
+            tableName: conditions
+            indexName: idx_conditions_patient
+            columns:
+              - column: { name: patient_id }
+  - changeSet:
+      id: 20-create-medications
+      author: mychart
+      comment: Prescribed medications.
+      changes:
+        - createTable:
+            tableName: medications
+            columns:
+              - column: { name: id, type: UUID, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: patient_id, type: UUID, constraints: { nullable: false, foreignKeyName: fk_medications_patient, references: patients(id) } }
+              - column: { name: name, type: VARCHAR(120), constraints: { nullable: false } }
+              - column: { name: dose, type: VARCHAR(80), constraints: { nullable: false } }
+              - column: { name: instructions, type: VARCHAR(300), constraints: { nullable: false } }
+              - column: { name: started_on, type: DATE, constraints: { nullable: false } }
+              - column: { name: refills_left, type: INT, constraints: { nullable: false } }
+              - column: { name: status, type: VARCHAR(20), constraints: { nullable: false } }
+              - column: { name: prescribed_by_provider_id, type: UUID, constraints: { nullable: false, foreignKeyName: fk_medications_provider, references: providers(id) } }
+              - column: { name: recorded_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+              - column: { name: updated_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+        - createIndex:
+            tableName: medications
+            indexName: idx_medications_patient
+            columns:
+              - column: { name: patient_id }
+  - changeSet:
+      id: 21-create-refill-requests
+      author: mychart
+      comment: A patient's request to refill a medication.
+      changes:
+        - createTable:
+            tableName: refill_requests
+            columns:
+              - column: { name: id, type: UUID, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: medication_id, type: UUID, constraints: { nullable: false, foreignKeyName: fk_refills_medication, references: medications(id) } }
+              - column: { name: patient_id, type: UUID, constraints: { nullable: false, foreignKeyName: fk_refills_patient, references: patients(id) } }
+              - column: { name: requested_by_account_id, type: UUID, constraints: { nullable: false, foreignKeyName: fk_refills_account, references: accounts(id) } }
+              - column: { name: status, type: VARCHAR(20), constraints: { nullable: false } }
+              - column: { name: requested_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+        - createIndex:
+            tableName: refill_requests
+            indexName: idx_refills_patient
+            columns:
+              - column: { name: patient_id }
