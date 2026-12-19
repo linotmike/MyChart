@@ -2,6 +2,7 @@ package com.MyChart.config;
 
 import com.MyChart.utils.PasswordHasher;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -51,6 +52,10 @@ public class SecurityConfig {
 
         if (environment.acceptsProfiles(Profiles.of("local"))) {
             http.authorizeHttpRequests(access -> access
+                            // Let Spring's internal error dispatch through, so a missing endpoint answers 404
+                            // (and other errors keep their status) instead of every error becoming 403.
+                            // The original request was already authorized; this exposes no data.
+                            .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                             .requestMatchers(HttpMethod.GET, "/api/v1/auth/csrf").permitAll()
                             .requestMatchers(HttpMethod.POST, "/api/v1/auth/login").permitAll()
                             .requestMatchers(HttpMethod.POST, "/api/v1/invitations/accept").permitAll()

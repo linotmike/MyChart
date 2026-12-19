@@ -91,5 +91,5 @@ export function addisDate(days: number): string {
 }
 
 /** A unique suffix per test run, so reruns against the same database don't collide. */
-export const RUN = Date.now().toString(36);
+export const RUN = process.env.E2E_RUN ?? Date.now().toString(36);
 export const email = (name: string) => `${name}.${RUN}@qa.example.test`;

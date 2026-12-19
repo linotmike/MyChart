@@ -17,8 +17,9 @@ const DR_UI = { email: email('dr.ui'), name: `Dr. Interface QA ${RUN}` };
 const PATIENT_EMAIL = email('patient');
 const STAFF_EMAIL = email('staff');
 const STAFF_UI_EMAIL = email('staff.ui');
-const FAYDA = (Date.now() % 1e12).toString().padStart(12, '7');
-const PHONE_LOCAL = `09${(Date.now() % 1e8).toString().padStart(8, '3')}`;
+const SEED = parseInt(RUN, 36);
+const FAYDA = (SEED % 1e12).toString().padStart(12, '7');
+const PHONE_LOCAL = `09${(SEED % 1e8).toString().padStart(8, '3')}`;
 const PHONE_E164 = `+2519${PHONE_LOCAL.slice(2)}`;
 const DAY = addisDate(4);
 
@@ -427,7 +428,7 @@ test.describe('QA: screens', () => {
   });
 
   test('U7 an invitation link opens the acceptance form and creates the account', async ({ page }) => {
-    const a = need(s.a, 'doctor A');
+    const a = await Session.login(DR_A.email);
     await a.json(a.post('/api/v1/invitations/staff', { email: STAFF_UI_EMAIL }), 201);
     const token = await invitationToken(STAFF_UI_EMAIL);
     await page.goto(`/#invite=${token}`);
@@ -438,6 +439,7 @@ test.describe('QA: screens', () => {
     const staff = await Session.login(STAFF_UI_EMAIL);
     await staff.json(staff.get('/api/v1/auth/me'));
     await staff.dispose();
+    await a.dispose();
   });
 
   test('U8 the portal fits a phone screen', async ({ browser }) => {
