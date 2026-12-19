@@ -40,7 +40,7 @@ public final class ClinicalRecordDtos {
                                   AllergyStatus status, String recordedBy, Instant recordedAt) {
         public static AllergyResponse from(Allergy allergy) {
             return new AllergyResponse(allergy.getId(), allergy.getSubstance(), allergy.getReaction(), allergy.getSeverity(),
-                    allergy.getStatus(), name(allergy.getRecordedBy()), allergy.getRecordedAt());
+                    allergy.getStatus(), providerName(allergy.getRecordedBy()), allergy.getRecordedAt());
         }
     }
 
@@ -51,7 +51,7 @@ public final class ClinicalRecordDtos {
             LocalDate since = condition.getOnsetDate() != null ? condition.getOnsetDate()
                     : LocalDate.ofInstant(condition.getRecordedAt(), ZoneOffset.ofHours(3));
             return new ConditionResponse(condition.getId(), condition.getName(), condition.getIcd10Code(), since,
-                    condition.getStatus(), name(condition.getRecordedBy()));
+                    condition.getStatus(), providerName(condition.getRecordedBy()));
         }
     }
 
@@ -59,7 +59,7 @@ public final class ClinicalRecordDtos {
                                      LocalDate startedOn, int refillsLeft, MedicationStatus status, boolean refillPending) {
         public static MedicationResponse from(Medication medication, boolean refillPending) {
             return new MedicationResponse(medication.getId(), medication.getName(), medication.getDose(),
-                    medication.getInstructions(), name(medication.getPrescribedBy()), medication.getStartedOn(),
+                    medication.getInstructions(), providerName(medication.getPrescribedBy()), medication.getStartedOn(),
                     medication.getRefillsLeft(), medication.getStatus(), refillPending);
         }
     }
@@ -72,7 +72,7 @@ public final class ClinicalRecordDtos {
         }
     }
 
-    private static String name(Provider provider) {
+    private static String providerName(Provider provider) {
         return provider == null ? null : provider.getDisplayName();
     }
 }
