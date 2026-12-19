@@ -66,6 +66,16 @@ public class ClinicalAccess {
                 && account.getId().equals(patient.getOwner().getAccount().getId())).orElse(false);
     }
 
+    /** The patient themselves, or the owning provider, may see who accessed the record. */
+    public boolean canViewAccessLog(UUID id) {
+        Account account = currentAccount();
+        if (account.getRole() == AccountRole.PATIENT) {
+            return patients.findById(id).map(patient -> patient.getAccount() != null
+                    && account.getId().equals(patient.getAccount().getId())).orElse(false);
+        }
+        return ownsPatient(id);
+    }
+
     public boolean canWriteEncounter(UUID id) {
         return currentAccount().getRole() == AccountRole.PROVIDER && canReadPatient(id);
     }

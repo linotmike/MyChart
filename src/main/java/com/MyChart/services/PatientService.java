@@ -1,5 +1,7 @@
 package com.MyChart.services;
 
+import com.MyChart.audit.Audited;
+import com.MyChart.models.AccessAction;
 import com.MyChart.dto.CreatePatientRequest;
 import com.MyChart.dto.PageResponse;
 import com.MyChart.dto.PatientResponse;
@@ -29,6 +31,7 @@ public class PatientService {
 
     @Transactional(readOnly = true)
     @PreAuthorize("hasAnyRole('PROVIDER','STAFF','PATIENT')")
+    @Audited(AccessAction.PATIENT_LIST)
     public PageResponse<PatientResponse> listPatients(int page, int size) {
         Page<Patient> patients = patientRepository.findVisible(access.currentAccount().getId(),
                 PageRequest.of(page, size, Sort.by("familyName", "givenName"))
@@ -38,6 +41,7 @@ public class PatientService {
 
     @Transactional(readOnly = true)
     @PreAuthorize("@clinicalAccess.canReadPatient(#id)")
+    @Audited(value = AccessAction.PATIENT_VIEW, patient = "#id")
     public PatientResponse getPatient(UUID id) {
         return patientRepository.findById(id)
                 .map(PatientResponse::from)
@@ -45,6 +49,7 @@ public class PatientService {
     }
 
     @PreAuthorize("hasRole('PROVIDER')")
+    @Audited(value = AccessAction.PATIENT_CREATE, patient = "#result?.id()")
     public PatientResponse createPatient(CreatePatientRequest request) {
         Patient patient = new Patient();
         patient.setOwner(access.currentProvider());
