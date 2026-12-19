@@ -36,4 +36,10 @@ public interface PatientRepository extends JpaRepository<Patient, UUID> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select p from Patient p where p.id = :id")
     Optional<Patient> findByIdForUpdate(@Param("id") UUID id);
+
+    boolean existsByNationalId(String nationalId);
+
+    boolean existsByNationalIdAndIdNot(String nationalId, UUID id);
+
+    boolean existsByPhoneNumberAndDateOfBirth(String phoneNumber, java.time.LocalDate dateOfBirth);
 }

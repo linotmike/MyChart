@@ -42,6 +42,13 @@ public class ApiExceptionHandler {
                 .body(ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE, exception.getMessage()));
     }
 
+    @ExceptionHandler(DuplicatePatientException.class)
+    public ResponseEntity<ProblemDetail> handleDuplicatePatient(DuplicatePatientException exception) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, exception.getMessage());
+        problem.setProperty("code", exception.getCode());
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(problem);
+    }
+
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity<ProblemDetail> handleDuplicateEmail(DataIntegrityViolationException exception) {
         if (exception.getCause() instanceof org.hibernate.exception.ConstraintViolationException violation
@@ -52,6 +59,11 @@ public class ApiExceptionHandler {
             return ResponseEntity.status(HttpStatus.CONFLICT)
                     .body(ProblemDetail.forStatusAndDetail(
                             HttpStatus.CONFLICT, "An account or application already exists for this email"));
+        }
+        if (exception.getCause() instanceof org.hibernate.exception.ConstraintViolationException violation
+                && violation.getConstraintName() != null
+                && violation.getConstraintName().toLowerCase(java.util.Locale.ROOT).endsWith("uk_patients_national_id")) {
+            return handleDuplicatePatient(DuplicatePatientException.nationalIdTaken());
         }
         throw exception;
     }

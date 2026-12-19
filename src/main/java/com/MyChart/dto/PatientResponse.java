@@ -10,6 +10,8 @@ public record PatientResponse(
         String givenName,
         String familyName,
         LocalDate dateOfBirth,
+        String nationalId,
+        String phoneNumber,
         OffsetDateTime createdAt,
         UUID ownerProviderId,
         boolean accountLinked
@@ -20,6 +22,8 @@ public record PatientResponse(
                 patient.getGivenName(),
                 patient.getFamilyName(),
                 patient.getDateOfBirth(),
+                patient.getNationalId(),
+                patient.getPhoneNumber(),
                 patient.getCreatedAt(),
                 patient.getOwner() == null ? null : patient.getOwner().getId(),
                 patient.getAccount() != null

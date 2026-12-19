@@ -5,6 +5,9 @@ import com.MyChart.models.AccessAction;
 import com.MyChart.dto.CreatePatientRequest;
 import com.MyChart.dto.PageResponse;
 import com.MyChart.dto.PatientResponse;
+import com.MyChart.dto.UpdatePatientIdentifiersRequest;
+import com.MyChart.exceptions.DuplicatePatientException;
+import com.MyChart.utils.PatientIdentifiers;
 import com.MyChart.exceptions.ResourceNotFoundException;
 import com.MyChart.models.Patient;
 import com.MyChart.repositories.PatientRepository;
@@ -51,11 +54,38 @@ public class PatientService {
     @PreAuthorize("hasRole('PROVIDER')")
     @Audited(value = AccessAction.PATIENT_CREATE, patient = "#result?.id()")
     public PatientResponse createPatient(CreatePatientRequest request) {
+        String nationalId = PatientIdentifiers.nationalId(request.nationalId());
+        String phoneNumber = PatientIdentifiers.phoneNumber(request.phoneNumber());
+        if (nationalId != null && patientRepository.existsByNationalId(nationalId)) {
+            throw DuplicatePatientException.nationalIdTaken();
+        }
+        if (phoneNumber != null && !Boolean.TRUE.equals(request.acknowledgePossibleDuplicate())
+                && patientRepository.existsByPhoneNumberAndDateOfBirth(phoneNumber, request.dateOfBirth())) {
+            throw new DuplicatePatientException(DuplicatePatientException.POSSIBLE_DUPLICATE,
+                    "A patient with this phone number and date of birth is already registered. "
+                            + "Confirm this is a different person to continue.");
+        }
         Patient patient = new Patient();
         patient.setOwner(access.currentProvider());
         patient.setGivenName(request.givenName().trim());
         patient.setFamilyName(request.familyName().trim());
         patient.setDateOfBirth(request.dateOfBirth());
+        patient.setNationalId(nationalId);
+        patient.setPhoneNumber(phoneNumber);
+        return PatientResponse.from(patientRepository.save(patient));
+    }
+
+    @PreAuthorize("@clinicalAccess.canManageIdentity(#id)")
+    @Audited(value = AccessAction.PATIENT_IDENTIFIERS_UPDATE, patient = "#id")
+    public PatientResponse updateIdentifiers(UUID id, UpdatePatientIdentifiersRequest request) {
+        Patient patient = patientRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Patient not found"));
+        String nationalId = PatientIdentifiers.nationalId(request.nationalId());
+        if (nationalId != null && patientRepository.existsByNationalIdAndIdNot(nationalId, id)) {
+            throw DuplicatePatientException.nationalIdTaken();
+        }
+        patient.setNationalId(nationalId);
+        patient.setPhoneNumber(PatientIdentifiers.phoneNumber(request.phoneNumber()));
         return PatientResponse.from(patientRepository.save(patient));
     }
 }

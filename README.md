@@ -232,6 +232,27 @@ Care-team messaging is a separate future milestone.
 
 The separate `a_java_apps/cms` codebase is a home-services booking marketplace, not a medical system. Its appointment scheduling and availability patterns may be useful references, but its customer/business model, database setup, authentication approach, and domain entities should not be copied directly into MyChart. Adapt the appointment lifecycle to clinic/provider workflows and review security, privacy, and local operational requirements before adding real patient data.
 
+## Patient identity
+
+Patients can carry two optional identifiers so the same person is recognized at every
+facility:
+
+- `nationalId`: the 12-digit Fayda number. Spaces and hyphens are ignored. It is unique
+  across all patients: registering a second patient with the same number returns
+  `409` with `"code": "patient-exists"` and never reveals the existing record.
+- `phoneNumber`: Ethiopian mobile numbers are accepted as `09…`/`07…`, `9…`/`7…`,
+  `2519…` or `+2519…` and stored as `+2519XXXXXXXX` / `+2517XXXXXXXX`; other countries
+  must be in `+E.164` form. Landlines are rejected because the number is used for SMS.
+  Phones are not unique (families share them), but a new patient with the same phone
+  and date of birth as an existing one returns `409` with
+  `"code": "possible-duplicate"` until the request is resent with
+  `"acknowledgePossibleDuplicate": true`.
+- `PUT /api/v1/patients/{id}/identifiers` replaces both identifiers (null or blank
+  clears one). Only the owning provider or the patient themselves may call it, and it
+  is recorded in the access log.
+- Looking up an existing patient by Fayda number and requesting access to their record
+  arrives with patient-controlled consent.
+
 ## Facilities
 
 Hospitals, clinics, health centers, laboratories, pharmacies and imaging centers are
