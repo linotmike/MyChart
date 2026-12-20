@@ -34,6 +34,14 @@ public class SmsController {
         return service.setPreference(patientId, request.optIn());
     }
 
+    public record LanguageRequest(@NotNull String language) {
+    }
+
+    @PutMapping("/language")
+    public PatientResponse language(@PathVariable UUID patientId, @Valid @RequestBody LanguageRequest request) {
+        return service.setLanguage(patientId, request.language());
+    }
+
     @GetMapping("/texts")
     public List<SmsResponse> texts(@PathVariable UUID patientId) {
         return service.history(patientId);

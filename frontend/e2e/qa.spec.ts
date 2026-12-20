@@ -436,6 +436,15 @@ test.describe('QA: API and permissions', () => {
     await family.dispose();
   });
 
+  test('J9 patients choose the language of their texts', async () => {
+    const patient = need(s.patient, 'patient'), p1 = need(s.p1, 'patient 1');
+    expect(await status(patient.put(`/api/v1/patients/${p1.id}/language`, { language: 'fr' }))).toBe(400);
+    expect(await status(need(s.a, 'doctor A').put(`/api/v1/patients/${p1.id}/language`, { language: 'am' }))).toBe(403);
+    const updated = await patient.json<{ preferredLanguage: string }>(patient.put(`/api/v1/patients/${p1.id}/language`, { language: 'am' }));
+    expect(updated.preferredLanguage).toBe('am');
+    await patient.json(patient.put(`/api/v1/patients/${p1.id}/language`, { language: 'en' }));
+  });
+
   // ------------------------------------------------------------------ Access log and admin isolation
   test('K1 the access log shows views, changes and blocked attempts to the patient only', async () => {
     const patient = need(s.patient, 'patient'), a = need(s.a, 'doctor A'), b = need(s.b, 'doctor B'), p1 = need(s.p1, 'patient 1');
@@ -773,6 +782,23 @@ test.describe('QA: screens', () => {
     await expect(page.getByRole('heading', { level: 1 })).toContainText('Abebe');
     await page.evaluate(() => { location.hash = 'profile'; });
     await expect(page.locator('.portal-main')).toContainText('You have family access');
+    expect(errors).toEqual([]);
+  });
+
+  test('U16 the patient portal works in Amharic with Ethiopian calendar dates', async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Switch to Amharic' }).click();
+    await expect(page.getByRole('heading', { name: 'ግባ' })).toBeVisible();
+    await page.locator('#login-email').fill(PATIENT_EMAIL);
+    await page.locator('#login-password').fill(PASSWORD);
+    await page.locator('.signin-submit').click();
+    await expect(page.locator('.shortcut-inner')).toContainText('መልዕክቶች');
+    await page.evaluate(() => { location.hash = 'results'; });
+    // Dates use Ethiopian calendar month names.
+    await expect(page.locator('.portal-main')).toContainText(/መስከረም|ጥቅምት|ኅዳር|ታኅሣሥ|ጥር|የካቲት|መጋቢት|ሚያዝያ|ግንቦት|ሰኔ|ሐምሌ|ነሐሴ|ጳጉሜ/);
+    await page.getByRole('button', { name: 'ወደ እንግሊዝኛ ቀይር' }).click();
+    await expect(page.locator('.shortcut-inner')).toContainText('Messages');
     expect(errors).toEqual([]);
   });
 });

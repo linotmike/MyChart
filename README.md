@@ -392,6 +392,18 @@ Set the Chapa webhook URL to `https://<your API host>/api/v1/payments/webhook`.
   (`PUT`/`DELETE /api/v1/access/patients/{id}/providers/{providerId}`), as the primary doctor
   can. The primary doctor can't be removed.
 
+## Languages
+
+- The patient portal and the sign-in screens are available in **English and Amharic (አማርኛ)**. The switch is
+  on the sign-in page and in the portal header, and the choice is remembered on the device. Clinic screens stay
+  in English.
+- In Amharic, dates use the **Ethiopian calendar**. Anything not yet translated falls back to English.
+  Translations live in `frontend/src/i18n/am.ts`, keyed by the English text.
+- Patients choose the language of their **text messages** (`PUT /api/v1/patients/{id}/language`, `en` or `am`).
+  Amharic reminders give the Ethiopian date and Ethiopian clock time (counted from 6 am), with the
+  international time in brackets.
+- ⚠️ The Amharic text was machine-drafted. Have a native speaker with clinical vocabulary review it before launch.
+
 ## Production
 
 - `docker build -t mychart .` builds one image with the API and the web app, served from the same origin.

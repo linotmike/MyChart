@@ -145,6 +145,33 @@ class SmsIntegrationTest {
         call(get(base + "/texts"), "stranger@example.test", "PROVIDER", null).andExpect(status().isForbidden());
     }
 
+    @Test
+    void patientsWhoChooseAmharicGetRemindersInTheEthiopianCalendarAndClock() throws Exception {
+        setPhone("0911234567");
+        call(put(base + "/language"), PATIENT, "PATIENT", Map.of("language", "fr")).andExpect(status().isBadRequest());
+        call(put(base + "/language"), OWNER, "PROVIDER", Map.of("language", "am")).andExpect(status().isForbidden());
+        call(put(base + "/language"), PATIENT, "PATIENT", Map.of("language", "am")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.preferredLanguage").value("am"));
+        call(put(base + "/sms-preference"), PATIENT, "PATIENT", Map.of("optIn", true)).andExpect(status().isOk());
+
+        // The next 09:30 in Addis Ababa, which is within the reminder window.
+        java.time.ZoneId addis = java.time.ZoneId.of("Africa/Addis_Ababa");
+        java.time.ZonedDateTime visit = java.time.ZonedDateTime.now(addis).withHour(9).withMinute(30).withSecond(0).withNano(0);
+        if (!visit.toInstant().isAfter(Instant.now())) visit = visit.plusDays(1);
+        UUID id = appointment(visit.toInstant());
+        assertEquals(1, sms.queueReminders());
+        String reminder = jdbc.queryForObject("SELECT body FROM sms_messages WHERE dedupe_key = ?", String.class, "reminder:" + id);
+        assertTrue(reminder.startsWith("MyChart ኢትዮጵያ"), reminder);
+        assertTrue(reminder.contains("ጠዋት 3:30"), "Ethiopian clock: " + reminder);
+        assertTrue(reminder.contains("9:30 AM"), "International time too: " + reminder);
+        assertTrue(reminder.contains(com.MyChart.utils.EthiopianCalendar.amharicDate(visit.toLocalDate())), reminder);
+
+        String thread = json(call(post("/api/v1/messages/threads"), OWNER, "PROVIDER",
+                Map.of("patientId", patientId, "subject", "Hello", "body", "Hello")).andExpect(status().isCreated()), "id");
+        assertTrue(thread.length() > 0);
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM sms_messages WHERE body LIKE ?", Integer.class, "%የሕክምና ቡድንዎ መልዕክት%"));
+    }
+
     private void setPhone(String phone) throws Exception {
         call(put(base + "/identifiers"), PATIENT, "PATIENT", Map.of("phoneNumber", phone)).andExpect(status().isOk());
     }

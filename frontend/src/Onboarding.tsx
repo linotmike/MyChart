@@ -5,6 +5,7 @@ import { ClinicPortal } from './portal/ClinicPortal';
 import { Loading } from './portal/PatientPortal';
 import { PatientPortal } from './portal/PatientPortal';
 import { SignIn, type SignInAction } from './portal/SignIn';
+import { t } from './i18n';
 
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
 
@@ -56,7 +57,7 @@ export function Onboarding() {
 
   useEffect(() => {
     const expired = () => setSession((current) => {
-      if (current) { setError(''); setNotice('Your session ended. Please log in again.'); }
+      if (current) { setError(''); setNotice(t('Your session ended. Please log in again.')); }
       return null;
     });
     window.addEventListener(UNAUTHORIZED_EVENT, expired);
@@ -94,7 +95,7 @@ export function Onboarding() {
         form.reset();
       } else {
         await onboardingApi.requestPasswordReset(email);
-        setNotice('If an account uses that email, we sent a reset link. It expires in 30 minutes.');
+        setNotice(t('If an account uses that email, we sent a reset link. It expires in 30 minutes.'));
         form.reset();
       }
     } catch (failure) {
@@ -113,7 +114,7 @@ export function Onboarding() {
       // The session may already be gone; signing out locally is still right.
     } finally {
       window.location.hash = '';
-      setSession(null); setNotice('You have logged out.'); setBusy(false);
+      setSession(null); setNotice(t('You have logged out.')); setBusy(false);
     }
   }
 
@@ -147,7 +148,7 @@ export function Onboarding() {
       if (!reset || !TOKEN.test(reset)) throw new Error('This reset link is incomplete. Request a new one.');
       await onboardingApi.confirmPasswordReset(reset, password);
       setReset(null); setSession(null);
-      setNotice('Your password was changed. Log in with your new password.');
+      setNotice(t('Your password was changed. Log in with your new password.'));
     } catch (failure) {
       setError(message(failure));
     } finally { setBusy(false); }
@@ -160,7 +161,7 @@ export function Onboarding() {
   }
   if (proxy !== null) {
     return <AcceptInvitation busy={busy} error={error} onAccept={(email, password) => void acceptFamilyAccess(email, password)}
-      onCancel={() => { setProxy(null); clearMessages(); }} title="Accept family access"
+      onCancel={() => { setProxy(null); clearMessages(); }} title={t('Accept family access')}
       intro="You've been invited to help manage a family member's health record. Enter the email address the invitation was sent to and choose a password. If you already have a MyChart account, enter its password." />;
   }
   if (reset !== null) {

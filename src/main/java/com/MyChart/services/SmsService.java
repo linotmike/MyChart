@@ -14,6 +14,7 @@ import com.MyChart.repositories.AppointmentRepository;
 import com.MyChart.repositories.PatientRepository;
 import com.MyChart.repositories.SmsMessageRepository;
 import com.MyChart.sms.SmsGateway;
+import com.MyChart.utils.EthiopianCalendar;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -43,6 +44,7 @@ public class SmsService {
     static final Duration REMINDER_WINDOW = Duration.ofHours(24);
     private static final Logger logger = LoggerFactory.getLogger(SmsService.class);
     private static final DateTimeFormatter WHEN = DateTimeFormatter.ofPattern("EEE d MMM 'at' h:mm a", Locale.ENGLISH);
+    private static final DateTimeFormatter CLOCK = DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH);
 
     private final SmsMessageRepository outbox;
     private final PatientRepository patients;
@@ -69,9 +71,21 @@ public class SmsService {
         Instant now = Instant.now();
         patient.setSmsOptIn(optIn, now);
         if (optIn && changed) {
-            queue(patient, SmsKind.NOTICE, "MyChart Ethiopia: You will now get appointment reminders and alerts by text. "
+            queue(patient, SmsKind.NOTICE, amharic(patient)
+                    ? "MyChart ኢትዮጵያ፦ የቀጠሮ ማስታወሻዎችና ማሳወቂያዎች በጽሑፍ መልዕክት ይደርስዎታል። ለማቆም በMyChart የግል መረጃ ገጽዎ የጽሑፍ ማሳወቂያዎችን ያጥፉ።"
+                    : "MyChart Ethiopia: You will now get appointment reminders and alerts by text. "
                     + "To stop, turn off text alerts in your MyChart profile.", "optin:" + patientId + ":" + now.toEpochMilli());
         }
+        return PatientResponse.from(patient);
+    }
+
+    /** The language for this patient's texts: "en" or "am". */
+    @PreAuthorize("@clinicalAccess.isPatientSelf(#patientId)")
+    @Audited(value = AccessAction.LANGUAGE_UPDATE, patient = "#patientId")
+    public PatientResponse setLanguage(UUID patientId, String language) {
+        if (!"en".equals(language) && !"am".equals(language)) throw new BadRequestException("Choose en or am");
+        Patient patient = patients.findById(patientId).orElseThrow(() -> new ResourceNotFoundException("Patient not found"));
+        patient.setPreferredLanguage(language);
         return PatientResponse.from(patient);
     }
 
@@ -93,7 +107,29 @@ public class SmsService {
     /** Queues a short alert, such as "You have a new message", if the patient agreed to texts. */
     public void notice(Patient patient, String headline) {
         if (!patient.textable()) return;
-        queue(patient, SmsKind.NOTICE, "MyChart Ethiopia: " + headline + " Log in to MyChart to see it.", "notice:" + UUID.randomUUID());
+        String body = amharic(patient) ? "MyChart ኢትዮጵያ፦ " + amharicHeadline(headline) + " ለማየት ወደ MyChart ይግቡ።"
+                : "MyChart Ethiopia: " + headline + " Log in to MyChart to see it.";
+        queue(patient, SmsKind.NOTICE, body, "notice:" + UUID.randomUUID());
+    }
+
+    private static final java.util.regex.Pattern RECEIPT =
+            java.util.regex.Pattern.compile("We received your payment of ETB (\\S+)\\. Your receipt number is (\\S+)\\.");
+
+    /** Amharic for the alerts patients get. Anything unknown is sent in English rather than not at all. */
+    static String amharicHeadline(String headline) {
+        var receipt = RECEIPT.matcher(headline);
+        if (receipt.matches()) return "ክፍያዎ " + receipt.group(1) + " ብር ደርሶናል። የደረሰኝ ቁጥርዎ " + receipt.group(2) + " ነው።";
+        return switch (headline) {
+            case "Your care team sent you a message." -> "የሕክምና ቡድንዎ መልዕክት ልኮልዎታል።";
+            case "Your doctor answered your refill request." -> "ሐኪምዎ የመድኃኒት እድሳት ጥያቄዎን መልሰዋል።";
+            case "Your doctor released a new test result." -> "ሐኪምዎ አዲስ የምርመራ ውጤት ልከዋል።";
+            case "A new bill is ready." -> "አዲስ ሂሳብ ተዘጋጅቷል።";
+            default -> headline;
+        };
+    }
+
+    private static boolean amharic(Patient patient) {
+        return "am".equals(patient.getPreferredLanguage());
     }
 
     /** Queues a reminder for each booked visit in the next 24 hours. Each visit is reminded once. */
@@ -103,8 +139,15 @@ public class SmsService {
         for (Appointment appointment : appointments.remindable(now, now.plus(REMINDER_WINDOW))) {
             String key = "reminder:" + appointment.getId();
             if (outbox.existsByDedupeKey(key)) continue;
-            queue(appointment.getPatient(), SmsKind.APPOINTMENT_REMINDER, "MyChart Ethiopia: Reminder of your appointment on "
-                    + WHEN.format(appointment.getStartsAt().atZone(zone)) + " (Addis Ababa time). To cancel or reschedule, log in to MyChart.", key);
+            var when = appointment.getStartsAt().atZone(zone);
+            String body = amharic(appointment.getPatient())
+                    // Ethiopian calendar and clock, with the international time too, since both are in everyday use.
+                    ? "MyChart ኢትዮጵያ፦ የቀጠሮ ማስታወሻ፦ " + EthiopianCalendar.amharicDate(when.toLocalDate()) + " "
+                    + EthiopianCalendar.amharicTime(when.toLocalTime()) + " (በአውሮፓውያን አቆጣጠር " + CLOCK.format(when)
+                    + ")። ለመሰረዝ ወይም ለማዛወር ወደ MyChart ይግቡ።"
+                    : "MyChart Ethiopia: Reminder of your appointment on " + WHEN.format(when)
+                    + " (Addis Ababa time). To cancel or reschedule, log in to MyChart.";
+            queue(appointment.getPatient(), SmsKind.APPOINTMENT_REMINDER, body, key);
             queued++;
         }
         return queued;

@@ -1,0 +1,10 @@
+databaseChangeLog:
+  - changeSet:
+      id: 35-patient-language
+      author: mychart
+      comment: The language for a patient's text messages (en or am).
+      changes:
+        - addColumn:
+            tableName: patients
+            columns:
+              - column: { name: preferred_language, type: VARCHAR(2), defaultValue: en, constraints: { nullable: false } }
