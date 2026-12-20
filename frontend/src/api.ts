@@ -67,16 +67,24 @@ export class ApiError extends Error {
   }
 }
 
+/** Fired when a signed-in request comes back 401, so the app can return to the sign-in screen. */
+export const UNAUTHORIZED_EVENT = 'mychart:unauthorized';
+
+export function reportUnauthorized(path: string, status: number) {
+  if (status === 401 && !path.startsWith('/api/v1/auth/')) window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+}
+
 async function request(path: string, init: RequestInit = {}): Promise<Response> {
   let response: Response;
   try {
     response = await fetch(path, { ...init, credentials: 'same-origin', cache: 'no-store' });
   } catch (error) {
     if (init.signal?.aborted) throw error;
-    throw new Error('Could not reach the local API. Make sure the backend is running.');
+    throw new Error('We could not reach MyChart Ethiopia. Check your connection and try again.');
   }
   if (!response.ok) {
-    const fallback = response.status === 401 ? 'Sign-in required or invalid credentials.' : `The local API returned ${response.status}.`;
+    reportUnauthorized(path, response.status);
+    const fallback = response.status === 401 ? 'Please log in.' : 'Something went wrong. Please try again.';
     if (response.headers.get('Content-Type')?.includes('json')) {
       const problem: unknown = await response.json();
       const detail = typeof problem === 'object' && problem !== null && 'detail' in problem
@@ -113,6 +121,12 @@ export const onboardingApi = {
       'application/x-www-form-urlencoded');
   },
   logout: async (): Promise<void> => { await mutate('/api/v1/auth/logout'); },
+  requestPasswordReset: async (email: string): Promise<void> => {
+    await mutate('/api/v1/auth/password-reset/request', JSON.stringify({ email }), 'application/json');
+  },
+  confirmPasswordReset: async (token: string, password: string): Promise<void> => {
+    await mutate('/api/v1/auth/password-reset/confirm', JSON.stringify({ token, password }), 'application/json');
+  },
   apply: async (email: string, password: string, displayName: string): Promise<ProviderApplication> =>
     (await mutate('/api/v1/onboarding/provider-applications', JSON.stringify({ email, password, displayName }),
       'application/json')).json() as Promise<ProviderApplication>,

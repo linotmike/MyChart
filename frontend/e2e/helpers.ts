@@ -62,27 +62,30 @@ export async function status(response: Promise<APIResponse> | APIResponse): Prom
   return (await response).status();
 }
 
-/** Waits for the newest invitation email to this address in Mailpit and returns the token from its link. */
-export async function invitationToken(to: string): Promise<string> {
+/** Waits for the newest email to this address that carries a #invite= or #reset= link, and returns its token. */
+export async function emailToken(to: string, kind: 'invite' | 'reset', after = 0): Promise<string> {
   const api = await request.newContext({ baseURL: MAILPIT });
+  const pattern = new RegExp(`#${kind}=([A-Za-z0-9_-]{43})`);
   try {
     for (let attempt = 0; attempt < 30; attempt++) {
       const search = await (await api.get(`/api/v1/search?query=${encodeURIComponent(`to:"${to}"`)}`)).json() as
         { messages: { ID: string; Created: string }[] };
-      const newest = [...search.messages].sort((a, b) => b.Created.localeCompare(a.Created))[0];
-      if (newest) {
-        const message = await (await api.get(`/api/v1/message/${newest.ID}`)).json() as { Text: string; Subject: string };
-        const match = message.Text.match(/#invite=([A-Za-z0-9_-]{43})/);
-        expect(match, `invitation link in email to ${to}`).not.toBeNull();
-        return match![1]!;
+      const newestFirst = [...search.messages].filter((m) => Date.parse(m.Created) >= after)
+        .sort((a, b) => b.Created.localeCompare(a.Created));
+      for (const summary of newestFirst) {
+        const message = await (await api.get(`/api/v1/message/${summary.ID}`)).json() as { Text: string };
+        const match = message.Text.match(pattern);
+        if (match) return match[1]!;
       }
       await new Promise((resolve) => setTimeout(resolve, 500));
     }
-    throw new Error(`No email to ${to} arrived in Mailpit`);
+    throw new Error(`No ${kind} email to ${to} arrived in Mailpit`);
   } finally {
     await api.dispose();
   }
 }
+
+export const invitationToken = (to: string) => emailToken(to, 'invite');
 
 /** Calendar date in Addis Ababa, `days` from today. */
 export function addisDate(days: number): string {

@@ -1,0 +1,31 @@
+databaseChangeLog:
+  - changeSet:
+      id: 22-account-lockout
+      author: mychart
+      comment: Count consecutive failed sign-ins and lock the account for a while after too many.
+      changes:
+        - addColumn:
+            tableName: accounts
+            columns:
+              - column: { name: failed_login_count, type: INT, defaultValueNumeric: 0, constraints: { nullable: false } }
+              - column: { name: locked_until, type: TIMESTAMP WITH TIME ZONE }
+  - changeSet:
+      id: 23-password-reset-tokens
+      author: mychart
+      comment: Single-use password reset links. Only a SHA-256 hash of the token is stored.
+      changes:
+        - createTable:
+            tableName: password_reset_tokens
+            columns:
+              - column: { name: id, type: UUID, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: account_id, type: UUID, constraints: { nullable: false, foreignKeyName: fk_reset_account, references: accounts(id) } }
+              - column: { name: token_hash, type: VARCHAR(64), constraints: { nullable: false, unique: true, uniqueConstraintName: uk_reset_token_hash } }
+              - column: { name: created_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+              - column: { name: expires_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+              - column: { name: used_at, type: TIMESTAMP WITH TIME ZONE }
+        - createIndex:
+            tableName: password_reset_tokens
+            indexName: idx_reset_account_created
+            columns:
+              - column: { name: account_id }
+              - column: { name: created_at }

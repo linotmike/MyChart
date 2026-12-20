@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { ADMIN, PASSWORD, Session, addisDate, email, invitationToken, status, RUN } from './helpers';
+import { ADMIN, PASSWORD, Session, addisDate, email, emailToken, invitationToken, status, RUN } from './helpers';
 
 // One QA session across every role, in order. Later steps use what earlier steps created.
 
@@ -14,6 +14,8 @@ const DR_A = { email: email('dr.a'), name: `Dr. Abeba QA ${RUN} · QA Family Cli
 const DR_B = { email: email('dr.b'), name: `Dr. Bekele QA ${RUN} · QA Heart Center` };
 const DR_DENIED = { email: email('dr.denied'), name: `Dr. Denied QA ${RUN}` };
 const DR_UI = { email: email('dr.ui'), name: `Dr. Interface QA ${RUN}` };
+const DR_LOCK = { email: email('dr.lock'), name: `Dr. Lockout QA ${RUN}` };
+const NEW_PASSWORD = 'qa-synthetic-new-password-2';
 const PATIENT_EMAIL = email('patient');
 const STAFF_EMAIL = email('staff');
 const STAFF_UI_EMAIL = email('staff.ui');
@@ -323,6 +325,31 @@ test.describe('QA: API and permissions', () => {
     }
   });
 
+  test('L1 five wrong passwords lock an account; an emailed reset link sets a new password and unlocks it', async () => {
+    const admin = need(s.admin, 'admin');
+    const anon = await Session.anonymous();
+    await anon.json(anon.post('/api/v1/onboarding/provider-applications', { email: DR_LOCK.email, password: PASSWORD, displayName: DR_LOCK.name }), 201);
+    const pending = await admin.json<{ content: Application[] }>(admin.get('/api/v1/onboarding/provider-applications?status=PENDING&size=100'));
+    await admin.json(admin.post(`/api/v1/onboarding/provider-applications/${need(pending.content.find((a) => a.email === DR_LOCK.email), 'lock app').id}/approve`));
+    for (let i = 0; i < 5; i++) expect(await status(anon.loginRaw(DR_LOCK.email, `wrong-password-${i}`))).toBe(401);
+    expect(await status(anon.loginRaw(DR_LOCK.email, PASSWORD))).toBe(429);
+    // Unknown emails behave the same, so attackers cannot tell which accounts exist.
+    for (let i = 0; i < 5; i++) expect(await status(anon.loginRaw(email('ghost'), 'wrong-password'))).toBe(401);
+    expect(await status(anon.loginRaw(email('ghost'), 'wrong-password'))).toBe(429);
+
+    const before = Date.now() - 1000;
+    expect(await status(anon.post('/api/v1/auth/password-reset/request', { email: DR_LOCK.email }))).toBe(202);
+    expect(await status(anon.post('/api/v1/auth/password-reset/request', { email: email('nobody') }))).toBe(202);
+    const token = await emailToken(DR_LOCK.email, 'reset', before);
+    expect(await status(anon.post('/api/v1/auth/password-reset/confirm', { token, password: 'short' }))).toBe(400);
+    expect(await status(anon.post('/api/v1/auth/password-reset/confirm', { token, password: NEW_PASSWORD }))).toBe(204);
+    expect(await status(anon.post('/api/v1/auth/password-reset/confirm', { token, password: NEW_PASSWORD }))).toBe(400);
+    expect(await status(anon.loginRaw(DR_LOCK.email, PASSWORD))).toBe(401);
+    await anon.dispose();
+    const back = await Session.login(DR_LOCK.email, NEW_PASSWORD);
+    await back.dispose();
+  });
+
   test('K4 signing out ends the session', async () => {
     const session = await Session.login(PATIENT_EMAIL);
     await session.json(session.get('/api/v1/auth/me'));
@@ -436,10 +463,17 @@ test.describe('QA: screens', () => {
     await a.json(a.post('/api/v1/invitations/staff', { email: STAFF_UI_EMAIL }), 201);
     const token = await invitationToken(STAFF_UI_EMAIL);
     await page.goto(`/#invite=${token}`);
+    await expect(page).not.toHaveURL(/invite=/);
     await page.locator('#invite-email').fill(STAFF_UI_EMAIL);
     await page.locator('#invite-password').fill(PASSWORD);
+    await page.locator('#invite-confirm').fill(`${PASSWORD}-typo`);
     await page.getByRole('button', { name: 'Accept invitation' }).click();
-    await expect(page.getByRole('status')).toBeVisible();
+    await expect(page.getByRole('alert')).toContainText('do not match');
+    await page.locator('#invite-confirm').fill(PASSWORD);
+    await page.getByRole('button', { name: 'Accept invitation' }).click();
+    // Accepting signs the new user straight in.
+    await expect(page.locator('.portal-header')).toBeVisible();
+    await expect(page.locator('.shortcut-inner')).toContainText('Today');
     const staff = await Session.login(STAFF_UI_EMAIL);
     await staff.json(staff.get('/api/v1/auth/me'));
     await staff.dispose();
@@ -459,5 +493,37 @@ test.describe('QA: screens', () => {
       await expect(page.locator('#login-email')).toBeVisible();
     }
     await context.close();
+  });
+
+  test('U9 a forgotten password is reset from the sign-in page and the emailed link', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Forgot your password?' }).click();
+    const before = Date.now() - 1000;
+    await page.locator('#forgot-email').fill(DR_LOCK.email);
+    await page.getByRole('button', { name: 'Send reset link' }).click();
+    await expect(page.getByRole('status')).toContainText('we sent a reset link');
+    const token = await emailToken(DR_LOCK.email, 'reset', before);
+    await page.goto(`/#reset=${token}`);
+    await page.locator('#reset-password').fill(`${NEW_PASSWORD}-ui`);
+    await page.locator('#reset-confirm').fill(`${NEW_PASSWORD}-ui`);
+    await page.getByRole('button', { name: 'Save new password' }).click();
+    await expect(page.getByRole('status')).toContainText('password was changed');
+    await page.locator('#login-email').fill(DR_LOCK.email);
+    await page.locator('#login-password').fill(`${NEW_PASSWORD}-ui`);
+    await page.locator('.signin-submit').click();
+    await expect(page.locator('.portal-header')).toBeVisible();
+  });
+
+  test('U10 an expired session returns to the sign-in screen with a message', async ({ page }) => {
+    await signIn(page, PATIENT_EMAIL);
+    await expect(page.locator('.portal-header')).toBeVisible();
+    // End the session behind the page's back, as a timeout would.
+    await page.evaluate(async () => {
+      const token = await (await fetch('/api/v1/auth/csrf')).json() as { headerName: string; token: string };
+      await fetch('/api/v1/auth/logout', { method: 'POST', headers: { [token.headerName]: token.token } });
+    });
+    await page.evaluate(() => { location.hash = 'access'; });
+    await expect(page.locator('#login-email')).toBeVisible();
+    await expect(page.getByRole('status')).toContainText('session ended');
   });
 });

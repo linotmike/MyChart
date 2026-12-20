@@ -290,6 +290,23 @@ status (active or suspended). A provider can work at several facilities.
 - Facility administrators, appointments and patients tied to a facility, and a
   frontend for facility search are not implemented yet.
 
+## Account security
+
+- **Sign-in lockout:** 5 consecutive wrong passwords lock an account for 15 minutes
+  (`429` with `Retry-After: 900`), even if the right password follows. The lock is stored
+  in the database (`accounts.failed_login_count`, `locked_until`), so it holds across server
+  instances. A successful sign-in or a password reset clears it. Unknown emails get the same
+  responses (tracked in memory), so the lockout doesn't reveal which accounts exist, and each
+  client address may fail 30 times per 15 minutes across all emails (per server instance).
+- **Password reset:** `POST /api/v1/auth/password-reset/request {email}` always answers
+  `202`. For an enabled account it emails a single-use `#reset=` link that expires after 30
+  minutes; at most 3 links per account per hour, stored only as SHA-256 hashes.
+  `POST /api/v1/auth/password-reset/confirm {token, password}` sets the password, cancels the
+  account's other open links and clears any lockout. Pending (not yet approved) applicants
+  get no email.
+- **Expired sessions:** any signed-in request that returns `401` takes the app back to the
+  sign-in screen with a message.
+
 ## Access log
 
 Every read or change of patient data through the service layer is written to the

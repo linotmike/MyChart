@@ -32,6 +32,12 @@ public class Account {
     @Column(nullable = false)
     private boolean enabled = true;
 
+    @Column(name = "failed_login_count", nullable = false)
+    private int failedLoginCount;
+
+    @Column(name = "locked_until")
+    private java.time.Instant lockedUntil;
+
     protected Account() {
     }
 
@@ -68,5 +74,29 @@ public class Account {
 
     public void enable() {
         enabled = true;
+    }
+
+    public int getFailedLoginCount() {
+        return failedLoginCount;
+    }
+
+    public void setFailedLoginCount(int failedLoginCount) {
+        this.failedLoginCount = failedLoginCount;
+    }
+
+    public java.time.Instant getLockedUntil() {
+        return lockedUntil;
+    }
+
+    public void setLockedUntil(java.time.Instant lockedUntil) {
+        this.lockedUntil = lockedUntil;
+    }
+
+    public boolean isLockedAt(java.time.Instant now) {
+        return lockedUntil != null && lockedUntil.isAfter(now);
+    }
+
+    public void setPasswordHash(String passwordHash) {
+        this.passwordHash = passwordHash;
     }
 }
