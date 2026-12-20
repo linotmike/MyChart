@@ -337,3 +337,21 @@
 }
 .portal .summary-grid .wide-card { grid-column: 1 / -1; }
 .portal .summary-grid .card .form { margin-top: 14px; padding-top: 14px; border-top: 1px dashed var(--line); }
+
+/* Conversations */
+.portal .conversation h2 { margin-bottom: 2px; }
+.portal .bubbles { list-style: none; margin: 16px 0; padding: 0; display: grid; gap: 12px; max-height: 60vh; overflow-y: auto; }
+.portal .bubbles li { max-width: 85%; padding: 10px 14px; border-radius: 12px; background: var(--bg); border: 1px solid var(--line); }
+.portal .bubbles li.mine { justify-self: end; background: var(--brand-tint); border-color: transparent; }
+.portal .bubbles .message-body { margin: 4px 0 0; white-space: pre-wrap; }
+.portal .bubble-meta { font-size: 13px; color: var(--muted); }
+.portal .reply { border-top: 1px solid var(--line); padding-top: 12px; }
+.portal .tabs .count { margin-left: 8px; }
+
+/* Refills */
+.portal .refill-status { margin: 8px 0 0; padding: 8px 12px; border-radius: 8px; background: var(--bg); font-size: 15px; }
+.portal .refill-status.ok { background: var(--ok-tint); color: var(--ok); }
+.portal .refill-status.denied { background: var(--danger-tint); color: var(--danger); }
+.portal .refill-card .form { margin-top: 12px; }
+.portal .refill-actions { display: flex; flex-direction: column; gap: 8px; }
+@media (max-width: 640px) { .portal .refill-actions { flex-direction: row; } }

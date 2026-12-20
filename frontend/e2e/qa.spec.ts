@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { ADMIN, PASSWORD, Session, addisDate, email, emailToken, invitationToken, status, RUN } from './helpers';
+import { ADMIN, PASSWORD, Session, addisDate, email, emailToken, invitationToken, latestEmail, status, RUN } from './helpers';
 
 // One QA session across every role, in order. Later steps use what earlier steps created.
 
@@ -298,6 +298,40 @@ test.describe('QA: API and permissions', () => {
     expect(refills.map((r) => r.medicationName)).toContain('Amlodipine');
   });
 
+  test('J3 the doctor approves the refill from the In Basket; the patient sees who approved it', async () => {
+    const patient = need(s.patient, 'patient'), a = need(s.a, 'doctor A'), p1 = need(s.p1, 'patient 1');
+    const inbox = await a.json<{ id: string; patientId: string; medicationName: string; refillsLeft: number }[]>(a.get('/api/v1/inbox/refill-requests'));
+    const refill = need(inbox.find((r) => r.patientId === p1.id && r.medicationName === 'Amlodipine'), 'refill in inbox');
+    expect(await status(patient.get('/api/v1/inbox/refill-requests'))).toBe(403);
+    expect(await status(need(s.staff, 'staff').get('/api/v1/inbox/refill-requests'))).toBe(403);
+    const decide = `/api/v1/patients/${p1.id}/refill-requests/${refill.id}/decision`;
+    expect(await status(patient.put(decide, { decision: 'APPROVED' }))).toBe(403);
+    expect(await status(a.put(decide, { decision: 'DENIED' }))).toBe(400);
+    const approved = await a.json<{ status: string; decidedBy: string; refillsLeft: number }>(a.put(decide, { decision: 'APPROVED' }));
+    expect(approved.status).toBe('APPROVED');
+    expect(approved.refillsLeft).toBe(refill.refillsLeft - 1);
+    expect(await status(a.put(decide, { decision: 'APPROVED' }))).toBe(409);
+    const mine = await patient.json<{ id: string; status: string; decidedBy: string }[]>(patient.get(`/api/v1/patients/${p1.id}/refill-requests`));
+    expect(mine.find((r) => r.id === refill.id)?.decidedBy).toBe(DR_A.name);
+  });
+
+  test('J4 the patient and doctor exchange secure messages; email alerts carry no health details', async () => {
+    const patient = need(s.patient, 'patient'), a = need(s.a, 'doctor A'), providerA = need(s.providerA, 'provider A');
+    const subject = `Ankle still swollen ${RUN}`;
+    const before = Date.now() - 1000;
+    const thread = await patient.json<{ id: string }>(patient.post('/api/v1/messages/threads',
+      { providerId: providerA.id, subject, body: 'Is this normal a week after the sprain?' }), 201);
+    const listed = await a.json<{ id: string; unread: boolean }[]>(a.get('/api/v1/messages/threads'));
+    expect(listed.find((t) => t.id === thread.id)?.unread).toBe(true);
+    const alert = await latestEmail(DR_A.email, before);
+    expect(alert).toContain('A patient sent you a message');
+    expect(alert).not.toContain('Ankle');
+    for (const outsider of [need(s.staff, 'staff'), need(s.admin, 'admin')]) {
+      expect(await status(outsider.get(`/api/v1/messages/threads/${thread.id}`))).toBe(403);
+    }
+    expect(await status(patient.post(`/api/v1/messages/threads/${thread.id}/messages`, { body: ' ' }))).toBe(400);
+  });
+
   // ------------------------------------------------------------------ Access log and admin isolation
   test('K1 the access log shows views, changes and blocked attempts to the patient only', async () => {
     const patient = need(s.patient, 'patient'), a = need(s.a, 'doctor A'), b = need(s.b, 'doctor B'), p1 = need(s.p1, 'patient 1');
@@ -392,13 +426,13 @@ test.describe('QA: screens', () => {
     await expect(page.getByRole('heading', { level: 1 })).toContainText('Abebe');
     await expect(page.locator('.appointment-hero')).toContainText(DR_A.name.split(' · ')[0]!);
     for (const [hash, text] of [['visits', 'Upcoming'], ['health', 'Penicillin'], ['medications', 'Amlodipine'],
-      ['access', 'Blocked'], ['profile', '+251711000111'], ['results', 'No test results yet'], ['messages', 'No messages yet'], ['billing', 'No bills']] as const) {
+      ['access', 'Blocked'], ['profile', '+251711000111'], ['results', 'No test results yet'], ['messages', 'Ankle still swollen'], ['billing', 'No bills']] as const) {
       await page.evaluate((h) => { location.hash = h; }, hash);
       await expect(page.locator('.portal-main'), `#${hash}`).toContainText(text);
       await expect(page.locator('.banner.error'), `#${hash} error banner`).toHaveCount(0);
     }
     await page.evaluate(() => { location.hash = 'medications'; });
-    await expect(page.getByRole('button', { name: 'Refill requested' })).toBeDisabled();
+    await expect(page.locator('.refill-status.ok')).toContainText('Refill approved by');
     expect(errors).toEqual([]);
   });
 
@@ -525,5 +559,25 @@ test.describe('QA: screens', () => {
     await page.evaluate(() => { location.hash = 'access'; });
     await expect(page.locator('#login-email')).toBeVisible();
     await expect(page.getByRole('status')).toContainText('session ended');
+  });
+
+  test('U11 the doctor answers a message from the In Basket and the patient reads the reply', async ({ page, browser }) => {
+    const errors = watchErrors(page);
+    await signIn(page, DR_A.email);
+    await page.getByRole('link', { name: 'In Basket' }).first().click();
+    await page.getByRole('tab', { name: /Patient messages/ }).click();
+    await page.locator('.inbox button', { hasText: 'Ankle still swollen' }).first().click();
+    await expect(page.locator('.bubbles')).toContainText('a week after the sprain');
+    await page.locator('#reply-body').fill('Yes, that can be normal. Keep it raised and come in if it gets worse.');
+    await page.getByRole('button', { name: 'Send reply' }).click();
+    await expect(page.locator('.bubbles li.mine')).toContainText('Keep it raised');
+    expect(errors).toEqual([]);
+
+    const patientPage = await (await browser.newContext()).newPage();
+    await signIn(patientPage, PATIENT_EMAIL);
+    await patientPage.evaluate(() => { location.hash = 'messages'; });
+    await patientPage.locator('.inbox button', { hasText: 'Ankle still swollen' }).first().click();
+    await expect(patientPage.locator('.bubbles li.theirs')).toContainText('Keep it raised');
+    await expect(patientPage.locator('#reply-body')).toBeVisible();
   });
 });

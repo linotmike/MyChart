@@ -31,15 +31,18 @@ public class ClinicalRecordService {
     private final ConditionRepository conditions;
     private final MedicationRepository medications;
     private final RefillRequestRepository refills;
+    private final Notifier notifier;
     private final ClinicalAccess access;
 
     public ClinicalRecordService(PatientRepository patients, AllergyRepository allergies, ConditionRepository conditions,
-                                 MedicationRepository medications, RefillRequestRepository refills, ClinicalAccess access) {
+                                 MedicationRepository medications, RefillRequestRepository refills, ClinicalAccess access,
+                                 Notifier notifier) {
         this.patients = patients;
         this.allergies = allergies;
         this.conditions = conditions;
         this.medications = medications;
         this.refills = refills;
+        this.notifier = notifier;
         this.access = access;
     }
 
@@ -172,6 +175,48 @@ public class ClinicalRecordService {
     @Audited(value = AccessAction.REFILL_LIST, patient = "#patientId")
     public List<RefillRequestResponse> refillRequests(UUID patientId) {
         return refills.findByPatientIdOrderByRequestedAtDesc(patientId).stream().map(RefillRequestResponse::from).toList();
+    }
+
+    /**
+     * A provider with access answers a pending request. Approving uses one of the prescription's refills;
+     * when none are left the provider must prescribe a renewal instead. A denial must explain why.
+     */
+    @PreAuthorize("@clinicalAccess.canWriteEncounter(#patientId)")
+    @Audited(value = AccessAction.REFILL_DECIDE, patient = "#patientId", resource = "#refillId")
+    public RefillRequestResponse decideRefill(UUID patientId, UUID refillId, RefillDecisionRequest request) {
+        RefillRequest refill = refills.findByIdAndPatientId(refillId, patientId)
+                .orElseThrow(() -> new ResourceNotFoundException("Refill request not found"));
+        if (refill.getStatus() != RefillStatus.PENDING) throw new ConflictException("This refill request was already answered");
+        String note = optional(request.note());
+        Medication medication = refill.getMedication();
+        switch (request.decision()) {
+            case APPROVED -> {
+                if (medication.getStatus() != MedicationStatus.ACTIVE) {
+                    throw new BadRequestException("This medication is no longer active. Deny the request with a note.");
+                }
+                if (medication.getRefillsLeft() <= 0) {
+                    throw new BadRequestException("No refills remain on this prescription. Prescribe a renewal instead.");
+                }
+                medication.setRefillsLeft(medication.getRefillsLeft() - 1);
+            }
+            case DENIED -> {
+                if (note == null) throw new BadRequestException("Tell the patient why the refill was denied");
+            }
+            default -> throw new BadRequestException("Choose approve or deny");
+        }
+        refill.decide(request.decision(), access.currentProvider(), note, java.time.Instant.now());
+        var patientAccount = medication.getPatient().getAccount();
+        notifier.afterCommit(patientAccount == null ? null : patientAccount.getEmail(),
+                "Your refill request was answered", "Your doctor answered your refill request.");
+        return RefillRequestResponse.from(refill);
+    }
+
+    /** The signed-in provider's queue: pending requests from all of their patients, oldest first. */
+    @Transactional(readOnly = true)
+    @PreAuthorize("hasRole('PROVIDER')")
+    @Audited(AccessAction.REFILL_INBOX)
+    public List<RefillRequestResponse> refillInbox() {
+        return refills.pendingFor(access.currentProvider().getId()).stream().map(RefillRequestResponse::from).toList();
     }
 
     private MedicationResponse medicationResponse(Medication medication) {

@@ -60,4 +60,19 @@ public class EmailService {
                 + "\n\nIf you did not ask for this, ignore this email. Your password stays the same.");
         sender.send(message);
     }
+
+    /**
+     * Tells someone there is something new to read, without saying what. Health details never go in email:
+     * mailboxes are shared, forwarded and stored outside our control.
+     */
+    public void sendNotice(String to, String subject, String headline) {
+        requireConfigured();
+        SimpleMailMessage message = new SimpleMailMessage();
+        message.setFrom(from);
+        message.setTo(to);
+        message.setSubject(subject);
+        message.setText(headline + "\n\nLog in to MyChart Ethiopia to read it:\n" + frontend
+                + "\n\nFor your privacy, we never put health information in email.");
+        sender.send(message);
+    }
 }

@@ -85,6 +85,24 @@ export async function emailToken(to: string, kind: 'invite' | 'reset', after = 0
   }
 }
 
+/** The text of the newest email to this address sent after the given time. */
+export async function latestEmail(to: string, after = 0): Promise<string> {
+  const api = await request.newContext({ baseURL: MAILPIT });
+  try {
+    for (let attempt = 0; attempt < 30; attempt++) {
+      const search = await (await api.get(`/api/v1/search?query=${encodeURIComponent(`to:"${to}"`)}`)).json() as
+        { messages: { ID: string; Created: string }[] };
+      const newest = [...search.messages].filter((m) => Date.parse(m.Created) >= after)
+        .sort((a, b) => b.Created.localeCompare(a.Created))[0];
+      if (newest) return ((await (await api.get(`/api/v1/message/${newest.ID}`)).json()) as { Text: string }).Text;
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+    throw new Error(`No email to ${to} arrived in Mailpit`);
+  } finally {
+    await api.dispose();
+  }
+}
+
 export const invitationToken = (to: string) => emailToken(to, 'invite');
 
 /** Calendar date in Addis Ababa, `days` from today. */

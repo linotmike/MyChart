@@ -307,6 +307,20 @@ status (active or suspended). A provider can work at several facilities.
 - **Expired sessions:** any signed-in request that returns `401` takes the app back to the
   sign-in screen with a message.
 
+## Refills and secure messaging
+
+- **Refill decisions:** a provider with access answers a pending refill with
+  `PUT /api/v1/patients/{id}/refill-requests/{refillId}/decision {decision: APPROVED|DENIED, note}`.
+  Approving uses one of the prescription's refills (none left → prescribe a renewal). A denial
+  needs a note, which the patient sees. Each request is answered once.
+- **In Basket:** `GET /api/v1/inbox/refill-requests` lists pending requests from all of the
+  signed-in provider's patients, oldest first.
+- **Messages:** `/api/v1/messages/threads` (list, start), `/threads/{id}` (read; marks it read)
+  and `/threads/{id}/messages` (reply). A patient can write to providers on their care team; a
+  provider can write to patients they own or were granted. If access is revoked, the provider
+  loses the thread and the patient keeps a read-only copy. Messages are never edited or deleted.
+- **Email alerts** say only that something is waiting. Health details never go in email.
+
 ## Access log
 
 Every read or change of patient data through the service layer is written to the

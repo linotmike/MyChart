@@ -2,7 +2,8 @@ import { FormEvent, ReactNode, useCallback, useEffect, useMemo, useState } from 
 import { ApiError, Appointment, Encounter, Provider, Session, Slot, careApi } from '../api';
 import { Icon, IconName, Logo } from './icons';
 import {
-  AccessEvent, Allergy, Bill, Condition, LabResult, Medication, Message, PatientSummary, PaymentMethod, portalApi,
+  AccessEvent, Allergy, Bill, Condition, LabResult, Medication, PatientSummary, PaymentMethod, RefillRequest, ThreadDetail,
+  ThreadSummary, portalApi,
 } from './portalApi';
 import './portal.css';
 
@@ -33,7 +34,8 @@ const readHash = (): Page => { const value = location.hash.slice(1); return isPa
 
 interface Chart {
   appointments: Appointment[]; encounters: Encounter[]; careTeam: Provider[]; results: LabResult[];
-  medications: Medication[]; allergies: Allergy[]; conditions: Condition[]; messages: Message[]; bills: Bill[];
+  medications: Medication[]; allergies: Allergy[]; conditions: Condition[]; messages: ThreadSummary[]; bills: Bill[];
+  refills: RefillRequest[];
 }
 
 function useChart(patientId: string | null, version: number) {
@@ -48,10 +50,11 @@ function useChart(patientId: string | null, version: number) {
       careApi.appointments(patientId, signal), careApi.encounters(patientId, 0, signal),
       careApi.patientProviders(patientId, signal), portalApi.results(patientId, signal),
       portalApi.medications(patientId, signal), portalApi.allergies(patientId, signal),
-      portalApi.conditions(patientId, signal), portalApi.messages(patientId, signal), portalApi.bills(patientId, signal),
-    ]).then(([appointments, encounters, careTeam, results, medications, allergies, conditions, messages, bills]) => {
+      portalApi.conditions(patientId, signal), portalApi.threads(signal), portalApi.bills(patientId, signal),
+      portalApi.refillRequests(patientId, signal),
+    ]).then(([appointments, encounters, careTeam, results, medications, allergies, conditions, messages, bills, refills]) => {
       setChart({ appointments, encounters: encounters.content, careTeam, results, medications, allergies, conditions,
-        messages, bills });
+        messages, bills, refills });
     }).catch((failure: unknown) => { if (!signal.aborted) setError(errorText(failure)); });
     return () => controller.abort();
   }, [patientId, version]);
@@ -147,7 +150,7 @@ export function PatientPortal({ session, onSignOut }: { session: Session; onSign
           refresh={refresh} notify={notify} />}
         {page === 'visits' && <Visits patient={patient} chart={chart} refresh={refresh} notify={notify} />}
         {page === 'results' && <Results results={chart.results} />}
-        {page === 'medications' && <Medications patient={patient} medications={chart.medications} notify={notify} />}
+        {page === 'medications' && <Medications patient={patient} medications={chart.medications} refills={chart.refills} refresh={refresh} notify={notify} />}
         {page === 'billing' && <Billing patient={patient} bills={chart.bills} refresh={refresh} notify={notify} />}
         {page === 'health' && <HealthSummary chart={chart} />}
         {page === 'profile' && <Profile patient={patient} session={session} refresh={refresh} notify={notify} />}
@@ -266,59 +269,110 @@ function Home({ patient, chart, go }: { patient: PatientSummary; chart: Chart; g
 
 /* -------------------------------- Messages -------------------------------- */
 
-function Messages({ patient, messages, careTeam, refresh, notify }: {
-  patient: PatientSummary; messages: Message[]; careTeam: Provider[]; refresh: () => void; notify: (text: string) => void;
+function Messages({ messages, careTeam, refresh, notify }: {
+  patient: PatientSummary; messages: ThreadSummary[]; careTeam: Provider[]; refresh: () => void; notify: (text: string) => void;
 }) {
   const [openId, setOpenId] = useState<string | null>(null);
   const [composing, setComposing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const open = messages.find((m) => m.id === openId) ?? null;
 
-  async function read(message: Message) {
-    setOpenId(message.id); setComposing(false);
-    if (message.unread) { try { await portalApi.markRead(patient.id, message.id); refresh(); } catch { /* stays unread */ } }
-  }
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     setBusy(true); setError('');
     try {
-      await portalApi.sendMessage(patient.id, String(form.get('subject')).trim(), String(form.get('body')).trim());
-      setComposing(false); notify('Message sent to your care team.'); refresh();
+      const thread = await portalApi.startThread({ providerId: String(form.get('to')), subject: String(form.get('subject')).trim(),
+        body: String(form.get('body')).trim() });
+      setComposing(false); setOpenId(thread.id); notify('Message sent.'); refresh();
     } catch (failure) { setError(errorText(failure)); } finally { setBusy(false); }
   }
 
   return <div>
     <PageTitle title="Messages" icon="messages">
-      <button className="button primary push" onClick={() => { setComposing(true); setOpenId(null); }}><Icon name="plus" size={20} />Send a message</button>
+      <button className="button primary push" onClick={() => { setComposing(true); setOpenId(null); }} disabled={careTeam.length === 0}>
+        <Icon name="plus" size={20} />Send a message</button>
     </PageTitle>
     <div className="split">
-      <section className="card list-card" aria-label="Inbox">
-        {messages.length === 0 ? <p className="muted pad">No messages yet.</p> : <ul className="inbox">
-          {messages.map((m) => <li key={m.id}><button className={`${m.unread ? 'unread' : ''}${m.id === openId ? ' selected' : ''}`}
-            onClick={() => void read(m)}>
-            <span className="inbox-from">{m.unread && <i className="dot inline" />}{m.from}<time>{shortDate(m.sentAt)}</time></span>
-            <span className="inbox-subject">{m.subject}</span><span className="inbox-preview">{m.body}</span></button></li>)}
-        </ul>}
-      </section>
+      <ThreadList threads={messages} openId={openId} side="patient" onOpen={(id) => { setOpenId(id); setComposing(false); }} />
       <section className="card reader">
         {composing ? <form className="form" onSubmit={(event) => void send(event)}>
           <h2>New message</h2>
-          <p className="muted">To: {careTeam.map((d) => d.displayName.split(' · ')[0]).join(', ') || 'your care team'}. Replies usually come within 2 business days. For emergencies call 907.</p>
+          <p className="muted">Replies usually come within 2 business days. For emergencies call 907.</p>
+          <label htmlFor="msg-to">To</label>
+          <select id="msg-to" name="to" required disabled={busy}>
+            {careTeam.map((d) => <option key={d.id} value={d.id}>{d.displayName}</option>)}
+          </select>
           <label htmlFor="msg-subject">Subject</label><input id="msg-subject" name="subject" maxLength={120} required disabled={busy} />
           <label htmlFor="msg-body">Message</label><textarea id="msg-body" name="body" rows={7} maxLength={4000} required disabled={busy} />
           {error && <p className="field-error" role="alert">{error}</p>}
           <div className="actions"><button className="button primary" disabled={busy}>{busy ? 'Sending…' : 'Send'}</button>
             <button type="button" className="button" onClick={() => setComposing(false)}>Cancel</button></div>
-        </form> : open ? <article>
-          <h2>{open.subject}</h2><p className="muted">From {open.from} · {longDate(open.sentAt)} at {time(open.sentAt)}</p>
-          <p className="message-body">{open.body}</p>
-          <button className="button" onClick={() => setComposing(true)}>Reply</button>
-        </article> : <div className="reader-empty"><Icon name="messages" size={36} /><p>Select a message to read it.</p></div>}
+        </form> : openId ? <Conversation key={openId} threadId={openId} side="patient" onChange={refresh} />
+          : <div className="reader-empty"><Icon name="messages" size={36} /><p>{messages.length ? 'Select a conversation to read it.'
+            : careTeam.length ? 'Send a message to anyone on your care team.' : 'Once a doctor has your record, you can message them here.'}</p></div>}
       </section>
     </div>
   </div>;
+}
+
+/** The list of conversations, shared by the patient and clinic screens. */
+export function ThreadList({ threads, openId, side, onOpen }: {
+  threads: ThreadSummary[]; openId: string | null; side: 'patient' | 'provider'; onOpen: (id: string) => void;
+}) {
+  return <section className="card list-card" aria-label="Conversations">
+    {threads.length === 0 ? <p className="muted pad">No messages yet.</p> : <ul className="inbox">
+      {threads.map((t) => <li key={t.id}><button className={`${t.unread && t.id !== openId ? 'unread' : ''}${t.id === openId ? ' selected' : ''}`}
+        onClick={() => onOpen(t.id)}>
+        <span className="inbox-from">{t.unread && t.id !== openId && <i className="dot inline" aria-label="unread" />}
+          {side === 'patient' ? t.providerName : t.patientName}<time>{shortDate(t.lastMessageAt)}</time></span>
+        <span className="inbox-subject">{t.subject}</span><span className="inbox-preview">{t.preview}</span></button></li>)}
+    </ul>}
+  </section>;
+}
+
+/** One conversation: every message in order, and a reply box while the conversation is open. */
+export function Conversation({ threadId, side, onChange }: { threadId: string; side: 'patient' | 'provider'; onChange: () => void }) {
+  const [thread, setThread] = useState<ThreadDetail | null>(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    portalApi.thread(threadId, controller.signal).then((found) => { setThread(found); onChange(); })
+      .catch((failure: unknown) => { if (!controller.signal.aborted) setError(errorText(failure)); });
+    return () => controller.abort();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [threadId]);
+
+  async function reply(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const body = String(new FormData(form).get('body')).trim();
+    if (!body) return;
+    setBusy(true); setError('');
+    try { setThread(await portalApi.reply(threadId, body)); form.reset(); onChange(); }
+    catch (failure) { setError(errorText(failure)); } finally { setBusy(false); }
+  }
+
+  if (error && !thread) return <p className="banner error" role="alert">{error}</p>;
+  if (!thread) return <Loading />;
+  const mine = (fromPatient: boolean) => (side === 'patient') === fromPatient;
+  return <article className="conversation">
+    <h2>{thread.subject}</h2>
+    <p className="muted">{side === 'patient' ? `With ${thread.providerName}` : `With ${thread.patientName}`}</p>
+    <ol className="bubbles">
+      {thread.messages.map((m) => <li key={m.id} className={mine(m.fromPatient) ? 'mine' : 'theirs'}>
+        <span className="bubble-meta">{mine(m.fromPatient) ? 'You' : m.senderName} · {shortDate(m.sentAt)} at {time(m.sentAt)}</span>
+        <p className="message-body">{m.body}</p>
+      </li>)}
+    </ol>
+    {thread.canReply ? <form className="form reply" onSubmit={(event) => void reply(event)}>
+      <label htmlFor="reply-body">Reply</label>
+      <textarea id="reply-body" name="body" rows={4} maxLength={4000} required disabled={busy} />
+      {error && <p className="field-error" role="alert">{error}</p>}
+      <div className="actions"><button className="button primary" disabled={busy}>{busy ? 'Sending…' : 'Send reply'}</button></div>
+    </form> : <p className="muted">This conversation is closed because the provider no longer has access to the record.</p>}
+  </article>;
 }
 
 /* --------------------------------- Visits --------------------------------- */
@@ -480,28 +534,41 @@ function Results({ results }: { results: LabResult[] }) {
 
 /* ------------------------------- Medications ------------------------------ */
 
-function Medications({ patient, medications, notify }: {
-  patient: PatientSummary; medications: Medication[]; notify: (text: string) => void;
+function Medications({ patient, medications, refills, refresh, notify }: {
+  patient: PatientSummary; medications: Medication[]; refills: RefillRequest[]; refresh: () => void; notify: (text: string) => void;
 }) {
-  const [requested, setRequested] = useState<Set<string>>(() => new Set(medications.filter((m) => m.refillPending).map((m) => m.id)));
+  const [busyId, setBusyId] = useState<string | null>(null);
+  // Newest request per medication (the list arrives newest first).
+  const latest = useMemo(() => {
+    const map = new Map<string, RefillRequest>();
+    for (const refill of refills) if (!map.has(refill.medicationId)) map.set(refill.medicationId, refill);
+    return map;
+  }, [refills]);
   async function refill(medication: Medication) {
+    setBusyId(medication.id);
     try {
       await portalApi.requestRefill(patient.id, medication.id);
-      setRequested((current) => new Set(current).add(medication.id));
-      notify(`Refill requested for ${medication.name}.`);
-    } catch (failure) { notify(errorText(failure)); }
+      notify(`Refill requested for ${medication.name}.`); refresh();
+    } catch (failure) { notify(errorText(failure)); } finally { setBusyId(null); }
   }
   return <div>
     <PageTitle title="Medications" icon="medications" />
     {medications.length === 0 ? <EmptyCard icon="medications" title="No current medications" text="Medicines your doctor prescribes appear here with how to take them." />
-      : <div className="stack">{medications.map((m) => <section key={m.id} className="card med">
-        <span className="med-icon"><Icon name="medications" size={26} /></span>
-        <div className="med-body"><h2>{m.name} <span className="muted">{m.dose}</span></h2>
-          <p>{m.instructions}</p>
-          <p className="muted">Prescribed by {m.prescribedBy} · Started {dateOnly(m.startedOn)} · {m.refillsLeft} refill{m.refillsLeft === 1 ? '' : 's'} left</p></div>
-        <button className="button" disabled={requested.has(m.id)} onClick={() => void refill(m)}>
-          {requested.has(m.id) ? 'Refill requested' : 'Request refill'}</button>
-      </section>)}</div>}
+      : <div className="stack">{medications.map((m) => {
+        const last = latest.get(m.id);
+        const pending = m.refillPending || last?.status === 'PENDING';
+        return <section key={m.id} className="card med">
+          <span className="med-icon"><Icon name="medications" size={26} /></span>
+          <div className="med-body"><h2>{m.name} <span className="muted">{m.dose}</span></h2>
+            <p>{m.instructions}</p>
+            <p className="muted">Prescribed by {m.prescribedBy} · Started {dateOnly(m.startedOn)} · {m.refillsLeft} refill{m.refillsLeft === 1 ? '' : 's'} left</p>
+            {last && last.status === 'APPROVED' && <p className="refill-status ok">Refill approved by {last.decidedBy} on {shortDate(last.decidedAt ?? last.requestedAt)}. Pick it up at your pharmacy.</p>}
+            {last && last.status === 'DENIED' && <p className="refill-status denied">Refill not approved by {last.decidedBy}: {last.decisionNote}</p>}
+            {pending && <p className="refill-status">Refill requested {shortDate(last?.requestedAt ?? new Date().toISOString())}. Waiting for your doctor.</p>}</div>
+          <button className="button" disabled={pending || busyId === m.id} onClick={() => void refill(m)}>
+            {pending ? 'Refill requested' : 'Request refill'}</button>
+        </section>;
+      })}</div>}
   </div>;
 }
 

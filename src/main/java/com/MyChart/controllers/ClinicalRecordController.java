@@ -77,6 +77,12 @@ public class ClinicalRecordController {
         return service.requestRefill(patientId, medicationId);
     }
 
+    @PutMapping("/refill-requests/{refillId}/decision")
+    public RefillRequestResponse decideRefill(@PathVariable UUID patientId, @PathVariable UUID refillId,
+                                              @Valid @RequestBody RefillDecisionRequest request) {
+        return service.decideRefill(patientId, refillId, request);
+    }
+
     @GetMapping("/refill-requests")
     public List<RefillRequestResponse> refillRequests(@PathVariable UUID patientId) {
         return service.refillRequests(patientId);

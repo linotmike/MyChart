@@ -84,6 +84,8 @@ public class SecurityConfig {
                             .requestMatchers(HttpMethod.GET, "/api/v1/facilities", "/api/v1/facilities/**")
                                 .hasAnyRole("PROVIDER", "STAFF", "PATIENT", "PLATFORM_ADMIN")
                             .requestMatchers("/api/v1/admin/**").hasRole("PLATFORM_ADMIN")
+                            .requestMatchers("/api/v1/messages/**").hasAnyRole("PROVIDER", "PATIENT")
+                            .requestMatchers("/api/v1/inbox/**").hasRole("PROVIDER")
                             .requestMatchers("/api/v1/auth/me").authenticated()
                             .anyRequest().denyAll())
                     .formLogin(login -> login

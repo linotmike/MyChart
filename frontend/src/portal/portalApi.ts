@@ -19,8 +19,21 @@ export interface Medication {
 export type Severity = 'MILD' | 'MODERATE' | 'SEVERE';
 export interface Allergy { id: string; substance: string; reaction: string | null; severity: Severity; recordedBy?: string | null }
 export interface Condition { id: string; name: string; since: string; icd10Code?: string | null; status?: 'ACTIVE' | 'RESOLVED' }
-export interface RefillRequest { id: string; medicationId: string; medicationName: string; status: 'PENDING' | 'APPROVED' | 'DENIED'; requestedAt: string }
-export interface Message { id: string; subject: string; from: string; sentAt: string; unread: boolean; body: string }
+export type RefillStatus = 'PENDING' | 'APPROVED' | 'DENIED';
+export interface RefillRequest {
+  id: string; medicationId: string; medicationName: string; dose: string; refillsLeft: number; patientId: string;
+  patientName: string; status: RefillStatus; requestedAt: string; decidedAt: string | null; decidedBy: string | null;
+  decisionNote: string | null;
+}
+export interface ThreadSummary {
+  id: string; subject: string; patientId: string; patientName: string; providerId: string; providerName: string;
+  lastMessageAt: string; unread: boolean; preview: string;
+}
+export interface ThreadMessage { id: string; fromPatient: boolean; senderName: string; body: string; sentAt: string }
+export interface ThreadDetail {
+  id: string; subject: string; patientId: string; patientName: string; providerId: string; providerName: string;
+  canReply: boolean; messages: ThreadMessage[];
+}
 export interface Bill {
   id: string; description: string; facility: string; serviceDate: string; amountEtb: number;
   status: 'DUE' | 'PAID'; dueDate: string; receipt: string | null;
@@ -84,11 +97,14 @@ export const portalApi = {
   medications: (patient: string, signal: AbortSignal) => planned<Medication[]>(`${base(patient)}/medications`, [], signal),
   allergies: (patient: string, signal: AbortSignal) => planned<Allergy[]>(`${base(patient)}/allergies`, [], signal),
   conditions: (patient: string, signal: AbortSignal) => planned<Condition[]>(`${base(patient)}/conditions`, [], signal),
-  messages: (patient: string, signal: AbortSignal) => planned<Message[]>(`${base(patient)}/messages`, [], signal),
   bills: (patient: string, signal: AbortSignal) => planned<Bill[]>(`${base(patient)}/bills`, [], signal),
-  markRead: (patient: string, message: string) => send(`${base(patient)}/messages/${message}/read`, 'POST'),
-  sendMessage: (patient: string, subject: string, body: string) =>
-    send(`${base(patient)}/messages`, 'POST', { subject, body }),
+  // Secure messaging: the signed-in patient's or provider's conversations.
+  threads: (signal: AbortSignal) => read<ThreadSummary[]>('/api/v1/messages/threads', signal),
+  thread: (thread: string, signal?: AbortSignal) => read<ThreadDetail>(`/api/v1/messages/threads/${encodeURIComponent(thread)}`, signal),
+  startThread: async (body: { providerId?: string; patientId?: string; subject: string; body: string }) =>
+    (await send('/api/v1/messages/threads', 'POST', body)).json() as Promise<ThreadDetail>,
+  reply: async (thread: string, body: string) =>
+    (await send(`/api/v1/messages/threads/${encodeURIComponent(thread)}/messages`, 'POST', { body })).json() as Promise<ThreadDetail>,
   requestRefill: (patient: string, medication: string) =>
     send(`${base(patient)}/medications/${medication}/refill-requests`, 'POST'),
   // Clinic side: recording and correcting entries.
@@ -100,7 +116,10 @@ export const portalApi = {
     (await send(`${base(patient)}/medications`, 'POST', body)).json() as Promise<Medication>,
   setStatus: (patient: string, kind: 'allergies' | 'conditions' | 'medications', id: string, status: string) =>
     send(`${base(patient)}/${kind}/${id}/status`, 'PUT', { status }),
-  refillRequests: (patient: string, signal: AbortSignal) => planned<RefillRequest[]>(`${base(patient)}/refill-requests`, [], signal),
+  refillRequests: (patient: string, signal: AbortSignal) => read<RefillRequest[]>(`${base(patient)}/refill-requests`, signal),
+  refillInbox: (signal: AbortSignal) => read<RefillRequest[]>('/api/v1/inbox/refill-requests', signal),
+  decideRefill: async (patient: string, refill: string, decision: 'APPROVED' | 'DENIED', note: string) =>
+    (await send(`${base(patient)}/refill-requests/${refill}/decision`, 'PUT', { decision, note: note || null })).json() as Promise<RefillRequest>,
   pay: async (patient: string, bill: string, method: PaymentMethod) =>
     (await send(`${base(patient)}/bills/${bill}/payments`, 'POST', { method })).json() as Promise<Bill>,
 };
