@@ -11,4 +11,15 @@ public interface RefillRequestRepository extends JpaRepository<RefillRequest, UU
     List<RefillRequest> findByPatientIdOrderByRequestedAtDesc(UUID patientId);
 
     boolean existsByMedication_IdAndStatus(UUID medicationId, RefillStatus status);
+
+    java.util.Optional<RefillRequest> findByIdAndPatientId(UUID id, UUID patientId);
+
+    /** Pending requests from every patient this provider owns or has been granted. Oldest first: first come, first served. */
+    @org.springframework.data.jpa.repository.Query("""
+            select r from RefillRequest r join fetch r.medication m join fetch m.patient p
+            where r.status = com.MyChart.models.RefillStatus.PENDING
+              and (p.owner.id = :providerId or exists (
+                  select g.id from PatientProviderGrant g where g.patient = p and g.provider.id = :providerId))
+            order by r.requestedAt asc""")
+    List<RefillRequest> pendingFor(@org.springframework.data.repository.query.Param("providerId") UUID providerId);
 }

@@ -17,3 +17,5 @@ databaseChangeLog:
       file: db/changelog/db.changelog-clinical-record.yaml
   - include:
       file: db/changelog/db.changelog-account-security.yaml
+  - include:
+      file: db/changelog/db.changelog-messaging.yaml

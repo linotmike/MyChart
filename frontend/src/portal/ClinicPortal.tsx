@@ -6,8 +6,9 @@ import {
 import { Icon, IconName, Logo } from './icons';
 import {
   DateBlock, EmptyCard, Loading, PageTitle, dateOnly, errorText, fmt, greeting, longDate, shortDate, time, todayInAddis,
+  Conversation, ThreadList,
 } from './PatientPortal';
-import { Allergy, Condition, Medication, RefillRequest, Severity, portalApi } from './portalApi';
+import { Allergy, Condition, Medication, RefillRequest, Severity, ThreadSummary, portalApi } from './portalApi';
 import './portal.css';
 
 // The clinic side: doctors, front-desk staff and platform administrators.
@@ -16,7 +17,7 @@ interface ClinicPatient {
   id: string; givenName: string; familyName: string; dateOfBirth: string; nationalId: string | null;
   phoneNumber: string | null; ownerProviderId: string | null; accountLinked: boolean;
 }
-type Page = 'today' | 'patients' | 'chart' | 'register' | 'schedule' | 'staff' | 'applications';
+type Page = 'today' | 'inbox' | 'patients' | 'chart' | 'register' | 'schedule' | 'staff' | 'applications';
 const name = (p: ClinicPatient) => `${p.givenName} ${p.familyName}`;
 const initials = (p: ClinicPatient) => `${p.givenName[0] ?? ''}${p.familyName[0] ?? ''}`;
 const age = (dob: string) => {
@@ -38,7 +39,13 @@ async function csrfSend(path: string, body: unknown): Promise<Response> {
 export function ClinicPortal({ session, onSignOut }: { session: Session; onSignOut: () => void }) {
   const isAdmin = session.roles.includes('ROLE_PLATFORM_ADMIN');
   const isProvider = session.roles.includes('ROLE_PROVIDER');
-  const [page, setPage] = useState<Page>(isAdmin ? 'applications' : 'today');
+  const [page, setPage] = useState<Page>(() => {
+    if (isAdmin) return 'applications';
+    // Open the section an email link points to, such as #inbox.
+    const linked = window.location.hash.slice(1);
+    const allowed: Page[] = isProvider ? ['today', 'inbox', 'patients', 'schedule', 'staff'] : ['today', 'patients', 'schedule'];
+    return (allowed as string[]).includes(linked) ? linked as Page : 'today';
+  });
   const [menuOpen, setMenuOpen] = useState(false);
   const [patients, setPatients] = useState<ClinicPatient[] | null>(null);
   const [me, setMe] = useState<Provider | null>(null);
@@ -65,7 +72,8 @@ export function ClinicPortal({ session, onSignOut }: { session: Session; onSignO
 
   const nav: { id: Page; label: string; icon: IconName }[] = isAdmin
     ? [{ id: 'applications', label: 'Applications', icon: 'clipboard' }]
-    : [{ id: 'today', label: 'Today', icon: 'today' }, { id: 'patients', label: 'Patients', icon: 'users' },
+    : [{ id: 'today', label: 'Today', icon: 'today' }, ...(isProvider ? [{ id: 'inbox' as Page, label: 'In Basket', icon: 'messages' as IconName }] : []),
+      { id: 'patients', label: 'Patients', icon: 'users' },
       { id: 'schedule', label: 'Schedule', icon: 'visits' }, ...(isProvider ? [{ id: 'staff' as Page, label: 'Staff', icon: 'profile' as IconName }] : [])];
   const who = isAdmin ? 'Platform administrator' : isProvider ? (me?.displayName.split(' · ')[0] ?? session.email) : 'Clinic staff';
   const chartPatient = patients?.find((p) => p.id === chartId) ?? null;
@@ -99,6 +107,7 @@ export function ClinicPortal({ session, onSignOut }: { session: Session; onSignO
       {error && <div className="banner error" role="alert">{error}<button className="link-button" onClick={() => { setError(''); refresh(); }}>Try again</button></div>}
       {isAdmin ? <Applications notify={notify} /> : !patients ? (!error && <Loading />) : <>
         {page === 'today' && <Today who={who} me={me} patients={patients} isProvider={isProvider} openChart={openChart} go={go} />}
+        {page === 'inbox' && isProvider && <Inbox patients={patients} openChart={openChart} notify={notify} />}
         {page === 'patients' && <Patients patients={patients} isProvider={isProvider} openChart={openChart} go={go} />}
         {page === 'register' && <Register onDone={(id) => { refresh(); if (id) { notify('Patient registered.'); openChart(id); } else go('patients'); }} />}
         {page === 'chart' && chartPatient && <Chart patient={chartPatient} me={me} directory={directory} isProvider={isProvider}
@@ -149,6 +158,7 @@ function Today({ who, me, patients, isProvider, openChart, go }: {
       <div className="stat-card"><span className="stat-num">{todays.length}</span><span className="muted">visits today</span></div>
       <div className="stat-card"><span className="stat-num">{upcoming.length}</span><span className="muted">upcoming</span></div>
       <div className="stat-card"><span className="stat-num">{patients.length}</span><span className="muted">patients</span></div>
+      {isProvider && <InboxStat go={go} />}
       {isProvider && <button className="stat-card action" onClick={() => go('register')}><Icon name="plus" size={26} /><span>Register a patient</span></button>}
     </div>
     {error && <div className="banner error" role="alert">{error}</div>}
@@ -164,6 +174,136 @@ function Today({ who, me, patients, isProvider, openChart, go }: {
               <span className="muted">{time(a.startsAt)} · Office visit</span></span><Icon name="chevron" /></button></li>)}</ul>}
     </section>
   </div>;
+}
+
+/* -------------------------------- In Basket ------------------------------- */
+
+/** Today's count of work waiting: unanswered refills and unread patient messages. */
+function InboxStat({ go }: { go: (p: Page) => void }) {
+  const [waiting, setWaiting] = useState<number | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    Promise.all([portalApi.refillInbox(controller.signal), portalApi.threads(controller.signal)])
+      .then(([refills, threads]) => setWaiting(refills.length + threads.filter((t) => t.unread).length))
+      .catch(() => { /* the In Basket page shows the error */ });
+    return () => controller.abort();
+  }, []);
+  return <button className="stat-card action" onClick={() => go('inbox')}>
+    <span className="stat-num">{waiting ?? '–'}</span><span className="muted">waiting in your In Basket</span></button>;
+}
+
+function Inbox({ patients, openChart, notify }: {
+  patients: ClinicPatient[]; openChart: (id: string) => void; notify: (t: string) => void;
+}) {
+  const [tab, setTab] = useState<'refills' | 'messages'>('refills');
+  const [refills, setRefills] = useState<RefillRequest[] | null>(null);
+  const [threads, setThreads] = useState<ThreadSummary[] | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [composing, setComposing] = useState(false);
+  const [version, setVersion] = useState(0);
+  const [error, setError] = useState('');
+  const reload = useCallback(() => setVersion((v) => v + 1), []);
+  useEffect(() => {
+    const controller = new AbortController();
+    Promise.all([portalApi.refillInbox(controller.signal), portalApi.threads(controller.signal)])
+      .then(([r, t]) => { setRefills(r); setThreads(t); })
+      .catch((failure: unknown) => { if (!controller.signal.aborted) setError(errorText(failure)); });
+    return () => controller.abort();
+  }, [version]);
+  const unread = threads?.filter((t) => t.unread).length ?? 0;
+
+  return <div>
+    <PageTitle title="In Basket" icon="messages">
+      {tab === 'messages' && <button className="button primary push" onClick={() => { setComposing(true); setOpenId(null); }}>
+        <Icon name="plus" size={20} />New message</button>}
+    </PageTitle>
+    <div className="tabs" role="tablist">
+      <button role="tab" aria-selected={tab === 'refills'} className={tab === 'refills' ? 'active' : ''} onClick={() => setTab('refills')}>
+        Refill requests{refills && refills.length > 0 && <span className="count">{refills.length}</span>}</button>
+      <button role="tab" aria-selected={tab === 'messages'} className={tab === 'messages' ? 'active' : ''} onClick={() => setTab('messages')}>
+        Patient messages{unread > 0 && <span className="count">{unread}</span>}</button>
+    </div>
+    {error && <div className="banner error" role="alert">{error}</div>}
+    {!refills || !threads ? (!error && <Loading />) : tab === 'refills'
+      ? (refills.length === 0 ? <EmptyCard icon="medications" title="No refill requests waiting" text="When a patient asks for a refill, it appears here." />
+        : <div className="stack">{refills.map((r) => <RefillCard key={r.id} refill={r} openChart={openChart}
+          onDone={(text) => { notify(text); reload(); }} />)}</div>)
+      : <div className="split">
+        <ThreadList threads={threads} openId={openId} side="provider" onOpen={(id) => { setOpenId(id); setComposing(false); }} />
+        <section className="card reader">
+          {composing ? <NewPatientMessage patients={patients} onSent={(id) => { setComposing(false); setOpenId(id); notify('Message sent.'); reload(); }}
+            onCancel={() => setComposing(false)} />
+            : openId ? <Conversation key={openId} threadId={openId} side="provider" onChange={reload} />
+              : <div className="reader-empty"><Icon name="messages" size={36} /><p>Select a conversation to read it.</p></div>}
+        </section>
+      </div>}
+  </div>;
+}
+
+function RefillCard({ refill, openChart, onDone }: {
+  refill: RefillRequest; openChart: (id: string) => void; onDone: (text: string) => void;
+}) {
+  const [denying, setDenying] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function decide(decision: 'APPROVED' | 'DENIED', note = '') {
+    setBusy(true); setError('');
+    try {
+      await portalApi.decideRefill(refill.patientId, refill.id, decision, note);
+      onDone(decision === 'APPROVED' ? `Refill approved for ${refill.patientName}.` : `Refill denied. ${refill.patientName} will see your note.`);
+    } catch (failure) { setError(errorText(failure)); setBusy(false); }
+  }
+  return <section className="card med refill-card">
+    <span className="med-icon"><Icon name="medications" size={26} /></span>
+    <div className="med-body">
+      <h2>{refill.medicationName} <span className="muted">{refill.dose}</span></h2>
+      <p><button className="link-button" onClick={() => openChart(refill.patientId)}>{refill.patientName}</button></p>
+      <p className="muted">Requested {shortDate(refill.requestedAt)} at {time(refill.requestedAt)} · {refill.refillsLeft} refill{refill.refillsLeft === 1 ? '' : 's'} left</p>
+      {denying && <form className="form" onSubmit={(event) => { event.preventDefault(); void decide('DENIED', String(new FormData(event.currentTarget).get('note')).trim()); }}>
+        <label htmlFor={`deny-${refill.id}`}>Reason (the patient sees this)</label>
+        <textarea id={`deny-${refill.id}`} name="note" rows={3} maxLength={500} required disabled={busy}
+          placeholder="For example: please book a visit so we can check your blood pressure before renewing." />
+        <div className="actions"><button className="button danger" disabled={busy}>{busy ? 'Sending…' : 'Deny refill'}</button>
+          <button type="button" className="button" onClick={() => setDenying(false)} disabled={busy}>Cancel</button></div>
+      </form>}
+      {error && <p className="field-error" role="alert">{error}</p>}
+    </div>
+    {!denying && <div className="refill-actions">
+      <button className="button primary" disabled={busy || refill.refillsLeft <= 0} title={refill.refillsLeft <= 0 ? 'No refills left: prescribe a renewal' : undefined}
+        onClick={() => void decide('APPROVED')}>Approve</button>
+      <button className="button" disabled={busy} onClick={() => setDenying(true)}>Deny</button>
+    </div>}
+  </section>;
+}
+
+function NewPatientMessage({ patients, onSent, onCancel }: {
+  patients: ClinicPatient[]; onSent: (threadId: string) => void; onCancel: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    setBusy(true); setError('');
+    try {
+      const thread = await portalApi.startThread({ patientId: String(form.get('patient')), subject: String(form.get('subject')).trim(),
+        body: String(form.get('body')).trim() });
+      onSent(thread.id);
+    } catch (failure) { setError(errorText(failure)); setBusy(false); }
+  }
+  return <form className="form" onSubmit={(event) => void submit(event)}>
+    <h2>New message</h2>
+    <label htmlFor="msg-patient">Patient</label>
+    <select id="msg-patient" name="patient" required disabled={busy}>
+      {patients.map((p) => <option key={p.id} value={p.id}>{name(p)} · {dateOnly(p.dateOfBirth)}</option>)}
+    </select>
+    <label htmlFor="msg-subject">Subject</label><input id="msg-subject" name="subject" maxLength={120} required disabled={busy} />
+    <label htmlFor="msg-body">Message</label><textarea id="msg-body" name="body" rows={7} maxLength={4000} required disabled={busy} />
+    <p className="hint">The patient gets an email saying a message is waiting. The message itself stays in MyChart.</p>
+    {error && <p className="field-error" role="alert">{error}</p>}
+    <div className="actions"><button className="button primary" disabled={busy}>{busy ? 'Sending…' : 'Send'}</button>
+      <button type="button" className="button" onClick={onCancel}>Cancel</button></div>
+  </form>;
 }
 
 /* --------------------------------- Patients ------------------------------- */

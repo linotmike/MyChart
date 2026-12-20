@@ -15,7 +15,9 @@ function hashToken(name: 'invite' | 'reset'): string | null {
 
 /** Removes a token from the address bar so it is not kept in history or shown over someone's shoulder. */
 function clearHash() {
-  if (window.location.hash) window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
+  if (hashToken('invite') !== null || hashToken('reset') !== null) {
+    window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
+  }
 }
 
 function message(error: unknown): string {
@@ -35,7 +37,7 @@ export function Onboarding() {
   const clearMessages = () => { setError(''); setNotice(''); };
 
   useEffect(() => {
-    if (hashToken('invite') !== null || hashToken('reset') !== null) clearHash();
+    clearHash();
     const receive = () => {
       const nextInvite = hashToken('invite');
       const nextReset = nextInvite === null ? hashToken('reset') : null;

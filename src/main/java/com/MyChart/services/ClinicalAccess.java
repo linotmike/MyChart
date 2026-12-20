@@ -133,6 +133,17 @@ public class ClinicalAccess {
                 || grants.existsByPatient_IdAndProvider_Id(patient.getId(), providerId);
     }
 
+    /** Who may open a message thread: its patient, or its provider while they still have access to the patient. */
+    public boolean canAccessThread(com.MyChart.models.MessageThread thread) {
+        Account account = currentAccount();
+        if (account.getRole() == AccountRole.PATIENT) {
+            return thread.getPatient().getAccount() != null && account.getId().equals(thread.getPatient().getAccount().getId());
+        }
+        return account.getRole() == AccountRole.PROVIDER && thread.getProvider().getAccount() != null
+                && account.getId().equals(thread.getProvider().getAccount().getId())
+                && providerHasPatient(thread.getProvider().getId(), thread.getPatient());
+    }
+
     private boolean approved(Provider provider) {
         return provider.getAccount() != null && provider.getAccount().isEnabled()
                 && provider.getAccount().getRole() == AccountRole.PROVIDER;

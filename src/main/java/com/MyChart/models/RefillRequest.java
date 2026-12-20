@@ -24,7 +24,24 @@ public class RefillRequest {
     @Column(name = "requested_at", nullable = false, updatable = false)
     private Instant requestedAt;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "decided_by_provider_id")
+    private Provider decidedBy;
+    @Column(name = "decided_at")
+    private Instant decidedAt;
+    @Column(name = "decision_note", length = 500)
+    private String decisionNote;
+
     protected RefillRequest() {}
+
+    /** Records the provider's answer. Only a pending request can be answered, and only once. */
+    public void decide(RefillStatus decision, Provider provider, String note, Instant at) {
+        if (status != RefillStatus.PENDING || decision == RefillStatus.PENDING) throw new IllegalStateException("Already answered");
+        this.status = decision;
+        this.decidedBy = provider;
+        this.decisionNote = note;
+        this.decidedAt = at;
+    }
 
     public RefillRequest(Medication medication, UUID requestedByAccountId) {
         this.medication = medication;
@@ -38,6 +55,8 @@ public class RefillRequest {
     public UUID getPatientId() { return patientId; }
     public UUID getRequestedByAccountId() { return requestedByAccountId; }
     public RefillStatus getStatus() { return status; }
-    public void setStatus(RefillStatus status) { this.status = status; }
     public Instant getRequestedAt() { return requestedAt; }
+    public Provider getDecidedBy() { return decidedBy; }
+    public Instant getDecidedAt() { return decidedAt; }
+    public String getDecisionNote() { return decisionNote; }
 }

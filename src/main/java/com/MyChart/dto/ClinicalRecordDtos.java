@@ -64,12 +64,23 @@ public final class ClinicalRecordDtos {
         }
     }
 
-    public record RefillRequestResponse(UUID id, UUID medicationId, String medicationName, RefillStatus status,
-                                        Instant requestedAt) {
+    public record RefillRequestResponse(UUID id, UUID medicationId, String medicationName, String dose,
+                                        int refillsLeft, UUID patientId, String patientName, RefillStatus status,
+                                        Instant requestedAt, Instant decidedAt, String decidedBy, String decisionNote) {
         public static RefillRequestResponse from(RefillRequest request) {
-            return new RefillRequestResponse(request.getId(), request.getMedication().getId(),
-                    request.getMedication().getName(), request.getStatus(), request.getRequestedAt());
+            var medication = request.getMedication();
+            var patient = medication.getPatient();
+            return new RefillRequestResponse(request.getId(), medication.getId(), medication.getName(), medication.getDose(),
+                    medication.getRefillsLeft(), patient.getId(), patient.getGivenName() + " " + patient.getFamilyName(),
+                    request.getStatus(), request.getRequestedAt(), request.getDecidedAt(),
+                    providerName(request.getDecidedBy()), request.getDecisionNote());
         }
+    }
+
+    /** A provider's answer. A denial must say why, because the patient sees the note. */
+    public record RefillDecisionRequest(
+            @jakarta.validation.constraints.NotNull RefillStatus decision,
+            @jakarta.validation.constraints.Size(max = 500) String note) {
     }
 
     private static String providerName(Provider provider) {

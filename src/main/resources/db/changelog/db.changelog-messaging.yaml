@@ -1,0 +1,64 @@
+databaseChangeLog:
+  - changeSet:
+      id: 24-refill-decisions
+      author: mychart
+      comment: Who answered a refill request, when, and why.
+      changes:
+        - addColumn:
+            tableName: refill_requests
+            columns:
+              - column: { name: decided_by_provider_id, type: UUID, constraints: { nullable: true, foreignKeyName: fk_refills_decided_by, references: providers(id) } }
+              - column: { name: decided_at, type: TIMESTAMP WITH TIME ZONE }
+              - column: { name: decision_note, type: VARCHAR(500) }
+        - createIndex:
+            tableName: refill_requests
+            indexName: idx_refills_status
+            columns:
+              - column: { name: status }
+  - changeSet:
+      id: 25-message-threads
+      author: mychart
+      comment: A conversation between one patient and one provider.
+      changes:
+        - createTable:
+            tableName: message_threads
+            columns:
+              - column: { name: id, type: UUID, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: patient_id, type: UUID, constraints: { nullable: false, foreignKeyName: fk_threads_patient, references: patients(id) } }
+              - column: { name: provider_id, type: UUID, constraints: { nullable: false, foreignKeyName: fk_threads_provider, references: providers(id) } }
+              - column: { name: subject, type: VARCHAR(120), constraints: { nullable: false } }
+              - column: { name: started_by_account_id, type: UUID, constraints: { nullable: false, foreignKeyName: fk_threads_account, references: accounts(id) } }
+              - column: { name: created_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+              - column: { name: last_message_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+              - column: { name: patient_read_at, type: TIMESTAMP WITH TIME ZONE }
+              - column: { name: provider_read_at, type: TIMESTAMP WITH TIME ZONE }
+        - createIndex:
+            tableName: message_threads
+            indexName: idx_threads_patient
+            columns:
+              - column: { name: patient_id }
+        - createIndex:
+            tableName: message_threads
+            indexName: idx_threads_provider
+            columns:
+              - column: { name: provider_id }
+  - changeSet:
+      id: 26-messages
+      author: mychart
+      comment: Messages are part of the medical record. There is no edit or delete.
+      changes:
+        - createTable:
+            tableName: messages
+            columns:
+              - column: { name: id, type: UUID, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: thread_id, type: UUID, constraints: { nullable: false, foreignKeyName: fk_messages_thread, references: message_threads(id) } }
+              - column: { name: sender_account_id, type: UUID, constraints: { nullable: false, foreignKeyName: fk_messages_sender, references: accounts(id) } }
+              - column: { name: from_patient, type: BOOLEAN, constraints: { nullable: false } }
+              - column: { name: body, type: VARCHAR(4000), constraints: { nullable: false } }
+              - column: { name: sent_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+        - createIndex:
+            tableName: messages
+            indexName: idx_messages_thread
+            columns:
+              - column: { name: thread_id }
+              - column: { name: sent_at }
