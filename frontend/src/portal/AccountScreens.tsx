@@ -1,0 +1,91 @@
+import { FormEvent, ReactNode, useState } from 'react';
+import { Icon, Logo } from './icons';
+import './portal.css';
+
+/** Shared frame for the signed-out screens: brand band, one centered card, privacy note. */
+export function AccountFrame({ title, children, below }: { title: string; children: ReactNode; below?: ReactNode }) {
+  return <div className="portal signin-page">
+    <div className="signin-hero">
+      <div className="signin-brand"><Logo size={56} /><span>MyChart <b>Ethiopia</b></span></div>
+      <p>Your health record, appointments, results and bills, in one place, at every participating clinic.</p>
+    </div>
+    <main className="signin-main">
+      <section className="card signin-card" aria-labelledby="account-title">
+        <h1 id="account-title">{title}</h1>
+        {children}
+      </section>
+      {below}
+      <p className="signin-foot"><Icon name="shield" size={18} />Your information is protected under Ethiopia's Personal Data Protection Proclamation.</p>
+    </main>
+  </div>;
+}
+
+export function Messages({ error, notice }: { error: string; notice: string }) {
+  return <>
+    {notice && <p className="banner ok-banner" role="status">{notice}</p>}
+    {error && <p className="banner error" role="alert">{error}</p>}
+  </>;
+}
+
+const passwordProblem = (password: string, confirm: string) => {
+  if (password.length < 12) return 'Use at least 12 characters.';
+  if (new TextEncoder().encode(password).length > 72) return 'That password is too long.';
+  if (password !== confirm) return 'The two passwords do not match.';
+  return '';
+};
+
+export function AcceptInvitation({ busy, error, onAccept, onCancel }: {
+  busy: boolean; error: string; onAccept: (email: string, password: string) => void; onCancel: () => void;
+}) {
+  const [problem, setProblem] = useState('');
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const password = String(form.get('password'));
+    const issue = passwordProblem(password, String(form.get('confirm')));
+    setProblem(issue);
+    if (!issue) onAccept(String(form.get('email')).trim(), password);
+  }
+  return <AccountFrame title="Set up your account" below={<button className="link-button signin-switch" onClick={onCancel}>
+    I already have an account<Icon name="chevron" size={18} /></button>}>
+    <p className="muted">Your clinic invited you to MyChart Ethiopia. Enter the email address the invitation was sent to and choose a password.
+      If you already have an account, enter its current password.</p>
+    <Messages error={problem || error} notice="" />
+    <form className="form" onSubmit={submit}>
+      <label htmlFor="invite-email">Email</label>
+      <input id="invite-email" name="email" type="email" autoComplete="email" maxLength={254} required disabled={busy} />
+      <label htmlFor="invite-password">Password</label>
+      <input id="invite-password" name="password" type="password" autoComplete="new-password" minLength={12} maxLength={72} required disabled={busy} />
+      <label htmlFor="invite-confirm">Confirm password</label>
+      <input id="invite-confirm" name="confirm" type="password" autoComplete="new-password" minLength={12} maxLength={72} required disabled={busy} />
+      <p className="hint">At least 12 characters. A short sentence is easy to remember and hard to guess.</p>
+      <button className="button primary signin-submit" disabled={busy}>{busy ? 'Setting up…' : 'Accept invitation'}</button>
+    </form>
+  </AccountFrame>;
+}
+
+export function ResetPassword({ busy, error, onReset, onCancel }: {
+  busy: boolean; error: string; onReset: (password: string) => void; onCancel: () => void;
+}) {
+  const [problem, setProblem] = useState('');
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const password = String(form.get('password'));
+    const issue = passwordProblem(password, String(form.get('confirm')));
+    setProblem(issue);
+    if (!issue) onReset(password);
+  }
+  return <AccountFrame title="Choose a new password" below={<button className="link-button signin-switch" onClick={onCancel}>
+    Back to log in<Icon name="chevron" size={18} /></button>}>
+    <Messages error={problem || error} notice="" />
+    <form className="form" onSubmit={submit}>
+      <label htmlFor="reset-password">New password</label>
+      <input id="reset-password" name="password" type="password" autoComplete="new-password" minLength={12} maxLength={72} required disabled={busy} />
+      <label htmlFor="reset-confirm">Confirm new password</label>
+      <input id="reset-confirm" name="confirm" type="password" autoComplete="new-password" minLength={12} maxLength={72} required disabled={busy} />
+      <p className="hint">At least 12 characters. This link works once and expires 30 minutes after it was sent.</p>
+      <button className="button primary signin-submit" disabled={busy}>{busy ? 'Saving…' : 'Save new password'}</button>
+    </form>
+  </AccountFrame>;
+}

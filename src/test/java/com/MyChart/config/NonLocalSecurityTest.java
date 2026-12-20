@@ -27,6 +27,10 @@ class NonLocalSecurityTest {
     @Autowired
     private MockMvc mvc;
     @MockitoBean
+    private com.MyChart.services.LoginAttemptService loginAttempts;
+    @MockitoBean
+    private com.MyChart.services.PasswordResetService passwordResets;
+    @MockitoBean
     private AccountRepository repository;
 
     @Test

@@ -1,6 +1,14 @@
 package com.MyChart.controllers;
 
 import com.MyChart.dto.CsrfResponse;
+import com.MyChart.dto.PasswordResetDtos.ConfirmResetRequest;
+import com.MyChart.dto.PasswordResetDtos.RequestResetRequest;
+import com.MyChart.services.PasswordResetService;
+import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import com.MyChart.dto.SessionResponse;
 import org.springframework.context.annotation.Profile;
 import org.springframework.security.core.Authentication;
@@ -14,6 +22,24 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/v1/auth")
 @Profile("local")
 public class AuthenticationController {
+    private final PasswordResetService passwordReset;
+
+    public AuthenticationController(PasswordResetService passwordReset) {
+        this.passwordReset = passwordReset;
+    }
+
+    /** Always 202, whether or not the account exists. */
+    @PostMapping("/password-reset/request")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    public void requestPasswordReset(@Valid @RequestBody RequestResetRequest request) {
+        passwordReset.request(request.email());
+    }
+
+    @PostMapping("/password-reset/confirm")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void confirmPasswordReset(@Valid @RequestBody ConfirmResetRequest request) {
+        passwordReset.confirm(request);
+    }
 
     @GetMapping("/csrf")
     public CsrfResponse csrf(CsrfToken token) {

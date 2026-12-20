@@ -15,3 +15,5 @@ databaseChangeLog:
       file: db/changelog/db.changelog-patient-identity.yaml
   - include:
       file: db/changelog/db.changelog-clinical-record.yaml
+  - include:
+      file: db/changelog/db.changelog-account-security.yaml

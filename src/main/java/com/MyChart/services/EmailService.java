@@ -48,4 +48,16 @@ public class EmailService {
                 + "\n\nThis local prototype must only be used with synthetic data.");
         sender.send(message);
     }
+
+    public void sendPasswordReset(String to, String token, Instant expiresAt) {
+        requireConfigured();
+        SimpleMailMessage message = new SimpleMailMessage();
+        message.setFrom(from);
+        message.setTo(to);
+        message.setSubject("Reset your MyChart Ethiopia password");
+        message.setText("We received a request to reset the password for this email address.\n\nChoose a new password:\n"
+                + frontend + "#reset=" + token + "\n\nThis single-use link expires at " + expiresAt + " (UTC)."
+                + "\n\nIf you did not ask for this, ignore this email. Your password stays the same.");
+        sender.send(message);
+    }
 }

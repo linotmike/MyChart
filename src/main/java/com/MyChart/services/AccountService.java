@@ -39,6 +39,7 @@ public class AccountService implements UserDetailsService {
                 .password(account.getPasswordHash())
                 .roles(account.getRole().name())
                 .disabled(!account.isEnabled())
+                .accountLocked(account.isLockedAt(java.time.Instant.now()))
                 .build();
     }
 

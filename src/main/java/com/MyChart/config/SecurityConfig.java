@@ -1,5 +1,6 @@
 package com.MyChart.config;
 
+import com.MyChart.services.LoginAttemptService;
 import com.MyChart.utils.PasswordHasher;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.DispatcherType;
@@ -12,10 +13,13 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
+import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.authentication.LockedException;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
 import java.io.IOException;
 
@@ -40,7 +44,7 @@ public class SecurityConfig {
 
     @Bean
     public SecurityFilterChain securityFilterChain(
-            HttpSecurity http, ObjectMapper mapper, Environment environment
+            HttpSecurity http, ObjectMapper mapper, Environment environment, LoginAttemptService attempts
     ) throws Exception {
         http.requestCache(cache -> cache.disable())
                 .httpBasic(basic -> basic.disable())
@@ -57,6 +61,8 @@ public class SecurityConfig {
                             // The original request was already authorized; this exposes no data.
                             .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                             .requestMatchers(HttpMethod.GET, "/api/v1/auth/csrf").permitAll()
+                            .requestMatchers(HttpMethod.POST, "/api/v1/auth/password-reset/request",
+                                    "/api/v1/auth/password-reset/confirm").permitAll()
                             .requestMatchers(HttpMethod.POST, "/api/v1/auth/login").permitAll()
                             .requestMatchers(HttpMethod.POST, "/api/v1/invitations/accept").permitAll()
                             .requestMatchers("/api/v1/invitations/**").hasRole("PROVIDER")
@@ -83,10 +89,22 @@ public class SecurityConfig {
                     .formLogin(login -> login
                             .loginProcessingUrl("/api/v1/auth/login")
                             .usernameParameter("email")
-                            .successHandler((request, response, authentication) ->
-                                    response.setStatus(HttpServletResponse.SC_NO_CONTENT))
-                            .failureHandler((request, response, exception) ->
-                                    writeProblem(response, mapper, HttpStatus.UNAUTHORIZED, "Invalid credentials")))
+                            .successHandler((request, response, authentication) -> {
+                                attempts.recordSuccess(authentication.getName());
+                                response.setStatus(HttpServletResponse.SC_NO_CONTENT);
+                            })
+                            .failureHandler((request, response, exception) -> {
+                                if (exception instanceof LockedException) {
+                                    tooManyAttempts(response, mapper);
+                                    return;
+                                }
+                                if (exception instanceof BadCredentialsException) {
+                                    attempts.recordFailure(request.getParameter("email"), request.getRemoteAddr());
+                                }
+                                writeProblem(response, mapper, HttpStatus.UNAUTHORIZED, "Invalid credentials");
+                            }))
+                    .addFilterBefore(new LoginThrottleFilter(attempts, response -> tooManyAttempts(response, mapper)),
+                            UsernamePasswordAuthenticationFilter.class)
                     .logout(logout -> logout
                             .logoutUrl("/api/v1/auth/logout")
                             .deleteCookies("JSESSIONID")
@@ -98,6 +116,12 @@ public class SecurityConfig {
                     .logout(logout -> logout.disable());
         }
         return http.build();
+    }
+
+    private void tooManyAttempts(HttpServletResponse response, ObjectMapper mapper) throws IOException {
+        response.setHeader("Retry-After", String.valueOf(LoginAttemptService.LOCK_DURATION.toSeconds()));
+        writeProblem(response, mapper, HttpStatus.TOO_MANY_REQUESTS,
+                "Too many failed sign-in attempts. Try again in 15 minutes, or reset your password.");
     }
 
     private void writeProblem(

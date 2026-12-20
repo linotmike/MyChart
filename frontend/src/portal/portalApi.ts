@@ -1,4 +1,4 @@
-import { ApiError } from '../api';
+import { ApiError, reportUnauthorized } from '../api';
 
 // Patient-portal data. Endpoints marked "planned" are not on the backend yet: until they are,
 // they answer 404 and the portal shows an empty state instead of an error.
@@ -38,7 +38,8 @@ async function call(path: string, init: RequestInit = {}): Promise<Response> {
     throw new Error('We could not reach MyChart Ethiopia. Check your connection and try again.');
   }
   if (!response.ok) {
-    let detail = response.status === 401 ? 'Please sign in again.' : 'Something went wrong. Please try again.';
+    reportUnauthorized(path, response.status);
+    let detail = response.status === 401 ? 'Please log in again.' : 'Something went wrong. Please try again.';
     if (response.headers.get('Content-Type')?.includes('json')) {
       const problem: unknown = await response.json();
       if (typeof problem === 'object' && problem !== null && 'detail' in problem && typeof problem.detail === 'string') {
