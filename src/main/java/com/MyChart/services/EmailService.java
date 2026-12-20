@@ -66,12 +66,17 @@ public class EmailService {
      * mailboxes are shared, forwarded and stored outside our control.
      */
     public void sendNotice(String to, String subject, String headline) {
+        sendNotice(to, subject, headline, "");
+    }
+
+    /** @param page the portal section to open after log-in, such as {@code messages}; empty for the home page */
+    public void sendNotice(String to, String subject, String headline, String page) {
         requireConfigured();
         SimpleMailMessage message = new SimpleMailMessage();
         message.setFrom(from);
         message.setTo(to);
         message.setSubject(subject);
-        message.setText(headline + "\n\nLog in to MyChart Ethiopia to read it:\n" + frontend
+        message.setText(headline + "\n\nLog in to MyChart Ethiopia to read it:\n" + frontend + (page.isEmpty() ? "" : "#" + page)
                 + "\n\nFor your privacy, we never put health information in email.");
         sender.send(message);
     }

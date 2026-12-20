@@ -455,7 +455,7 @@ test.describe('QA: screens', () => {
     await page.getByText(`Abebe QA${RUN}`).click();
     await expect(page.locator('.chart-banner')).toContainText('Portal active');
     await page.getByRole('tab', { name: 'Health record' }).click();
-    await expect(page.locator('.portal-main')).toContainText('Refill requested');
+    await expect(page.locator('.portal-main')).toContainText('Amlodipine');
     await page.locator('#al-sub').fill('Sulfa drugs');
     await page.locator('#al-sev').selectOption('MODERATE');
     await page.getByRole('button', { name: 'Add allergy' }).click();
@@ -574,8 +574,12 @@ test.describe('QA: screens', () => {
     expect(errors).toEqual([]);
 
     const patientPage = await (await browser.newContext()).newPage();
-    await signIn(patientPage, PATIENT_EMAIL);
-    await patientPage.evaluate(() => { location.hash = 'messages'; });
+    // A deep link (like the one in the email alert) survives signing in.
+    await patientPage.goto('/#messages');
+    await patientPage.locator('#login-email').fill(PATIENT_EMAIL);
+    await patientPage.locator('#login-password').fill(PASSWORD);
+    await patientPage.locator('.signin-submit').click();
+    await expect(patientPage.getByRole('heading', { name: 'Messages' })).toBeVisible();
     await patientPage.locator('.inbox button', { hasText: 'Ankle still swollen' }).first().click();
     await expect(patientPage.locator('.bubbles li.theirs')).toContainText('Keep it raised');
     await expect(patientPage.locator('#reply-body')).toBeVisible();

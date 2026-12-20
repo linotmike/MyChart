@@ -207,7 +207,7 @@ public class ClinicalRecordService {
         refill.decide(request.decision(), access.currentProvider(), note, java.time.Instant.now());
         var patientAccount = medication.getPatient().getAccount();
         notifier.afterCommit(patientAccount == null ? null : patientAccount.getEmail(),
-                "Your refill request was answered", "Your doctor answered your refill request.");
+                "Your refill request was answered", "Your doctor answered your refill request.", "medications");
         return RefillRequestResponse.from(refill);
     }
 

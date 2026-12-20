@@ -17,10 +17,14 @@ public class Notifier {
     }
 
     public void afterCommit(String to, String subject, String headline) {
+        afterCommit(to, subject, headline, "");
+    }
+
+    public void afterCommit(String to, String subject, String headline, String page) {
         if (to == null || to.isBlank()) return;
         Runnable send = () -> {
             try {
-                email.sendNotice(to, subject, headline);
+                email.sendNotice(to, subject, headline, page);
             } catch (RuntimeException failure) {
                 logger.warn("Notice email could not be sent: {}", failure.getMessage());
             }

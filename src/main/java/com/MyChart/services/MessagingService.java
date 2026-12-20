@@ -125,11 +125,11 @@ public class MessagingService {
         if (fromPatient) {
             Account provider = thread.getProvider().getAccount();
             notifier.afterCommit(provider == null ? null : provider.getEmail(), "New patient message in MyChart Ethiopia",
-                    "A patient sent you a message.");
+                    "A patient sent you a message.", "inbox");
         } else {
             Account patient = thread.getPatient().getAccount();
             notifier.afterCommit(patient == null ? null : patient.getEmail(), "You have a new message in MyChart Ethiopia",
-                    "Your care team sent you a message.");
+                    "Your care team sent you a message.", "messages");
         }
     }
 

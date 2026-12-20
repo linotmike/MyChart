@@ -39,7 +39,13 @@ async function csrfSend(path: string, body: unknown): Promise<Response> {
 export function ClinicPortal({ session, onSignOut }: { session: Session; onSignOut: () => void }) {
   const isAdmin = session.roles.includes('ROLE_PLATFORM_ADMIN');
   const isProvider = session.roles.includes('ROLE_PROVIDER');
-  const [page, setPage] = useState<Page>(isAdmin ? 'applications' : 'today');
+  const [page, setPage] = useState<Page>(() => {
+    if (isAdmin) return 'applications';
+    // Open the section an email link points to, such as #inbox.
+    const linked = window.location.hash.slice(1);
+    const allowed: Page[] = isProvider ? ['today', 'inbox', 'patients', 'schedule', 'staff'] : ['today', 'patients', 'schedule'];
+    return (allowed as string[]).includes(linked) ? linked as Page : 'today';
+  });
   const [menuOpen, setMenuOpen] = useState(false);
   const [patients, setPatients] = useState<ClinicPatient[] | null>(null);
   const [me, setMe] = useState<Provider | null>(null);
