@@ -15,6 +15,8 @@ import java.util.UUID;
 public interface PatientRepository extends JpaRepository<Patient, UUID> {
     String VISIBILITY = """
             p.account.id = :accountId or p.owner.account.id = :accountId
+            or exists (select x.id from PatientProxy x where x.patient = p and x.proxyAccount.id = :accountId
+                       and x.acceptedAt is not null and x.revokedAt is null)
             or exists (select g.id from PatientProviderGrant g
                        where g.patient = p and g.provider.account.id = :accountId)
             or exists (select a.id from StaffAssignment a, StaffMembership m
@@ -32,6 +34,19 @@ public interface PatientRepository extends JpaRepository<Patient, UUID> {
     boolean existsVisible(@Param("patientId") UUID patientId, @Param("accountId") UUID accountId);
 
     Optional<Patient> findByAccount_Id(UUID accountId);
+
+    /** The patient's own record, and every record they hold active family access to. */
+    String ACTS_FOR = """
+            p.account.id = :accountId
+            or exists (select x.id from PatientProxy x where x.patient = p and x.proxyAccount.id = :accountId
+                       and x.acceptedAt is not null and x.revokedAt is null)
+            """;
+
+    @Query("select p from Patient p where " + ACTS_FOR + " order by p.givenName")
+    java.util.List<Patient> findActedFor(@Param("accountId") UUID accountId);
+
+    @Query("select count(p) > 0 from Patient p where p.id = :patientId and (" + ACTS_FOR + ")")
+    boolean existsActedFor(@Param("patientId") UUID patientId, @Param("accountId") UUID accountId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select p from Patient p where p.id = :id")

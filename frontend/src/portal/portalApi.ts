@@ -45,11 +45,16 @@ export interface Bill {
   voidReason: string | null; pendingTxRef: string | null;
 }
 export interface TextMessage { id: string; kind: 'APPOINTMENT_REMINDER' | 'NOTICE'; body: string; status: 'QUEUED' | 'SENT' | 'FAILED'; createdAt: string; sentAt: string | null }
+export type ProxyRelationship = 'PARENT' | 'GUARDIAN' | 'SPOUSE' | 'CHILD' | 'SIBLING' | 'CAREGIVER' | 'OTHER';
+export interface Proxy {
+  id: string; email: string; relationship: ProxyRelationship; state: 'PENDING' | 'ACTIVE' | 'EXPIRED' | 'REVOKED';
+  invitedAt: string; acceptedAt: string | null; revokedAt: string | null;
+}
 export type PaymentMethod = 'TELEBIRR' | 'CBE_BIRR' | 'CARD' | 'BANK' | 'OTHER';
 export interface PaymentStarted { txRef: string; checkoutUrl: string; sandbox: boolean }
 export interface PaymentState { txRef: string; status: 'PENDING' | 'SUCCEEDED' | 'FAILED'; failureReason: string | null; bill: Bill }
 export interface PatientSummary { id: string; givenName: string; familyName: string; dateOfBirth: string;
-  nationalId: string | null; phoneNumber: string | null; smsOptIn?: boolean }
+  nationalId: string | null; phoneNumber: string | null; smsOptIn?: boolean; ownerProviderId?: string | null }
 
 async function call(path: string, init: RequestInit = {}): Promise<Response> {
   let response: Response;
@@ -99,6 +104,11 @@ export const portalApi = {
     read<{ content: PatientSummary[] }>('/api/v1/patients?page=0&size=20', signal).then((page) => page.content),
   accessLog: (patient: string, signal: AbortSignal) =>
     read<{ content: AccessEvent[] }>(`${base(patient)}/access-log?size=50`, signal).then((page) => page.content),
+  proxies: (patient: string, signal: AbortSignal) => read<Proxy[]>(`${base(patient)}/proxies`, signal),
+  inviteProxy: async (patient: string, email: string, relationship: ProxyRelationship) =>
+    (await send(`${base(patient)}/proxies`, 'POST', { email, relationship })).json() as Promise<Proxy>,
+  revokeProxy: async (patient: string, proxy: string) =>
+    (await send(`${base(patient)}/proxies/${proxy}`, 'DELETE')).json() as Promise<Proxy>,
   setSmsPreference: async (patient: string, optIn: boolean) =>
     (await send(`${base(patient)}/sms-preference`, 'PUT', { optIn })).json() as Promise<PatientSummary>,
   texts: (patient: string, signal: AbortSignal) => read<TextMessage[]>(`${base(patient)}/texts`, signal),

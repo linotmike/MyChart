@@ -54,7 +54,8 @@ public class CareTeamService {
             result = memberships.findByStaff_Id(account.getId()).stream().map(StaffMembership::getProvider)
                     .filter(provider -> access.canManageProvider(provider.getId())).toList();
         } else {
-            result = patients.findByAccount_Id(account.getId()).map(this::patientProviders).orElse(List.of());
+            result = patients.findActedFor(account.getId()).stream().flatMap(patient -> patientProviders(patient).stream())
+                    .distinct().toList();
         }
         return new AccessContextResponse(result.stream().map(ProviderResponse::from).toList());
     }
@@ -75,7 +76,7 @@ public class CareTeamService {
                 .map(ProviderResponse::from).toList();
     }
 
-    @PreAuthorize("@clinicalAccess.ownsPatient(#patientId)")
+    @PreAuthorize("@clinicalAccess.ownsPatient(#patientId) or @clinicalAccess.isPatientOwner(#patientId)")
     @Audited(value = AccessAction.SHARE_GRANT, patient = "#patientId", resource = "#providerId")
     public void addProvider(UUID patientId, UUID providerId) {
         Patient patient = lockPatient(patientId);
@@ -88,7 +89,7 @@ public class CareTeamService {
         grants.saveAndFlush(new PatientProviderGrant(patient, provider));
     }
 
-    @PreAuthorize("@clinicalAccess.ownsPatient(#patientId)")
+    @PreAuthorize("@clinicalAccess.ownsPatient(#patientId) or @clinicalAccess.isPatientOwner(#patientId)")
     @Audited(value = AccessAction.SHARE_REVOKE, patient = "#patientId", resource = "#providerId")
     public void removeProvider(UUID patientId, UUID providerId) {
         Patient patient = lockPatient(patientId);

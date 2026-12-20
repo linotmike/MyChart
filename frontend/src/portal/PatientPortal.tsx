@@ -2,7 +2,7 @@ import { FormEvent, ReactNode, useCallback, useEffect, useMemo, useState } from 
 import { ApiError, Appointment, Encounter, Provider, Session, Slot, careApi } from '../api';
 import { Icon, IconName, Logo } from './icons';
 import {
-  AccessEvent, Allergy, Bill, Condition, LabResult, Medication, PatientSummary, PaymentMethod, RefillRequest, TextMessage, ThreadDetail,
+  AccessEvent, Allergy, Bill, Condition, LabResult, Medication, PatientSummary, PaymentMethod, Proxy, ProxyRelationship, RefillRequest, TextMessage, ThreadDetail,
   ThreadSummary, portalApi,
 } from './portalApi';
 import './portal.css';
@@ -53,8 +53,9 @@ function useChart(patientId: string | null, version: number) {
       portalApi.conditions(patientId, signal), portalApi.threads(signal), portalApi.bills(patientId, signal),
       portalApi.refillRequests(patientId, signal),
     ]).then(([appointments, encounters, careTeam, results, medications, allergies, conditions, messages, bills, refills]) => {
+      // Conversations come back for every family member this account acts for; keep this patient's.
       setChart({ appointments, encounters: encounters.content, careTeam, results, medications, allergies, conditions,
-        messages, bills, refills });
+        messages: messages.filter((t) => t.patientId === patientId), bills, refills });
     }).catch((failure: unknown) => { if (!signal.aborted) setError(errorText(failure)); });
     return () => controller.abort();
   }, [patientId, version]);
@@ -269,7 +270,7 @@ function Home({ patient, chart, go }: { patient: PatientSummary; chart: Chart; g
 
 /* -------------------------------- Messages -------------------------------- */
 
-function Messages({ messages, careTeam, refresh, notify }: {
+function Messages({ patient, messages, careTeam, refresh, notify }: {
   patient: PatientSummary; messages: ThreadSummary[]; careTeam: Provider[]; refresh: () => void; notify: (text: string) => void;
 }) {
   const [openId, setOpenId] = useState<string | null>(null);
@@ -282,7 +283,7 @@ function Messages({ messages, careTeam, refresh, notify }: {
     const form = new FormData(event.currentTarget);
     setBusy(true); setError('');
     try {
-      const thread = await portalApi.startThread({ providerId: String(form.get('to')), subject: String(form.get('subject')).trim(),
+      const thread = await portalApi.startThread({ patientId: patient.id, providerId: String(form.get('to')), subject: String(form.get('subject')).trim(),
         body: String(form.get('body')).trim() });
       setComposing(false); setOpenId(thread.id); notify('Message sent.'); refresh();
     } catch (failure) { setError(errorText(failure)); } finally { setBusy(false); }
@@ -294,7 +295,7 @@ function Messages({ messages, careTeam, refresh, notify }: {
         <Icon name="plus" size={20} />Send a message</button>
     </PageTitle>
     <div className="split">
-      <ThreadList threads={messages} openId={openId} side="patient" onOpen={(id) => { setOpenId(id); setComposing(false); }} />
+      <ThreadList threads={messages.filter((t) => t.patientId === patient.id)} openId={openId} side="patient" onOpen={(id) => { setOpenId(id); setComposing(false); }} />
       <section className="card reader">
         {composing ? <form className="form" onSubmit={(event) => void send(event)}>
           <h2>New message</h2>
@@ -769,7 +770,85 @@ function Profile({ patient, session, refresh, notify }: {
       </dl>}
     </section>
     <TextAlerts patient={patient} refresh={refresh} notify={notify} />
+    <Sharing patient={patient} session={session} refresh={refresh} notify={notify} />
   </div>;
+}
+
+const RELATIONSHIPS: { id: ProxyRelationship; label: string }[] = [
+  { id: 'PARENT', label: 'Parent' }, { id: 'GUARDIAN', label: 'Legal guardian' }, { id: 'SPOUSE', label: 'Spouse' },
+  { id: 'CHILD', label: 'Son or daughter' }, { id: 'SIBLING', label: 'Brother or sister' }, { id: 'CAREGIVER', label: 'Caregiver' },
+  { id: 'OTHER', label: 'Someone else' },
+];
+const relationshipLabel = (id: ProxyRelationship) => RELATIONSHIPS.find((r) => r.id === id)?.label ?? id;
+
+/** Who can see this record: family members with access, and doctors. Only the patient themselves can change it. */
+function Sharing({ patient, session, refresh, notify }: {
+  patient: PatientSummary; session: Session; refresh: () => void; notify: (text: string) => void;
+}) {
+  const [proxies, setProxies] = useState<Proxy[] | null>(null);
+  const [team, setTeam] = useState<Provider[]>([]);
+  const [directory, setDirectory] = useState<Provider[]>([]);
+  const [version, setVersion] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    const controller = new AbortController(); const s = controller.signal;
+    Promise.all([portalApi.proxies(patient.id, s), careApi.patientProviders(patient.id, s), careApi.directory(s).catch(() => [] as Provider[])])
+      .then(([p, t, d]) => { setProxies(p); setTeam(t); setDirectory(d); })
+      .catch((failure: unknown) => { if (!s.aborted) setError(errorText(failure)); });
+    return () => controller.abort();
+  }, [patient.id, version]);
+  const act = async (work: () => Promise<unknown>, text: string, after?: () => void) => {
+    setBusy(true); setError('');
+    try { await work(); notify(text); after?.(); setVersion((v) => v + 1); } catch (failure) { setError(errorText(failure)); } finally { setBusy(false); }
+  };
+  if (!proxies) return null;
+  const mine = proxies.find((p) => p.state === 'ACTIVE' && p.email === session.email);
+  const current = proxies.filter((p) => p.state === 'ACTIVE' || p.state === 'PENDING');
+
+  if (mine) return <section className="card"><h2>Family access</h2>
+    <p>You have family access to {patient.givenName}'s record as their {relationshipLabel(mine.relationship).toLowerCase()}.
+      What you open and do here is shown in {patient.givenName}'s access log.</p>
+    {error && <p className="field-error" role="alert">{error}</p>}
+    <div className="actions"><button className="button danger" disabled={busy}
+      onClick={() => void act(() => portalApi.revokeProxy(patient.id, mine.id), 'Your family access has ended.', refresh)}>Stop my access</button></div>
+  </section>;
+
+  return <>
+    <section className="card"><h2>Family access</h2>
+      <p className="muted">Let a parent, adult child or caregiver use MyChart for you from their own account: book visits, message your doctors,
+        see results and pay bills. You can end it at any time.</p>
+      {current.length > 0 && <ul className="rows">{current.map((p) => <li key={p.id}>
+        <span><strong>{p.email}</strong><span className="muted">{relationshipLabel(p.relationship)} · {p.state === 'ACTIVE'
+          ? `Since ${shortDate(p.acceptedAt ?? p.invitedAt)}` : `Invited ${shortDate(p.invitedAt)}, not accepted yet`}</span></span>
+        <button className="button small danger" disabled={busy}
+          onClick={() => void act(() => portalApi.revokeProxy(patient.id, p.id), p.state === 'ACTIVE' ? 'Family access ended.' : 'Invitation canceled.')}>
+          {p.state === 'ACTIVE' ? 'End access' : 'Cancel'}</button></li>)}</ul>}
+      <form className="form" onSubmit={(event) => { event.preventDefault(); const form = event.currentTarget; const f = new FormData(form);
+        void act(() => portalApi.inviteProxy(patient.id, String(f.get('email')).trim(), String(f.get('relationship')) as ProxyRelationship),
+          'Invitation sent.', () => form.reset()); }}>
+        <div className="two-col">
+          <div><label htmlFor="proxy-email">Their email</label><input id="proxy-email" name="email" type="email" maxLength={254} required disabled={busy} /></div>
+          <div><label htmlFor="proxy-rel">They are your</label><select id="proxy-rel" name="relationship" disabled={busy}>
+            {RELATIONSHIPS.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}</select></div>
+        </div>
+        <div className="actions"><button className="button primary" disabled={busy}>Invite</button></div>
+      </form>
+    </section>
+    <section className="card"><h2>Doctors who can see your record</h2>
+      <ul className="rows">{team.map((d) => <li key={d.id}><span><strong>{d.displayName}</strong></span>
+        {d.id === patient.ownerProviderId ? <span className="muted">Primary doctor</span> : <button className="button small danger" disabled={busy}
+          onClick={() => void act(() => careApi.share(patient.id, d.id, true), 'Access removed.')}>Remove</button>}</li>)}</ul>
+      <form className="form" onSubmit={(event) => { event.preventDefault(); const v = String(new FormData(event.currentTarget).get('provider'));
+        if (v) void act(() => careApi.share(patient.id, v), 'Your record is now shared.'); }}>
+        <label htmlFor="share-doctor">Share your record with another doctor</label>
+        <select id="share-doctor" name="provider" disabled={busy}><option value="">Choose a doctor</option>
+          {directory.filter((d) => !team.some((t) => t.id === d.id)).map((d) => <option key={d.id} value={d.id}>{d.displayName}</option>)}</select>
+        <div className="actions"><button className="button" disabled={busy}>Share</button></div>
+      </form>
+    </section>
+    {error && <p className="banner error" role="alert">{error}</p>}
+  </>;
 }
 
 function TextAlerts({ patient, refresh, notify }: { patient: PatientSummary; refresh: () => void; notify: (text: string) => void }) {

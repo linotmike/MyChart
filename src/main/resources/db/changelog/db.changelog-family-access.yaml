@@ -1,0 +1,30 @@
+databaseChangeLog:
+  - changeSet:
+      id: 34-patient-proxies
+      author: mychart
+      comment: Family access. A proxy (a parent, adult child or caregiver) acts for a patient from their own account.
+      changes:
+        - createTable:
+            tableName: patient_proxies
+            columns:
+              - column: { name: id, type: UUID, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: patient_id, type: UUID, constraints: { nullable: false, foreignKeyName: fk_proxies_patient, references: patients(id) } }
+              - column: { name: proxy_account_id, type: UUID, constraints: { nullable: true, foreignKeyName: fk_proxies_account, references: accounts(id) } }
+              - column: { name: invited_email, type: VARCHAR(254), constraints: { nullable: false } }
+              - column: { name: relationship, type: VARCHAR(20), constraints: { nullable: false } }
+              - column: { name: token_hash, type: VARCHAR(64), constraints: { nullable: true, unique: true, uniqueConstraintName: uq_proxies_token } }
+              - column: { name: granted_by_account_id, type: UUID, constraints: { nullable: false, foreignKeyName: fk_proxies_granted_by, references: accounts(id) } }
+              - column: { name: invited_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+              - column: { name: expires_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+              - column: { name: accepted_at, type: TIMESTAMP WITH TIME ZONE }
+              - column: { name: revoked_at, type: TIMESTAMP WITH TIME ZONE }
+        - createIndex:
+            tableName: patient_proxies
+            indexName: idx_proxies_patient
+            columns:
+              - column: { name: patient_id }
+        - createIndex:
+            tableName: patient_proxies
+            indexName: idx_proxies_account
+            columns:
+              - column: { name: proxy_account_id }

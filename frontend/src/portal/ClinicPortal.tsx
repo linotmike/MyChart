@@ -9,7 +9,7 @@ import {
   Conversation, ThreadList, flagLabel,
 } from './PatientPortal';
 import {
-  Allergy, Bill, ComponentInput, Condition, LabResult, Medication, RefillRequest, Severity, ThreadSummary, portalApi,
+  Allergy, Bill, ComponentInput, Condition, LabResult, Proxy, ProxyRelationship, Medication, RefillRequest, Severity, ThreadSummary, portalApi,
 } from './portalApi';
 import './portal.css';
 
@@ -473,6 +473,7 @@ function Chart({ patient, me, directory, isProvider, notify, back }: {
             <div className="actions"><button className="button primary" disabled={busy}>Share record</button></div></form>
             : <p className="muted">Only the primary doctor can change who has access.</p>}
         </section>
+        {owner && <FamilyAccess patientId={patient.id} patientName={patient.givenName} notify={notify} />}
         {isProvider && <section className="card"><h2>Clinic staff on this patient</h2>
           {data.staff.length === 0 ? <p className="muted">No staff in your clinic yet.</p> : <ul className="rows">{data.staff.map((s) => <li key={s.id}>
             <span><strong>{s.email}</strong><span className="muted">{s.assigned ? 'Can open this record' : 'No access'}</span></span>
@@ -688,6 +689,44 @@ function Billing({ patientId, notify }: { patientId: string; notify: (t: string)
       </li>)}</ul>}
     </section>
   </div>;
+}
+
+/** The primary doctor can give a parent or guardian access, for example for a young child. */
+function FamilyAccess({ patientId, patientName, notify }: { patientId: string; patientName: string; notify: (t: string) => void }) {
+  const [proxies, setProxies] = useState<Proxy[] | null>(null);
+  const [version, setVersion] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    const controller = new AbortController();
+    portalApi.proxies(patientId, controller.signal).then(setProxies)
+      .catch((failure: unknown) => { if (!controller.signal.aborted) setError(errorText(failure)); });
+    return () => controller.abort();
+  }, [patientId, version]);
+  const act = async (work: () => Promise<unknown>, text: string, after?: () => void) => {
+    setBusy(true); setError('');
+    try { await work(); notify(text); after?.(); setVersion((v) => v + 1); } catch (failure) { setError(errorText(failure)); } finally { setBusy(false); }
+  };
+  const current = (proxies ?? []).filter((p) => p.state === 'ACTIVE' || p.state === 'PENDING');
+  return <section className="card"><h2>Family access</h2>
+    <p className="muted">People who can use MyChart for {patientName}, such as a parent of a child.</p>
+    {current.length === 0 ? <p className="muted">No one has family access.</p> : <ul className="rows">{current.map((p) => <li key={p.id}>
+      <span><strong>{p.email}</strong><span className="muted">{title(p.relationship)} · {p.state === 'ACTIVE' ? 'Active' : 'Invited'}</span></span>
+      <button className="button small danger" disabled={busy}
+        onClick={() => void act(() => portalApi.revokeProxy(patientId, p.id), 'Family access ended.')}>{p.state === 'ACTIVE' ? 'End' : 'Cancel'}</button></li>)}</ul>}
+    <form className="form" onSubmit={(event) => { event.preventDefault(); const form = event.currentTarget; const f = new FormData(form);
+      void act(() => portalApi.inviteProxy(patientId, String(f.get('email')).trim(), String(f.get('relationship')) as ProxyRelationship),
+        'Invitation sent.', () => form.reset()); }}>
+      <div className="two-col">
+        <div><label htmlFor="fa-email">Email</label><input id="fa-email" name="email" type="email" maxLength={254} required disabled={busy} /></div>
+        <div><label htmlFor="fa-rel">Relationship</label><select id="fa-rel" name="relationship" disabled={busy}>
+          <option value="PARENT">Parent</option><option value="GUARDIAN">Legal guardian</option><option value="CAREGIVER">Caregiver</option>
+          <option value="SPOUSE">Spouse</option><option value="CHILD">Adult child</option><option value="OTHER">Other</option></select></div>
+      </div>
+      {error && <p className="field-error" role="alert">{error}</p>}
+      <div className="actions"><button className="button" disabled={busy}>Send invitation</button></div>
+    </form>
+  </section>;
 }
 
 function Booking({ patient, providers, busy, book }: {

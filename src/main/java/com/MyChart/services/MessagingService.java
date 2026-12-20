@@ -60,8 +60,10 @@ public class MessagingService {
         boolean patientSide = account.getRole() == AccountRole.PATIENT;
         List<MessageThread> found;
         if (patientSide) {
-            found = patients.findByAccount_Id(account.getId())
-                    .map(patient -> threads.findTop100ByPatient_IdOrderByLastMessageAtDesc(patient.getId())).orElse(List.of());
+            // The patient's own conversations, and those of family members they act for.
+            found = patients.findActedFor(account.getId()).stream()
+                    .flatMap(patient -> threads.findTop100ByPatient_IdOrderByLastMessageAtDesc(patient.getId()).stream())
+                    .sorted(java.util.Comparator.comparing(MessageThread::getLastMessageAt).reversed()).toList();
         } else if (account.getRole() == AccountRole.PROVIDER) {
             Provider provider = access.currentProvider();
             found = threads.findTop100ByProvider_IdOrderByLastMessageAtDesc(provider.getId()).stream()
@@ -79,7 +81,10 @@ public class MessagingService {
         Patient patient;
         Provider provider;
         if (account.getRole() == AccountRole.PATIENT) {
-            patient = patients.findByAccount_Id(account.getId()).orElseThrow(() -> new AccessDeniedException("Access denied"));
+            // A proxy names the family member they are writing for; otherwise it is the patient's own record.
+            patient = (request.patientId() == null ? patients.findByAccount_Id(account.getId())
+                    : patients.findById(request.patientId()).filter(found -> patients.existsActedFor(found.getId(), account.getId())))
+                    .orElseThrow(() -> new AccessDeniedException("Access denied"));
             if (request.providerId() == null) throw new BadRequestException("Choose who to send the message to");
             provider = providers.findById(request.providerId())
                     .filter(found -> access.providerHasPatient(found.getId(), patient))

@@ -25,3 +25,5 @@ databaseChangeLog:
       file: db/changelog/db.changelog-billing.yaml
   - include:
       file: db/changelog/db.changelog-sms.yaml
+  - include:
+      file: db/changelog/db.changelog-family-access.yaml
