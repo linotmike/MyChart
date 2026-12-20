@@ -1,8 +1,8 @@
-# MyChart
+# MyChart Ethiopia
 
 **Version 1.0.0.** See the [release notes](docs/RELEASE_NOTES.md) and the [production runbook](docs/RUNBOOK.md).
 
-MyChart is intended to become an Ethiopia-focused care-management platform that connects medical providers and patients. The current proposed model has provider accounts invite patients to create accounts; the first product workflow is appointments. Low-bandwidth connections and shared devices are known design constraints.
+MyChart Ethiopia is a patient portal and clinic workspace for Ethiopia. Patients see their records, results, medications and bills, book visits, message their doctors, pay by telebirr, CBE Birr or card, and give family members access, in English or Amharic. Doctors and clinic staff run their day from an In Basket, chart, schedule and billing. Every access to a record is logged and visible to the patient. It is designed for low-bandwidth connections and shared devices.
 
 The code contains a local-only care workspace, administrator application review, provider-account linking, emailed patient/staff invitations, explicit care-team grants, and record-level clinical authorization. It is not a deployable service.
 
