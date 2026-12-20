@@ -801,4 +801,24 @@ test.describe('QA: screens', () => {
     await expect(page.locator('.shortcut-inner')).toContainText('Messages');
     expect(errors).toEqual([]);
   });
+
+  test('U17 cancelling a visit asks on the page, not in a browser pop-up', async ({ page }) => {
+    let popups = 0;
+    page.on('dialog', (dialog) => { popups++; void dialog.dismiss(); });
+    await signIn(page, PATIENT_EMAIL);
+    await page.getByRole('link', { name: 'Visits' }).first().click();
+    await page.getByRole('button', { name: 'Schedule an appointment' }).first().click();
+    await page.locator('#visit-date').fill(addisDate(6));
+    await page.locator('.slot').first().click();
+    await page.getByRole('button', { name: 'Book appointment' }).click();
+    await expect(page.locator('.toast')).toContainText('booked');
+    const visit = page.locator('.card.visit').last();
+    await visit.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await visit.getByRole('button', { name: 'Keep' }).click();
+    await expect(visit.getByRole('button', { name: 'Cancel visit' })).toHaveCount(0);
+    await visit.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await visit.getByRole('button', { name: 'Cancel visit' }).click();
+    await expect(page.locator('.toast')).toContainText('canceled');
+    expect(popups).toBe(0);
+  });
 });

@@ -411,3 +411,9 @@
 .portal .language-switch.corner { position: absolute; top: 16px; right: 16px; }
 .portal:lang(am), html[lang="am"] .portal { font-family: "Noto Sans Ethiopic", "Nyala", "Abyssinica SIL", "Segoe UI", system-ui, sans-serif; }
 .portal .inline-language { margin-top: 12px; max-width: 280px; }
+
+/* Inline confirmation instead of browser pop-ups */
+.portal .confirm-inline { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.portal .confirm-question { font-size: 14px; color: var(--danger); font-weight: 600; }
+.portal .invite-inline { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.portal .invite-inline input { min-width: 220px; }

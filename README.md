@@ -1,5 +1,7 @@
 # MyChart
 
+**Version 1.0.0.** See the [release notes](docs/RELEASE_NOTES.md) and the [production runbook](docs/RUNBOOK.md).
+
 MyChart is intended to become an Ethiopia-focused care-management platform that connects medical providers and patients. The current proposed model has provider accounts invite patients to create accounts; the first product workflow is appointments. Low-bandwidth connections and shared devices are known design constraints.
 
 The code contains a local-only care workspace, administrator application review, provider-account linking, emailed patient/staff invitations, explicit care-team grants, and record-level clinical authorization. It is not a deployable service.

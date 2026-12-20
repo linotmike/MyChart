@@ -238,6 +238,8 @@ export const am: Record<string, string> = {
   'Text alerts are off.': 'የጽሑፍ ማሳወቂያዎች ጠፍተዋል።',
   'Language for texts': 'የመልዕክቶች ቋንቋ',
   'Saved.': 'ተቀምጧል።',
+  'Keep': 'ይቆይ',
+  'Cancel visit': 'ጉብኝቱን ሰርዝ',
   'Family access': 'የቤተሰብ ፈቃድ',
   'Let a parent, adult child or caregiver use MyChart for you from their own account: book visits, message your doctors, see results and pay bills. You can end it at any time.': 'ወላጅ፣ አዋቂ ልጅ ወይም ተንከባካቢ ከራሳቸው መለያ ሆነው MyChartን ለእርስዎ እንዲጠቀሙ ይፍቀዱ፦ ጉብኝት መያዝ፣ ለሐኪሞችዎ መልዕክት መላክ፣ ውጤቶችን ማየትና ሂሳብ መክፈል። በማንኛውም ጊዜ ማቆም ይችላሉ።',
   'Their email': 'የእነርሱ ኢሜይል',
