@@ -321,6 +321,19 @@ status (active or suspended). A provider can work at several facilities.
   loses the thread and the patient keeps a read-only copy. Messages are never edited or deleted.
 - **Email alerts** say only that something is waiting. Health details never go in email.
 
+## Lab results
+
+- Providers with access enter results at `POST /api/v1/patients/{id}/results`: test name,
+  collection time, preliminary or final, and up to 50 values with units and reference ranges.
+  The server works out the flags: `H` above the range, `L` below it, and `A` for a non-numeric
+  value marked abnormal (such as "Positive").
+- **Release:** patients see a result only after a provider releases it, optionally with a note
+  explaining it (`PUT …/results/{resultId}/release`). The patient gets a content-free email
+  linking to `#results`. Opening a result as the patient marks it seen.
+- **Corrections:** results are never deleted or edited. A preliminary result can be made final,
+  and any result can be marked entered in error (`PUT …/status`), which hides it from everyone
+  while keeping it in the database and the access log.
+
 ## Access log
 
 Every read or change of patient data through the service layer is written to the

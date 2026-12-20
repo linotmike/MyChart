@@ -149,7 +149,7 @@ export function PatientPortal({ session, onSignOut }: { session: Session; onSign
         {page === 'messages' && <Messages patient={patient} messages={chart.messages} careTeam={chart.careTeam}
           refresh={refresh} notify={notify} />}
         {page === 'visits' && <Visits patient={patient} chart={chart} refresh={refresh} notify={notify} />}
-        {page === 'results' && <Results results={chart.results} />}
+        {page === 'results' && <Results patient={patient} results={chart.results} refresh={refresh} />}
         {page === 'medications' && <Medications patient={patient} medications={chart.medications} refills={chart.refills} refresh={refresh} notify={notify} />}
         {page === 'billing' && <Billing patient={patient} bills={chart.bills} refresh={refresh} notify={notify} />}
         {page === 'health' && <HealthSummary chart={chart} />}
@@ -502,8 +502,15 @@ function Scheduler({ patient, existing, onDone }: {
 
 /* --------------------------------- Results -------------------------------- */
 
-function Results({ results }: { results: LabResult[] }) {
+export const flagLabel = (flag: 'H' | 'L' | 'A') => flag === 'H' ? 'High' : flag === 'L' ? 'Low' : 'Abnormal';
+
+function Results({ patient, results, refresh }: { patient: PatientSummary; results: LabResult[]; refresh: () => void }) {
   const [openId, setOpenId] = useState<string | null>(null);
+  async function openResult(result: LabResult) {
+    setOpenId(result.id);
+    // Opening a new result marks it as seen.
+    if (result.isNew) { try { await portalApi.result(patient.id, result.id); refresh(); } catch { /* stays marked new */ } }
+  }
   const sorted = useMemo(() => [...results].sort((a, b) => b.collectedAt.localeCompare(a.collectedAt)), [results]);
   const open = sorted.find((r) => r.id === openId);
   if (open) {
@@ -511,12 +518,12 @@ function Results({ results }: { results: LabResult[] }) {
       <div className="page-title"><button className="back" onClick={() => setOpenId(null)} aria-label="Back to results"><Icon name="back" /></button>
         <span className="page-icon"><Icon name="results" size={26} /></span><h1>{open.name}</h1></div>
       <section className="card">
-        <p className="muted">Collected {longDate(open.collectedAt)} · Ordered by {open.orderedBy} · <span className={`badge ${open.status === 'FINAL' ? 'ok' : ''}`}>{open.status === 'FINAL' ? 'Final result' : 'Preliminary'}</span></p>
+        <p className="muted">Collected {longDate(open.collectedAt)} · Ordered by {open.orderedBy}{open.performedAt ? ` · ${open.performedAt}` : ''} · <span className={`badge ${open.status === 'FINAL' ? 'ok' : ''}`}>{open.status === 'FINAL' ? 'Final result' : 'Preliminary'}</span></p>
         {open.note && <div className="note"><strong>Note from your doctor</strong><p>{open.note}</p></div>}
         <table className="result-table"><thead><tr><th>Component</th><th>Your value</th><th>Standard range</th></tr></thead>
           <tbody>{open.components.map((c) => <tr key={c.name} className={c.flag ? 'flagged' : ''}>
-            <td>{c.name}</td><td><strong>{c.value} {c.unit}</strong>{c.flag && <span className="flag">{c.flag === 'H' ? 'High' : 'Low'}</span>}</td>
-            <td className="muted">{c.range} {c.unit}</td></tr>)}</tbody></table>
+            <td>{c.name}</td><td><strong>{c.value} {c.unit}</strong>{c.flag && <span className="flag">{flagLabel(c.flag)}</span>}</td>
+            <td className="muted">{c.range ? `${c.range} ${c.unit}` : '—'}</td></tr>)}</tbody></table>
       </section>
     </div>;
   }
@@ -524,7 +531,7 @@ function Results({ results }: { results: LabResult[] }) {
     <PageTitle title="Test Results" icon="results" />
     {sorted.length === 0 ? <EmptyCard icon="results" title="No test results yet" text="Lab and imaging results appear here as soon as your clinic releases them." />
       : <section className="card list-card"><ul className="rows clickable">{sorted.map((r) => <li key={r.id}>
-        <button onClick={() => setOpenId(r.id)}><span><strong>{r.name}</strong>
+        <button onClick={() => void openResult(r)}><span><strong>{r.name}</strong>
           <span className="muted">{shortDate(r.collectedAt)} · {r.orderedBy}</span></span>
           <span className="row-end">{r.isNew && <span className="badge new">New</span>}
             {r.components.some((c) => c.flag) && <span className="badge warn">Needs review</span>}<Icon name="chevron" /></span></button>

@@ -19,3 +19,5 @@ databaseChangeLog:
       file: db/changelog/db.changelog-account-security.yaml
   - include:
       file: db/changelog/db.changelog-messaging.yaml
+  - include:
+      file: db/changelog/db.changelog-lab-results.yaml

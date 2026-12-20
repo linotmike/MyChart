@@ -332,6 +332,32 @@ test.describe('QA: API and permissions', () => {
     expect(await status(patient.post(`/api/v1/messages/threads/${thread.id}/messages`, { body: ' ' }))).toBe(400);
   });
 
+  test('J5 a lab result stays hidden from the patient until the doctor releases it with a note', async () => {
+    const patient = need(s.patient, 'patient'), a = need(s.a, 'doctor A'), p1 = need(s.p1, 'patient 1');
+    const base = `/api/v1/patients/${p1.id}/results`;
+    const recorded = await a.json<{ id: string; released: boolean; components: { flag: string | null }[] }>(a.post(base, {
+      name: 'Lipid panel', collectedAt: new Date(Date.now() - 86_400_000).toISOString(), status: 'FINAL', release: false,
+      components: [
+        { name: 'Total cholesterol', value: '212', unit: 'mg/dL', low: null, high: 200, abnormal: false },
+        { name: 'HDL cholesterol', value: '52', unit: 'mg/dL', low: 40, high: null, abnormal: false },
+      ] }), 201);
+    expect(recorded.components.map((c) => c.flag)).toEqual(['H', null]);
+    expect((await patient.json<unknown[]>(patient.get(base))).length).toBe(0);
+    expect(await status(patient.get(`${base}/${recorded.id}`))).toBe(404);
+    expect(await status(patient.post(base, { name: 'Fake', collectedAt: new Date().toISOString(), status: 'FINAL', release: true,
+      components: [{ name: 'X', value: '1', unit: '', low: null, high: null, abnormal: false }] }))).toBe(403);
+    expect(await status(need(s.admin, 'admin').get(base))).toBe(403);
+
+    const before = Date.now() - 1000;
+    await a.json(a.put(`${base}/${recorded.id}/release`, { note: 'Your cholesterol is slightly high. We will talk about diet at your next visit.' }));
+    const alert = await latestEmail(PATIENT_EMAIL, before);
+    expect(alert).toContain('#results');
+    expect(alert).not.toContain('cholesterol');
+    const seen = await patient.json<{ id: string; isNew: boolean; note: string }[]>(patient.get(base));
+    expect(seen[0]).toMatchObject({ id: recorded.id, isNew: true });
+    expect(seen[0]!.note).toContain('slightly high');
+  });
+
   // ------------------------------------------------------------------ Access log and admin isolation
   test('K1 the access log shows views, changes and blocked attempts to the patient only', async () => {
     const patient = need(s.patient, 'patient'), a = need(s.a, 'doctor A'), b = need(s.b, 'doctor B'), p1 = need(s.p1, 'patient 1');
@@ -354,7 +380,7 @@ test.describe('QA: API and permissions', () => {
 
   test('K3 portal sections without a server yet answer 404, not an error', async () => {
     const patient = need(s.patient, 'patient'), p1 = need(s.p1, 'patient 1');
-    for (const part of ['results', 'messages', 'bills']) {
+    for (const part of ['messages', 'bills']) {
       expect(await status(patient.get(`/api/v1/patients/${p1.id}/${part}`)), part).toBe(404);
     }
   });
@@ -426,7 +452,7 @@ test.describe('QA: screens', () => {
     await expect(page.getByRole('heading', { level: 1 })).toContainText('Abebe');
     await expect(page.locator('.appointment-hero')).toContainText(DR_A.name.split(' · ')[0]!);
     for (const [hash, text] of [['visits', 'Upcoming'], ['health', 'Penicillin'], ['medications', 'Amlodipine'],
-      ['access', 'Blocked'], ['profile', '+251711000111'], ['results', 'No test results yet'], ['messages', 'Ankle still swollen'], ['billing', 'No bills']] as const) {
+      ['access', 'Blocked'], ['profile', '+251711000111'], ['results', 'Lipid panel'], ['messages', 'Ankle still swollen'], ['billing', 'No bills']] as const) {
       await page.evaluate((h) => { location.hash = h; }, hash);
       await expect(page.locator('.portal-main'), `#${hash}`).toContainText(text);
       await expect(page.locator('.banner.error'), `#${hash} error banner`).toHaveCount(0);
@@ -583,5 +609,38 @@ test.describe('QA: screens', () => {
     await patientPage.locator('.inbox button', { hasText: 'Ankle still swollen' }).first().click();
     await expect(patientPage.locator('.bubbles li.theirs')).toContainText('Keep it raised');
     await expect(patientPage.locator('#reply-body')).toBeVisible();
+  });
+
+  test('U12 the doctor enters and releases a result in the chart; the patient sees the flag', async ({ page, browser }) => {
+    const errors = watchErrors(page);
+    await signIn(page, DR_A.email);
+    await page.locator('.shortcut-inner').getByText('Patients').click();
+    await page.locator('.search input').fill(FAYDA);
+    await page.getByText(`Abebe QA${RUN}`).click();
+    await page.getByRole('tab', { name: 'Results' }).click();
+    await page.getByRole('button', { name: 'Enter a result' }).click();
+    await page.locator('#res-name').fill('Complete blood count');
+    await page.getByLabel('Component 1 name').fill('Hemoglobin');
+    await page.getByLabel('Component 1 value').fill('11.2');
+    await page.getByLabel('Component 1 unit').fill('g/dL');
+    await page.getByLabel('Component 1 low').fill('13.5');
+    await page.getByLabel('Component 1 high').fill('17.5');
+    await page.getByLabel('Component 2 name').fill('Malaria rapid test');
+    await page.getByLabel('Component 2 value').fill('Negative');
+    await page.locator('#res-note').fill('Your hemoglobin is a little low. Please start the iron tablets.');
+    await page.getByRole('button', { name: 'Save and release to patient' }).click();
+    await expect(page.locator('.toast')).toContainText('released');
+    await page.locator('.result-head', { hasText: 'Complete blood count' }).click();
+    await expect(page.locator('.result-table')).toContainText('Low');
+    expect(errors).toEqual([]);
+
+    const patientPage = await (await browser.newContext()).newPage();
+    await patientPage.goto('/#results');
+    await patientPage.locator('#login-email').fill(PATIENT_EMAIL);
+    await patientPage.locator('#login-password').fill(PASSWORD);
+    await patientPage.locator('.signin-submit').click();
+    await patientPage.getByRole('button', { name: /Complete blood count/ }).click();
+    await expect(patientPage.locator('.result-table')).toContainText('Low');
+    await expect(patientPage.locator('.note')).toContainText('iron tablets');
   });
 });

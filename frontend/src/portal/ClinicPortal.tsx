@@ -6,9 +6,11 @@ import {
 import { Icon, IconName, Logo } from './icons';
 import {
   DateBlock, EmptyCard, Loading, PageTitle, dateOnly, errorText, fmt, greeting, longDate, shortDate, time, todayInAddis,
-  Conversation, ThreadList,
+  Conversation, ThreadList, flagLabel,
 } from './PatientPortal';
-import { Allergy, Condition, Medication, RefillRequest, Severity, ThreadSummary, portalApi } from './portalApi';
+import {
+  Allergy, ComponentInput, Condition, LabResult, Medication, RefillRequest, Severity, ThreadSummary, portalApi,
+} from './portalApi';
 import './portal.css';
 
 // The clinic side: doctors, front-desk staff and platform administrators.
@@ -379,7 +381,7 @@ function Register({ onDone }: { onDone: (id?: string) => void }) {
 function Chart({ patient, me, directory, isProvider, notify, back }: {
   patient: ClinicPatient; me: Provider | null; directory: Provider[]; isProvider: boolean; notify: (t: string) => void; back: () => void;
 }) {
-  const [tab, setTab] = useState<'overview' | 'record' | 'visits' | 'book' | 'sharing'>('overview');
+  const [tab, setTab] = useState<'overview' | 'record' | 'results' | 'visits' | 'book' | 'sharing'>('overview');
   const [data, setData] = useState<{ appointments: Appointment[]; encounters: Encounter[]; team: Provider[]; booking: Provider[]; staff: Staff[] } | null>(null);
   const [version, setVersion] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -414,7 +416,7 @@ function Chart({ patient, me, directory, isProvider, notify, back }: {
         }}>Invite to portal</button>}
     </section>
     <div className="tabs" role="tablist">
-      {([['overview', 'Overview'], ['record', 'Health record'], ['visits', 'Visits'], ['book', 'Book appointment'], ['sharing', 'Care team']] as const).map(([id, label]) =>
+      {([['overview', 'Overview'], ['record', 'Health record'], ['results', 'Results'], ['visits', 'Visits'], ['book', 'Book appointment'], ['sharing', 'Care team']] as const).map(([id, label]) =>
         <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>{label}</button>)}
     </div>
     {error && <div className="banner error" role="alert">{error}</div>}
@@ -435,6 +437,8 @@ function Chart({ patient, me, directory, isProvider, notify, back }: {
       </div>}
 
       {tab === 'record' && <HealthRecord patientId={patient.id} canWrite={isProvider} notify={notify} />}
+
+      {tab === 'results' && <Results patientId={patient.id} canWrite={isProvider} notify={notify} />}
 
       {tab === 'visits' && <div>
         {isProvider && <section className="card"><h2>Record a visit</h2>
@@ -476,6 +480,152 @@ function Chart({ patient, me, directory, isProvider, notify, back }: {
       </div>}
     </>}
   </div>;
+}
+
+/* --------------------------------- Results -------------------------------- */
+
+const blankRow = (): ComponentInput & { key: number } => ({ key: Math.random(), name: '', value: '', unit: '', low: null, high: null, abnormal: false });
+const nowLocal = () => {
+  const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+  return d.toISOString().slice(0, 16);
+};
+
+function Results({ patientId, canWrite, notify }: { patientId: string; canWrite: boolean; notify: (t: string) => void }) {
+  const [results, setResults] = useState<LabResult[] | null>(null);
+  const [version, setVersion] = useState(0);
+  const [entering, setEntering] = useState(false);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [error, setError] = useState('');
+  const reload = () => setVersion((v) => v + 1);
+  useEffect(() => {
+    const controller = new AbortController();
+    portalApi.results(patientId, controller.signal).then(setResults)
+      .catch((failure: unknown) => { if (!controller.signal.aborted) setError(errorText(failure)); });
+    return () => controller.abort();
+  }, [patientId, version]);
+  const waiting = results?.filter((r) => !r.released).length ?? 0;
+
+  return <div>
+    {error && <div className="banner error" role="alert">{error}</div>}
+    {canWrite && (entering
+      ? <ResultForm patientId={patientId} onCancel={() => setEntering(false)}
+        onSaved={(released) => { setEntering(false); notify(released ? 'Result saved and released to the patient.' : 'Result saved. Release it when you are ready.'); reload(); }} />
+      : <div className="actions"><button className="button primary" onClick={() => setEntering(true)}><Icon name="plus" size={20} />Enter a result</button></div>)}
+    {waiting > 0 && <p className="banner warn-banner">{waiting} result{waiting === 1 ? ' is' : 's are'} not visible to the patient yet.</p>}
+    {!results ? (!error && <Loading />) : results.length === 0 ? <EmptyCard icon="results" title="No results" text="Results entered for this patient appear here." />
+      : <div className="stack">{results.map((r) => <ResultCard key={r.id} patientId={patientId} result={r} canWrite={canWrite}
+        open={openId === r.id} toggle={() => setOpenId(openId === r.id ? null : r.id)} onChange={(text) => { notify(text); reload(); }} />)}</div>}
+  </div>;
+}
+
+function ResultCard({ patientId, result, canWrite, open, toggle, onChange }: {
+  patientId: string; result: LabResult; canWrite: boolean; open: boolean; toggle: () => void; onChange: (text: string) => void;
+}) {
+  const [releasing, setReleasing] = useState(false);
+  const [confirmError, setConfirmError] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const flagged = result.components.filter((c) => c.flag);
+  const act = async (work: () => Promise<unknown>, text: string) => {
+    setBusy(true); setError('');
+    try { await work(); onChange(text); } catch (failure) { setError(errorText(failure)); setBusy(false); }
+  };
+  return <section className="card result-card">
+    <button className="result-head" onClick={toggle} aria-expanded={open}>
+      <span className="grow"><strong>{result.name}</strong>
+        <span className="muted">Collected {shortDate(result.collectedAt)} at {time(result.collectedAt)} · {result.orderedBy}</span></span>
+      <span className="row-end">
+        {flagged.length > 0 && <span className="badge warn">{flagged.length} flagged</span>}
+        {result.status === 'PRELIMINARY' && <span className="badge">Preliminary</span>}
+        <span className={`badge ${result.released ? 'ok' : ''}`}>{result.released ? (result.isNew ? 'Released · not yet seen' : 'Seen by patient') : 'Not released'}</span>
+        <Icon name="chevron" /></span>
+    </button>
+    {open && <div className="result-body">
+      <table className="result-table"><thead><tr><th>Component</th><th>Value</th><th>Range</th></tr></thead>
+        <tbody>{result.components.map((c) => <tr key={c.name} className={c.flag ? 'flagged' : ''}>
+          <td>{c.name}</td><td><strong>{c.value} {c.unit}</strong>{c.flag && <span className="flag">{flagLabel(c.flag)}</span>}</td>
+          <td className="muted">{c.range ? `${c.range} ${c.unit}` : '—'}</td></tr>)}</tbody></table>
+      {result.note && <div className="note"><strong>Note to the patient</strong><p>{result.note}</p></div>}
+      {error && <p className="field-error" role="alert">{error}</p>}
+      {canWrite && releasing && <form className="form" onSubmit={(event) => { event.preventDefault();
+        void act(() => portalApi.releaseResult(patientId, result.id, String(new FormData(event.currentTarget).get('note')).trim()), 'Result released to the patient.'); }}>
+        <label htmlFor={`rn-${result.id}`}>Note to the patient (optional)</label>
+        <textarea id={`rn-${result.id}`} name="note" rows={3} maxLength={1000} defaultValue={result.note ?? ''} disabled={busy}
+          placeholder="Explain what the result means and what happens next." />
+        <div className="actions"><button className="button primary" disabled={busy}>{busy ? 'Releasing…' : 'Release to patient'}</button>
+          <button type="button" className="button" onClick={() => setReleasing(false)} disabled={busy}>Cancel</button></div>
+      </form>}
+      {canWrite && confirmError && <div className="danger-confirm" role="alertdialog" aria-label="Confirm entered in error">
+        <p>Mark this result as entered in error? It disappears from the record for everyone, including the patient. It stays in the database and the access log.</p>
+        <div className="actions"><button className="button danger" disabled={busy}
+          onClick={() => void act(() => portalApi.setResultStatus(patientId, result.id, 'ENTERED_IN_ERROR'), 'Result marked as entered in error.')}>Mark entered in error</button>
+          <button className="button" onClick={() => setConfirmError(false)} disabled={busy}>Keep it</button></div>
+      </div>}
+      {canWrite && !releasing && !confirmError && <div className="actions">
+        {!result.released && <button className="button primary" disabled={busy} onClick={() => setReleasing(true)}>Release to patient…</button>}
+        {result.status === 'PRELIMINARY' && <button className="button" disabled={busy}
+          onClick={() => void act(() => portalApi.setResultStatus(patientId, result.id, 'FINAL'), 'Result marked final.')}>Mark final</button>}
+        <button className="button danger" disabled={busy} onClick={() => setConfirmError(true)}>Entered in error…</button>
+      </div>}
+    </div>}
+  </section>;
+}
+
+function ResultForm({ patientId, onSaved, onCancel }: { patientId: string; onSaved: (released: boolean) => void; onCancel: () => void }) {
+  const [rows, setRows] = useState(() => [blankRow(), blankRow(), blankRow()]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const update = (key: number, change: Partial<ComponentInput>) => setRows((current) => current.map((r) => r.key === key ? { ...r, ...change } : r));
+  const number = (value: string) => value.trim() === '' ? null : Number(value.replace(',', '.'));
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    // Which save button was pressed.
+    const release = ((event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null)?.value === 'release';
+    const form = new FormData(event.currentTarget);
+    const components = rows.filter((r) => r.name.trim() || r.value.trim()).map(({ key: _key, ...r }) => ({ ...r, name: r.name.trim(), value: r.value.trim(), unit: r.unit.trim() }));
+    if (components.length === 0) { setError('Add at least one value.'); return; }
+    if (components.some((c) => !c.name || !c.value)) { setError('Each row needs a name and a value.'); return; }
+    if (components.some((c) => (c.low !== null && Number.isNaN(c.low)) || (c.high !== null && Number.isNaN(c.high)))) { setError('Ranges must be numbers.'); return; }
+    setBusy(true); setError('');
+    try {
+      await portalApi.recordResult(patientId, { name: String(form.get('name')).trim(), collectedAt: new Date(String(form.get('collected'))).toISOString(),
+        status: form.get('final') ? 'FINAL' : 'PRELIMINARY', components, note: String(form.get('note')).trim(), release });
+      onSaved(release);
+    } catch (failure) { setError(errorText(failure)); setBusy(false); }
+  }
+  return <section className="card"><h2>Enter a result</h2>
+    <form className="form" onSubmit={(event) => void submit(event)}>
+      <div className="two-col">
+        <div><label htmlFor="res-name">Test</label><input id="res-name" name="name" maxLength={120} required disabled={busy} placeholder="e.g. Complete blood count" /></div>
+        <div><label htmlFor="res-collected">Collected</label><input id="res-collected" name="collected" type="datetime-local" max={nowLocal()} defaultValue={nowLocal()} required disabled={busy} /></div>
+      </div>
+      <table className="entry-table"><thead><tr><th>Component</th><th>Value</th><th>Unit</th><th>Low</th><th>High</th><th>Abnormal</th><th /></tr></thead>
+        <tbody>{rows.map((r, index) => <tr key={r.key}>
+          <td><input aria-label={`Component ${index + 1} name`} value={r.name} maxLength={80} disabled={busy} onChange={(e) => update(r.key, { name: e.target.value })} /></td>
+          <td><input aria-label={`Component ${index + 1} value`} value={r.value} maxLength={40} disabled={busy} onChange={(e) => update(r.key, { value: e.target.value })} /></td>
+          <td><input aria-label={`Component ${index + 1} unit`} value={r.unit} maxLength={20} disabled={busy} onChange={(e) => update(r.key, { unit: e.target.value })} /></td>
+          <td><input aria-label={`Component ${index + 1} low`} inputMode="decimal" disabled={busy} onChange={(e) => update(r.key, { low: number(e.target.value) })} /></td>
+          <td><input aria-label={`Component ${index + 1} high`} inputMode="decimal" disabled={busy} onChange={(e) => update(r.key, { high: number(e.target.value) })} /></td>
+          <td className="center"><input type="checkbox" aria-label={`Component ${index + 1} abnormal`} checked={r.abnormal} disabled={busy}
+            title="For values that are not numbers, such as Positive" onChange={(e) => update(r.key, { abnormal: e.target.checked })} /></td>
+          <td><button type="button" className="icon-button" aria-label={`Remove row ${index + 1}`} disabled={busy || rows.length === 1}
+            onClick={() => setRows((current) => current.filter((x) => x.key !== r.key))}><Icon name="close" size={18} /></button></td>
+        </tr>)}</tbody></table>
+      <button type="button" className="link-button" disabled={busy || rows.length >= 50} onClick={() => setRows((current) => [...current, blankRow()])}>
+        <Icon name="plus" size={18} />Add a row</button>
+      <p className="hint">High and low flags are worked out from the range. Tick Abnormal for values that are not numbers, such as Positive.</p>
+      <label className="check"><input type="checkbox" name="final" disabled={busy} /> This is the final result</label>
+      <label htmlFor="res-note">Note to the patient (optional)</label>
+      <textarea id="res-note" name="note" rows={3} maxLength={1000} disabled={busy} placeholder="Explain what the result means and what happens next." />
+      {error && <p className="field-error" role="alert">{error}</p>}
+      <div className="actions">
+        <button className="button primary" name="action" value="release" disabled={busy}>Save and release to patient</button>
+        <button className="button" name="action" value="save" disabled={busy}>Save without releasing</button>
+        <button type="button" className="button" onClick={onCancel} disabled={busy}>Cancel</button>
+      </div>
+    </form>
+  </section>;
 }
 
 function Booking({ patient, providers, busy, book }: {

@@ -7,10 +7,15 @@ export interface AccessEvent {
   id: string; occurredAt: string; action: string; outcome: 'ALLOWED' | 'DENIED';
   actorEmail: string | null; actorRole: string | null; resourceId: string | null;
 }
-export interface ResultComponent { name: string; value: string; unit: string; range: string; flag: 'H' | 'L' | null }
+export interface ResultComponent { name: string; value: string; unit: string; range: string; flag: 'H' | 'L' | 'A' | null }
+export type ResultStatus = 'PRELIMINARY' | 'FINAL' | 'ENTERED_IN_ERROR';
 export interface LabResult {
-  id: string; name: string; collectedAt: string; orderedBy: string; status: 'FINAL' | 'PRELIMINARY';
-  isNew: boolean; note: string | null; components: ResultComponent[];
+  id: string; name: string; collectedAt: string; orderedBy: string; performedAt: string | null; status: ResultStatus;
+  released: boolean; releasedAt: string | null; isNew: boolean; note: string | null; components: ResultComponent[];
+}
+export interface ComponentInput { name: string; value: string; unit: string; low: number | null; high: number | null; abnormal: boolean }
+export interface RecordResult {
+  name: string; collectedAt: string; status: 'PRELIMINARY' | 'FINAL'; components: ComponentInput[]; note: string; release: boolean;
 }
 export interface Medication {
   id: string; name: string; dose: string; instructions: string; prescribedBy: string; startedOn: string; refillsLeft: number;
@@ -93,7 +98,14 @@ export const portalApi = {
   updateIdentifiers: async (patient: string, nationalId: string, phoneNumber: string) =>
     (await send(`${base(patient)}/identifiers`, 'PUT', { nationalId, phoneNumber })).json() as Promise<PatientSummary>,
   // Planned endpoints.
-  results: (patient: string, signal: AbortSignal) => planned<LabResult[]>(`${base(patient)}/results`, [], signal),
+  results: (patient: string, signal: AbortSignal) => read<LabResult[]>(`${base(patient)}/results`, signal),
+  result: (patient: string, result: string) => read<LabResult>(`${base(patient)}/results/${result}`),
+  recordResult: async (patient: string, body: RecordResult) =>
+    (await send(`${base(patient)}/results`, 'POST', body)).json() as Promise<LabResult>,
+  releaseResult: async (patient: string, result: string, note: string) =>
+    (await send(`${base(patient)}/results/${result}/release`, 'PUT', { note: note || null })).json() as Promise<LabResult>,
+  setResultStatus: async (patient: string, result: string, status: ResultStatus) =>
+    (await send(`${base(patient)}/results/${result}/status`, 'PUT', { status })).json() as Promise<LabResult>,
   medications: (patient: string, signal: AbortSignal) => planned<Medication[]>(`${base(patient)}/medications`, [], signal),
   allergies: (patient: string, signal: AbortSignal) => planned<Allergy[]>(`${base(patient)}/allergies`, [], signal),
   conditions: (patient: string, signal: AbortSignal) => planned<Condition[]>(`${base(patient)}/conditions`, [], signal),
