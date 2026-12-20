@@ -39,8 +39,8 @@ databaseChangeLog:
               - column: { name: name, type: VARCHAR(80), constraints: { nullable: false } }
               - column: { name: result_value, type: VARCHAR(40), constraints: { nullable: false } }
               - column: { name: unit, type: VARCHAR(20) }
-              - column: { name: low, type: NUMERIC(12,4) }
-              - column: { name: high, type: NUMERIC(12,4) }
+              - column: { name: low, type: "NUMERIC(12,4)" }
+              - column: { name: high, type: "NUMERIC(12,4)" }
               - column: { name: flag, type: VARCHAR(1) }
         - addPrimaryKey:
             tableName: lab_result_components
