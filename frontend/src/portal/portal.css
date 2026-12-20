@@ -375,3 +375,19 @@
   .portal .entry-table thead { display: none; }
   .portal .entry-table tr { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 }
+
+/* Billing */
+.portal .struck { text-decoration: line-through; color: var(--muted); }
+.portal .bill-row { flex-wrap: wrap; }
+.portal .inline-form { flex-basis: 100%; margin-top: 8px; }
+.portal .pay.sandbox { border: 2px dashed var(--warn); }
+.portal .receipt { max-width: 560px; }
+.portal .receipt-head { display: flex; gap: 12px; align-items: center; padding-bottom: 16px; border-bottom: 1px solid var(--line); margin-bottom: 16px; }
+.portal .receipt-head div { display: grid; }
+.portal .receipt dl { display: grid; grid-template-columns: max-content 1fr; gap: 8px 24px; margin: 0; }
+.portal .receipt dt { color: var(--muted); }
+.portal .receipt dd { margin: 0; }
+@media print {
+  .portal .portal-header, .portal .portal-footer, .portal .no-print, .portal .menu-drawer, .portal .toast { display: none !important; }
+  .portal .receipt { box-shadow: none; border: 1px solid #000; }
+}

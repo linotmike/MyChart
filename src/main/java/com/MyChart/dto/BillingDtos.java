@@ -1,0 +1,59 @@
+package com.MyChart.dto;
+
+import com.MyChart.models.Bill;
+import com.MyChart.models.BillStatus;
+import com.MyChart.models.PaymentMethod;
+import com.MyChart.models.PaymentStatus;
+import jakarta.validation.constraints.DecimalMax;
+import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Digits;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.UUID;
+
+public final class BillingDtos {
+    private BillingDtos() {}
+
+    public record CreateBillRequest(@NotBlank @Size(max = 200) String description,
+                                    @NotNull LocalDate serviceDate,
+                                    @NotNull LocalDate dueDate,
+                                    @NotNull @DecimalMin("1.00") @DecimalMax("1000000.00") @Digits(integer = 7, fraction = 2) BigDecimal amountEtb,
+                                    UUID facilityId) {
+    }
+
+    public record VoidBillRequest(@NotBlank @Size(max = 200) String reason) {
+    }
+
+    public record StartPaymentRequest(PaymentMethod method) {
+    }
+
+    public record SandboxOutcome(boolean success) {
+    }
+
+    public record BillResponse(UUID id, String description, String facility, LocalDate serviceDate, BigDecimal amountEtb,
+                               String currency, BillStatus status, LocalDate dueDate, String receipt, Instant paidAt,
+                               String voidReason, String pendingTxRef) {
+        public static BillResponse from(Bill bill, String pendingTxRef) {
+            return new BillResponse(bill.getId(), bill.getDescription(),
+                    bill.getFacility() == null ? bill.getIssuerName() : bill.getFacility().getName(), bill.getServiceDate(),
+                    etb(bill.getAmountSantim()), bill.getCurrency(), bill.getStatus(), bill.getDueDate(),
+                    bill.getReceiptNumber(), bill.getPaidAt(), bill.getVoidReason(), pendingTxRef);
+        }
+    }
+
+    /** {@code sandbox} means: show the in-app test checkout instead of leaving for the provider's page. */
+    public record PaymentStarted(String txRef, String checkoutUrl, boolean sandbox) {
+    }
+
+    public record PaymentState(String txRef, PaymentStatus status, String failureReason, UUID patientId, BillResponse bill) {
+    }
+
+    public static BigDecimal etb(long santim) {
+        return BigDecimal.valueOf(santim, 2);
+    }
+}

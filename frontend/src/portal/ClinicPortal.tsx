@@ -5,11 +5,11 @@ import {
 } from '../api';
 import { Icon, IconName, Logo } from './icons';
 import {
-  DateBlock, EmptyCard, Loading, PageTitle, dateOnly, errorText, fmt, greeting, longDate, shortDate, time, todayInAddis,
+  DateBlock, EmptyCard, Loading, PageTitle, birr, dateOnly, errorText, fmt, greeting, longDate, shortDate, time, todayInAddis,
   Conversation, ThreadList, flagLabel,
 } from './PatientPortal';
 import {
-  Allergy, ComponentInput, Condition, LabResult, Medication, RefillRequest, Severity, ThreadSummary, portalApi,
+  Allergy, Bill, ComponentInput, Condition, LabResult, Medication, RefillRequest, Severity, ThreadSummary, portalApi,
 } from './portalApi';
 import './portal.css';
 
@@ -381,7 +381,7 @@ function Register({ onDone }: { onDone: (id?: string) => void }) {
 function Chart({ patient, me, directory, isProvider, notify, back }: {
   patient: ClinicPatient; me: Provider | null; directory: Provider[]; isProvider: boolean; notify: (t: string) => void; back: () => void;
 }) {
-  const [tab, setTab] = useState<'overview' | 'record' | 'results' | 'visits' | 'book' | 'sharing'>('overview');
+  const [tab, setTab] = useState<'overview' | 'record' | 'results' | 'visits' | 'book' | 'billing' | 'sharing'>('overview');
   const [data, setData] = useState<{ appointments: Appointment[]; encounters: Encounter[]; team: Provider[]; booking: Provider[]; staff: Staff[] } | null>(null);
   const [version, setVersion] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -416,7 +416,7 @@ function Chart({ patient, me, directory, isProvider, notify, back }: {
         }}>Invite to portal</button>}
     </section>
     <div className="tabs" role="tablist">
-      {([['overview', 'Overview'], ['record', 'Health record'], ['results', 'Results'], ['visits', 'Visits'], ['book', 'Book appointment'], ['sharing', 'Care team']] as const).map(([id, label]) =>
+      {([['overview', 'Overview'], ['record', 'Health record'], ['results', 'Results'], ['visits', 'Visits'], ['book', 'Book appointment'], ['billing', 'Billing'], ['sharing', 'Care team']] as const).map(([id, label]) =>
         <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>{label}</button>)}
     </div>
     {error && <div className="banner error" role="alert">{error}</div>}
@@ -439,6 +439,8 @@ function Chart({ patient, me, directory, isProvider, notify, back }: {
       {tab === 'record' && <HealthRecord patientId={patient.id} canWrite={isProvider} notify={notify} />}
 
       {tab === 'results' && <Results patientId={patient.id} canWrite={isProvider} notify={notify} />}
+
+      {tab === 'billing' && <Billing patientId={patient.id} notify={notify} />}
 
       {tab === 'visits' && <div>
         {isProvider && <section className="card"><h2>Record a visit</h2>
@@ -626,6 +628,66 @@ function ResultForm({ patientId, onSaved, onCancel }: { patientId: string; onSav
       </div>
     </form>
   </section>;
+}
+
+/* --------------------------------- Billing -------------------------------- */
+
+function Billing({ patientId, notify }: { patientId: string; notify: (t: string) => void }) {
+  const [bills, setBills] = useState<Bill[] | null>(null);
+  const [version, setVersion] = useState(0);
+  const [voiding, setVoiding] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    const controller = new AbortController();
+    portalApi.bills(patientId, controller.signal).then(setBills)
+      .catch((failure: unknown) => { if (!controller.signal.aborted) setError(errorText(failure)); });
+    return () => controller.abort();
+  }, [patientId, version]);
+  const today = todayInAddis();
+  const inDays = (days: number) => { const d = new Date(`${today}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + days); return d.toISOString().slice(0, 10); };
+  const act = async (work: () => Promise<unknown>, text: string, after?: () => void) => {
+    setBusy(true); setError('');
+    try { await work(); notify(text); after?.(); setVersion((v) => v + 1); } catch (failure) { setError(errorText(failure)); } finally { setBusy(false); }
+  };
+  const due = (bills ?? []).filter((b) => b.status === 'DUE').reduce((sum, b) => sum + b.amountEtb, 0);
+
+  return <div className="summary-grid">
+    <section className="card"><h2>New bill</h2>
+      <form className="form" onSubmit={(event) => { event.preventDefault(); const form = event.currentTarget; const f = new FormData(form);
+        void act(() => portalApi.createBill(patientId, { description: String(f.get('description')).trim(), serviceDate: String(f.get('service')),
+          dueDate: String(f.get('due')), amountEtb: String(f.get('amount')).trim() }), 'Bill created. The patient was notified.', () => form.reset()); }}>
+        <label htmlFor="bill-desc">Description</label>
+        <input id="bill-desc" name="description" maxLength={200} required disabled={busy} placeholder="e.g. Office visit and lipid panel" />
+        <div className="two-col">
+          <div><label htmlFor="bill-amount">Amount (ETB)</label>
+            <input id="bill-amount" name="amount" inputMode="decimal" pattern="\d{1,7}(\.\d{1,2})?" required disabled={busy} placeholder="600.00" /></div>
+          <div><label htmlFor="bill-service">Service date</label>
+            <input id="bill-service" name="service" type="date" max={today} defaultValue={today} required disabled={busy} /></div>
+          <div><label htmlFor="bill-due">Due date</label>
+            <input id="bill-due" name="due" type="date" min={today} defaultValue={inDays(30)} required disabled={busy} /></div>
+        </div>
+        {error && <p className="field-error" role="alert">{error}</p>}
+        <div className="actions"><button className="button primary" disabled={busy}>Create bill</button></div>
+      </form>
+    </section>
+    <section className="card list-card"><div className="card-head pad"><h2>Statements</h2><span className="muted">Due {birr.format(due)}</span></div>
+      {!bills ? <Loading /> : bills.length === 0 ? <p className="muted pad pad-bottom">No bills yet.</p> : <ul className="rows">{bills.map((b) => <li key={b.id} className="bill-row">
+        <span><strong>{b.description}</strong><span className="muted">Service {dateOnly(b.serviceDate)} · {b.status === 'PAID' && b.paidAt ? `Paid ${shortDate(b.paidAt)} · ${b.receipt}`
+          : b.status === 'VOID' ? `Voided: ${b.voidReason}` : `Due ${dateOnly(b.dueDate)}`}</span></span>
+        <span className="row-end"><strong className={b.status === 'VOID' ? 'struck' : ''}>{birr.format(b.amountEtb)}</strong>
+          <span className={`badge ${b.status === 'PAID' ? 'ok' : b.status === 'DUE' ? 'warn' : ''}`}>{b.status === 'DUE' ? (b.pendingTxRef ? 'Paying' : 'Due') : title(b.status)}</span>
+          {b.status === 'DUE' && !b.pendingTxRef && voiding !== b.id && <button className="button small danger" disabled={busy} onClick={() => setVoiding(b.id)}>Void…</button>}</span>
+        {voiding === b.id && <form className="form inline-form" onSubmit={(event) => { event.preventDefault();
+          void act(() => portalApi.voidBill(patientId, b.id, String(new FormData(event.currentTarget).get('reason')).trim()), 'Bill voided.', () => setVoiding(null)); }}>
+          <label htmlFor={`void-${b.id}`}>Reason (the patient sees this)</label>
+          <input id={`void-${b.id}`} name="reason" maxLength={200} required disabled={busy} placeholder="e.g. Entered twice" />
+          <div className="actions"><button className="button danger" disabled={busy}>Void bill</button>
+            <button type="button" className="button" onClick={() => setVoiding(null)} disabled={busy}>Cancel</button></div>
+        </form>}
+      </li>)}</ul>}
+    </section>
+  </div>;
 }
 
 function Booking({ patient, providers, busy, book }: {

@@ -583,8 +583,8 @@ function Medications({ patient, medications, refills, refresh, notify }: {
 
 const METHODS: { id: PaymentMethod; name: string; hint: string }[] = [
   { id: 'TELEBIRR', name: 'telebirr', hint: 'Pay from your telebirr wallet' },
-  { id: 'CHAPA', name: 'Chapa', hint: 'Bank card, bank account or other wallets' },
   { id: 'CBE_BIRR', name: 'CBE Birr', hint: 'Commercial Bank of Ethiopia mobile money' },
+  { id: 'CARD', name: 'Card or bank', hint: 'Visa, Mastercard or bank transfer' },
 ];
 
 function Billing({ patient, bills, refresh, notify }: {
@@ -592,47 +592,113 @@ function Billing({ patient, bills, refresh, notify }: {
 }) {
   const [paying, setPaying] = useState<Bill | null>(null);
   const [method, setMethod] = useState<PaymentMethod>('TELEBIRR');
+  const [sandbox, setSandbox] = useState<{ bill: Bill; txRef: string } | null>(null);
+  const [receipt, setReceipt] = useState<Bill | null>(null);
+  const [checking, setChecking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const due = bills.filter((b) => b.status === 'DUE');
   const balance = due.reduce((sum, b) => sum + b.amountEtb, 0);
+  const pendingRefs = bills.map((b) => b.pendingTxRef).filter((ref): ref is string => !!ref).join(',');
+
+  // Back from the payment page (or reopening Billing): ask the server, which asks the payment provider.
+  useEffect(() => {
+    if (!pendingRefs) return;
+    let canceled = false;
+    setChecking(true);
+    Promise.all(pendingRefs.split(',').map((ref) => portalApi.checkPayment(ref).catch(() => null))).then((states) => {
+      if (canceled) return;
+      setChecking(false);
+      const paid = states.filter((state) => state?.status === 'SUCCEEDED');
+      if (paid.length) { notify(`Payment received. Receipt ${paid.map((p) => p!.bill.receipt).join(', ')}.`); refresh(); }
+      else if (states.some((state) => state?.status === 'FAILED')) refresh();
+    });
+    return () => { canceled = true; };
+  }, [pendingRefs, notify, refresh]);
 
   async function pay() {
     if (!paying) return;
     setBusy(true); setError('');
     try {
-      const receipt = await portalApi.pay(patient.id, paying.id, method);
-      setPaying(null); notify(`Payment received. Receipt ${receipt.receipt ?? ''}`.trim()); refresh();
+      const started = await portalApi.startPayment(patient.id, paying.id, method);
+      if (started.sandbox) { setSandbox({ bill: paying, txRef: started.txRef }); setPaying(null); setBusy(false); return; }
+      window.location.assign(started.checkoutUrl);
+    } catch (failure) { setError(errorText(failure)); setBusy(false); }
+  }
+
+  async function finishSandbox(success: boolean) {
+    if (!sandbox) return;
+    setBusy(true); setError('');
+    try {
+      const state = await portalApi.completeSandbox(sandbox.txRef, success);
+      setSandbox(null);
+      notify(state.status === 'SUCCEEDED' ? `Payment received. Receipt ${state.bill.receipt}.` : 'The payment was not completed. Nothing was charged.');
+      refresh();
     } catch (failure) { setError(errorText(failure)); } finally { setBusy(false); }
   }
 
+  if (receipt) return <Receipt patient={patient} bill={receipt} back={() => setReceipt(null)} />;
+
   return <div>
     <PageTitle title="Billing" icon="billing" />
+    {checking && <p className="banner" role="status">Checking your payment with the payment provider…</p>}
     <section className="card balance">
       <div><p className="card-label">Amount due</p><p className="big">{birr.format(balance)}</p>
         <p className="muted">{due.length === 0 ? 'You have no bills to pay.' : `${due.length} bill${due.length > 1 ? 's' : ''} · next due ${dateOnly(due[0]!.dueDate)}`}</p></div>
-      {due[0] && <button className="button primary" onClick={() => setPaying(due[0]!)}>Pay now</button>}
+      {due[0] && !paying && !sandbox && <button className="button primary" onClick={() => setPaying(due[0]!)}>Pay now</button>}
     </section>
     {paying && <section className="card form pay" aria-labelledby="pay-title">
       <h2 id="pay-title">Pay {birr.format(paying.amountEtb)}</h2>
       <p className="muted">{paying.description} · {paying.facility}</p>
-      <fieldset><legend>Payment method</legend>
+      <fieldset><legend>How would you like to pay?</legend>
         {METHODS.map((m) => <label key={m.id} className={`method${method === m.id ? ' selected' : ''}`}>
           <input type="radio" name="method" value={m.id} checked={method === m.id} onChange={() => setMethod(m.id)} />
           <span><strong>{m.name}</strong><span className="muted">{m.hint}</span></span></label>)}
       </fieldset>
+      <p className="hint">You'll finish paying on Chapa's secure page, then come back here. MyChart never sees your PIN or card number.</p>
       {error && <p className="field-error" role="alert">{error}</p>}
       <div className="actions"><button className="button primary" disabled={busy} onClick={() => void pay()}>
-        {busy ? 'Waiting for confirmation…' : `Pay with ${METHODS.find((m) => m.id === method)!.name}`}</button>
+        {busy ? 'Opening the payment page…' : 'Continue to payment'}</button>
         <button className="button" disabled={busy} onClick={() => setPaying(null)}>Cancel</button></div>
+    </section>}
+    {sandbox && <section className="card form pay sandbox" aria-labelledby="sandbox-title">
+      <p className="badge warn">Test payment</p>
+      <h2 id="sandbox-title">Test checkout: {birr.format(sandbox.bill.amountEtb)}</h2>
+      <p className="muted">This server uses the payment sandbox, so no real money moves. In production this step happens on Chapa's page.</p>
+      {error && <p className="field-error" role="alert">{error}</p>}
+      <div className="actions"><button className="button primary" disabled={busy} onClick={() => void finishSandbox(true)}>Approve test payment</button>
+        <button className="button" disabled={busy} onClick={() => void finishSandbox(false)}>Decline</button></div>
     </section>}
     {bills.length === 0 ? <EmptyCard icon="billing" title="No bills" text="Bills from your visits appear here, and you can pay them by mobile money." />
       : <section className="card list-card"><h2 className="pad">Statements</h2><ul className="rows">{bills.map((b) => <li key={b.id}>
-        <span><strong>{b.description}</strong><span className="muted">{b.facility} · Service date {dateOnly(b.serviceDate)}</span></span>
-        <span className="row-end"><strong>{birr.format(b.amountEtb)}</strong>
-          {b.status === 'PAID' ? <span className="badge ok">Paid{b.receipt ? ` · ${b.receipt}` : ''}</span>
-            : <button className="button small" onClick={() => setPaying(b)}>Pay</button>}</span>
+        <span><strong>{b.description}</strong><span className="muted">{b.facility} · Service date {dateOnly(b.serviceDate)}
+          {b.status === 'VOID' && b.voidReason ? ` · Canceled: ${b.voidReason}` : ''}</span></span>
+        <span className="row-end"><strong className={b.status === 'VOID' ? 'struck' : ''}>{birr.format(b.amountEtb)}</strong>
+          {b.status === 'PAID' ? <button className="button small" onClick={() => setReceipt(b)}>Receipt {b.receipt}</button>
+            : b.status === 'VOID' ? <span className="badge">Canceled</span>
+              : b.pendingTxRef ? <span className="badge warn">Payment in progress</span>
+                : <button className="button small" disabled={!!sandbox} onClick={() => { setPaying(b); setError(''); }}>Pay</button>}</span>
       </li>)}</ul></section>}
+  </div>;
+}
+
+function Receipt({ patient, bill, back }: { patient: PatientSummary; bill: Bill; back: () => void }) {
+  return <div>
+    <div className="page-title no-print"><button className="back" onClick={back} aria-label="Back to billing"><Icon name="back" /></button>
+      <span className="page-icon"><Icon name="billing" size={26} /></span><h1>Receipt</h1>
+      <button className="button push" onClick={() => window.print()}>Print</button></div>
+    <section className="card receipt">
+      <div className="receipt-head"><Logo /><div><strong>MyChart Ethiopia</strong><span className="muted">Payment receipt</span></div></div>
+      <dl>
+        <dt>Receipt number</dt><dd>{bill.receipt}</dd>
+        <dt>Paid on</dt><dd>{bill.paidAt ? `${longDate(bill.paidAt)} at ${time(bill.paidAt)}` : '—'}</dd>
+        <dt>Patient</dt><dd>{patient.givenName} {patient.familyName}</dd>
+        <dt>For</dt><dd>{bill.description}</dd>
+        <dt>Provider</dt><dd>{bill.facility}</dd>
+        <dt>Service date</dt><dd>{dateOnly(bill.serviceDate)}</dd>
+        <dt>Amount paid</dt><dd><strong>{birr.format(bill.amountEtb)}</strong></dd>
+      </dl>
+    </section>
   </div>;
 }
 

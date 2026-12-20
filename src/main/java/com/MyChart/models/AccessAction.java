@@ -40,5 +40,10 @@ public enum AccessAction {
     RESULT_VIEW,
     RESULT_RECORD,
     RESULT_RELEASE,
-    RESULT_UPDATE
+    RESULT_UPDATE,
+    BILL_LIST,
+    BILL_CREATE,
+    BILL_VOID,
+    PAYMENT_START,
+    PAYMENT_CHECK
 }
