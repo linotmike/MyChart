@@ -1,0 +1,47 @@
+databaseChangeLog:
+  - changeSet:
+      id: 27-lab-results
+      author: mychart
+      comment: Lab results. A result reaches the patient only once a provider releases it.
+      changes:
+        - createTable:
+            tableName: lab_results
+            columns:
+              - column: { name: id, type: UUID, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: patient_id, type: UUID, constraints: { nullable: false, foreignKeyName: fk_results_patient, references: patients(id) } }
+              - column: { name: name, type: VARCHAR(120), constraints: { nullable: false } }
+              - column: { name: collected_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+              - column: { name: status, type: VARCHAR(20), constraints: { nullable: false } }
+              - column: { name: ordered_by_provider_id, type: UUID, constraints: { nullable: false, foreignKeyName: fk_results_provider, references: providers(id) } }
+              - column: { name: performing_facility_id, type: UUID, constraints: { nullable: true, foreignKeyName: fk_results_facility, references: facilities(id) } }
+              - column: { name: note, type: VARCHAR(1000) }
+              - column: { name: released_at, type: TIMESTAMP WITH TIME ZONE }
+              - column: { name: released_by_provider_id, type: UUID, constraints: { nullable: true, foreignKeyName: fk_results_released_by, references: providers(id) } }
+              - column: { name: patient_viewed_at, type: TIMESTAMP WITH TIME ZONE }
+              - column: { name: recorded_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+              - column: { name: updated_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+        - createIndex:
+            tableName: lab_results
+            indexName: idx_results_patient
+            columns:
+              - column: { name: patient_id }
+              - column: { name: collected_at }
+  - changeSet:
+      id: 28-lab-result-components
+      author: mychart
+      comment: The measured values of a result, in report order.
+      changes:
+        - createTable:
+            tableName: lab_result_components
+            columns:
+              - column: { name: result_id, type: UUID, constraints: { nullable: false, foreignKeyName: fk_components_result, references: lab_results(id) } }
+              - column: { name: position, type: INT, constraints: { nullable: false } }
+              - column: { name: name, type: VARCHAR(80), constraints: { nullable: false } }
+              - column: { name: result_value, type: VARCHAR(40), constraints: { nullable: false } }
+              - column: { name: unit, type: VARCHAR(20) }
+              - column: { name: low, type: NUMERIC(12,4) }
+              - column: { name: high, type: NUMERIC(12,4) }
+              - column: { name: flag, type: VARCHAR(1) }
+        - addPrimaryKey:
+            tableName: lab_result_components
+            columnNames: result_id, position
