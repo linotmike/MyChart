@@ -20,7 +20,7 @@ import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/v1/patients/{patientId}/appointments")
-@Profile("local")
+@Profile({"local", "prod"})
 public class AppointmentController {
 
     private final AppointmentService appointmentService;

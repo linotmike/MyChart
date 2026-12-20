@@ -174,3 +174,22 @@ jobs:
             backend.log
             frontend.log
           retention-days: 14
+
+  docker:
+    name: Production image builds
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the production image
+        run: docker build --tag mychart:ci .
+      - name: The image refuses to start with development settings
+        run: |
+          set +e
+          docker run --rm -e MYCHART_DB_URL=jdbc:postgresql://127.0.0.1:1/none -e MYCHART_DB_USER=x -e MYCHART_DB_PASSWORD=x \
+            -e MYCHART_FRONTEND_URL=http://insecure.example -e MYCHART_PAYMENTS_PROVIDER=sandbox mychart:ci > run.log 2>&1
+          code=$?
+          set -e
+          tail -n 40 run.log
+          test "$code" -ne 0
+          grep -q "MyChart cannot start in production" run.log

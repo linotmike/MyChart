@@ -40,12 +40,11 @@ public class EmailService {
         SimpleMailMessage message = new SimpleMailMessage();
         message.setFrom(from);
         message.setTo(to);
-        message.setSubject("Your MyChart invitation");
-        message.setText("You have been invited to MyChart.\n\nAccept your invitation:\n"
+        message.setSubject("Your MyChart Ethiopia invitation");
+        message.setText("You have been invited to MyChart Ethiopia.\n\nAccept your invitation:\n"
                 + frontend + "#invite=" + token + "\n\nThis single-use link expires at " + expiresAt
                 + " (UTC). Enter this email address when accepting. For an existing account, use its current password."
-                + "\n\nDo not forward this link. If you did not expect an invitation, ignore this email."
-                + "\n\nThis local prototype must only be used with synthetic data.");
+                + "\n\nDo not forward this link. If you did not expect an invitation, ignore this email.");
         sender.send(message);
     }
 

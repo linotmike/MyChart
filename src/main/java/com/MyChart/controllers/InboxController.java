@@ -11,7 +11,7 @@ import java.util.List;
 
 /** The signed-in provider's work queue. */
 @RestController
-@Profile("local")
+@Profile({"local", "prod"})
 @RequestMapping("/api/v1/inbox")
 public class InboxController {
     private final ClinicalRecordService records;

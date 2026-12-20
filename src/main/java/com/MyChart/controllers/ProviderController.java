@@ -30,7 +30,7 @@ import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/v1/providers")
-@Profile("local")
+@Profile({"local", "prod"})
 @Validated
 public class ProviderController {
 

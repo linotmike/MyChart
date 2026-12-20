@@ -1,0 +1,164 @@
+# MyChart Ethiopia: production runbook
+
+How to deploy, run, back up and recover MyChart Ethiopia. Written for whoever is on call. Commands assume
+the single-server stack in `deploy/` (Docker Compose); adapt them for Kubernetes or a managed database.
+
+## 1. What runs where
+
+| Part | What it is | Notes |
+|---|---|---|
+| `app` | One Spring Boot container: the API and the web app | Profile `prod`. Port 8080, inside the Docker network only |
+| `db` | PostgreSQL 16 | Data in the `db-data` volume. Schema managed by Liquibase on app start |
+| `caddy` | Reverse proxy | Gets and renews the HTTPS certificate for `MYCHART_DOMAIN` automatically |
+| `backup` | `pg_dump` every night at 01:00 Addis Ababa time | Files in `deploy/backups/` on the host |
+| Chapa | Payment provider (outside) | Calls `https://<domain>/api/v1/payments/webhook` |
+| AfroMessage | SMS provider (outside) | Called by the app's background job |
+| SMTP server | Email (outside) | Invitations, password resets, alerts |
+
+**Run exactly one `app` instance.** Sign-in sessions and the per-address sign-in limit are kept in memory, and
+background jobs (reminders, sending texts) must run once. Scaling out needs shared sessions (Spring Session
+JDBC) and `MYCHART_JOBS_ENABLED=true` on only one instance.
+
+## 2. First deployment
+
+1. **Server:** Linux with Docker and the Compose plugin, ports 80 and 443 open, and a DNS `A` record for the
+   domain pointing at it. 2 vCPU and 4 GB RAM is enough to start.
+2. **Code:** `git clone https://github.com/linotmike/MyChart.git && cd MyChart/deploy`
+3. **Settings:** `cp .env.example .env`, then fill in every value (section 3). Use `openssl rand -base64 32` for
+   the database password. `chmod 600 .env`.
+4. **First administrator:** set `MYCHART_BOOTSTRAP_EMAIL` and a strong `MYCHART_BOOTSTRAP_PASSWORD` (at least
+   12 characters).
+5. **Start:** `docker compose up -d --build`. The first build takes several minutes.
+6. **Check:** `docker compose logs app | tail -50` should show no `cannot start in production`.
+   `curl -fsS https://<domain>/actuator/health/readiness` should print `{"status":"UP"}`.
+7. **Sign in** at `https://<domain>` as the administrator, then **remove** both `MYCHART_BOOTSTRAP_*` values from
+   `.env` and run `docker compose up -d` again.
+8. **Payments:** in the Chapa dashboard, set the webhook URL to `https://<domain>/api/v1/payments/webhook` and the
+   webhook secret to the same value as `CHAPA_WEBHOOK_SECRET`. Make one small real payment and check it shows as
+   paid with a receipt.
+9. **Texts:** turn on text alerts for a test patient and check the confirmation text arrives (within about a
+   minute). Then check **Personal Information → Texts we sent you** shows it as Sent.
+10. **Backups:** run the restore drill (section 5) once before real patients are added.
+
+The app refuses to start in production with unsafe settings. The log names the setting, for example:
+sandbox payments, a non-https address, or missing email.
+
+## 3. Settings
+
+All settings are environment variables in `deploy/.env`.
+
+| Variable | Required | Meaning |
+|---|---|---|
+| `MYCHART_DOMAIN` | yes | Host name for the HTTPS certificate, such as `mychart.example.et` |
+| `MYCHART_FRONTEND_URL` | yes | `https://` + domain. Used in email links |
+| `MYCHART_DB_USER`, `MYCHART_DB_PASSWORD` | yes | Database login (the compose file creates the database) |
+| `MYCHART_SMTP_HOST`, `MYCHART_SMTP_PORT`, `MYCHART_SMTP_USERNAME`, `MYCHART_SMTP_PASSWORD`, `MYCHART_MAIL_FROM` | yes | Outgoing email. STARTTLS is required |
+| `MYCHART_PAYMENTS_PROVIDER` | yes | Must be `chapa` in production |
+| `CHAPA_SECRET_KEY`, `CHAPA_WEBHOOK_SECRET` | yes | From the Chapa dashboard. A `CHASECK_TEST-` key works for a staging server |
+| `MYCHART_SMS_PROVIDER` | yes | `afromessage`, or `log` to record texts without sending them |
+| `AFROMESSAGE_TOKEN`, `AFROMESSAGE_IDENTIFIER_ID`, `AFROMESSAGE_SENDER` | with AfroMessage | From the AfroMessage account. Check the adapter against the account before launch |
+| `MYCHART_JOBS_ENABLED` | no (true) | Background jobs. True on exactly one instance |
+| `MYCHART_BOOTSTRAP_EMAIL`, `MYCHART_BOOTSTRAP_PASSWORD` | first start only | Creates the first administrator if none exists |
+| `BACKUP_KEEP_DAYS` | no (14) | Nightly backups kept on the server |
+
+**Secrets:** never commit `.env`. Rotating the database password means changing it in PostgreSQL
+(`ALTER ROLE`) and in `.env`, then restarting `app`. Rotating Chapa or AfroMessage keys means changing them in
+the provider's dashboard and in `.env`, then restarting `app`.
+
+## 4. Upgrading and rolling back
+
+```bash
+cd MyChart && git fetch && git checkout <release-tag>
+cd deploy && docker compose up -d --build app
+docker compose logs -f app   # Liquibase applies new changesets on start
+```
+
+- **Before every upgrade, take a backup** (section 5, manual backup). Database changes are forward-only.
+- **Rollback without schema changes** (the release notes say "no database changes"): check out the previous
+  tag and run `docker compose up -d --build app`.
+- **Rollback with schema changes:** stop `app`, restore the backup taken before the upgrade (section 5), then
+  start the previous version. Anything written after the backup is lost, so prefer fixing forward.
+- Expect a few seconds of downtime while `app` restarts. Signed-in users have to sign in again (sessions are
+  in memory).
+
+## 5. Backups and restore
+
+Nightly dumps land in `deploy/backups/mychart-YYYYMMDD-HHMMSS.dump` (PostgreSQL custom format).
+**Copy them off the server every day**, for example with `rclone` or `rsync` to another site. A backup on the
+same disk does not survive losing the server. Backups contain health records: encrypt them at rest and
+restrict who can read them.
+
+Manual backup:
+
+```bash
+docker compose exec -T db pg_dump -U "$MYCHART_DB_USER" --format=custom mychart > backups/manual-$(date -u +%Y%m%d-%H%M).dump
+```
+
+Restore (replaces all current data):
+
+```bash
+docker compose stop app
+docker compose exec -T db dropdb -U "$MYCHART_DB_USER" mychart
+docker compose exec -T db createdb -U "$MYCHART_DB_USER" mychart
+docker compose exec -T db pg_restore -U "$MYCHART_DB_USER" -d mychart --no-owner < backups/<file>.dump
+docker compose start app
+```
+
+**Restore drill (monthly):** restore the latest backup into a scratch server or a second database, start an
+`app` against it, sign in, and open a patient. Write down the date and how long it took.
+
+## 6. Monitoring
+
+- **Health:** `GET /actuator/health/liveness` (the process is up) and `GET /actuator/health/readiness` (the
+  database answers). Point an uptime monitor at readiness every minute and alert after 3 failures.
+- **Logs:** `docker compose logs app`. Things worth alerting on:
+  - `BACKUP FAILED` (from `backup`)
+  - `was confirmed by the gateway with a different amount`: a payment needs checking
+  - `succeeded for a bill that is already`: a double payment that must be refunded in Chapa
+  - `Text message ... not sent`, repeated: check the AfroMessage balance and token
+  - `Password reset email could not be sent` and `Notice email could not be sent`: check SMTP
+- **Disk:** keep at least 20% free for the database volume and backups.
+
+## 7. Common incidents
+
+| Symptom | What to do |
+|---|---|
+| A patient is locked out ("Too many failed sign-in attempts") | It clears after 15 minutes, or immediately when they reset their password. No admin action needed |
+| Many patients locked out at once | Likely password guessing. Check the access pattern in the logs; consider blocking the address at the firewall |
+| A patient paid but the bill still shows as due | Ask them to open **Billing** again (it re-checks with Chapa). If it still shows due, look up the `tx_ref` in Chapa. The bill is marked paid only when Chapa confirms the same amount |
+| Texts not arriving | Check **Texts we sent you** for the status, then the AfroMessage dashboard (balance, sender name approval) |
+| Emails not arriving | Check SMTP credentials and the provider's sending limits. Invitations and resets can be sent again |
+| The site is down | `docker compose ps`; `docker compose logs --tail=200 app db caddy`; check disk space; `docker compose up -d` |
+| A suspected account compromise | Have the person reset their password (this ends the lockout and changes the password). Review their record's **access log** with them |
+
+## 8. Security checklist
+
+- HTTPS only (Caddy). The app sends HSTS, CSP, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy:
+  no-referrer` and a Permissions-Policy.
+- Session cookies are `HttpOnly`, `Secure` and `SameSite=Strict`, and expire after 15 minutes idle.
+- Sign-in lockout: 5 wrong passwords lock an account for 15 minutes.
+- Payment webhooks are HMAC-checked and only trigger a verification with Chapa.
+- Health endpoints show only `UP`/`DOWN`. No other actuator endpoints are exposed.
+- Only ports 80 and 443 are open. The database is not reachable from outside the Docker network.
+- Keep the server patched (`unattended-upgrades`), and rebuild the image monthly for base-image updates.
+
+## 9. Data protection
+
+MyChart processes health data, which is sensitive personal data under Ethiopia's Personal Data Protection
+Proclamation No. 1321/2024 (in force since 24 July 2024, enforced by the Ethiopian Communications Authority).
+
+**Hosting location matters.** The Proclamation requires personal data collected in Ethiopia to be stored on
+servers in Ethiopia, and allows transfers abroad only under conditions. Plan to run the server, the database
+and the backups in an Ethiopian data center, and check where the email and SMS providers process data. Confirm
+this with a lawyer before choosing a host.
+
+Before launch, with legal advice:
+
+- register as a data controller where required, and appoint a responsible person
+- publish a privacy notice that covers family access, text messages, payments (Chapa) and email
+- agree data-processing terms with the hosting, email, SMS and payment providers
+- set retention periods for records, access logs and backups
+- have a breach-response plan: who decides, who notifies the authority and patients, and how quickly
+
+Patients can already see who opened their record (**Access log**), every text sent to them, and who has family
+access. Records are never deleted by the app: corrections mark entries as entered in error.

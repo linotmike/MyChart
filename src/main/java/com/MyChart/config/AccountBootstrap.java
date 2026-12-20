@@ -10,15 +10,19 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 
 @Component
-@Profile("local")
-public class LocalAccountBootstrap implements ApplicationRunner {
+/**
+ * Creates the first platform administrator from {@code MYCHART_BOOTSTRAP_EMAIL} and {@code MYCHART_BOOTSTRAP_PASSWORD},
+ * if no administrator exists yet. Remove both variables once the administrator has signed in.
+ */
+@Profile({"local", "prod"})
+public class AccountBootstrap implements ApplicationRunner {
 
-    private static final Logger logger = LoggerFactory.getLogger(LocalAccountBootstrap.class);
+    private static final Logger logger = LoggerFactory.getLogger(AccountBootstrap.class);
     private final AccountService accountService;
     private final String email;
     private final String password;
 
-    public LocalAccountBootstrap(
+    public AccountBootstrap(
             AccountService accountService,
             @Value("${MYCHART_BOOTSTRAP_EMAIL:}") String email,
             @Value("${MYCHART_BOOTSTRAP_PASSWORD:}") String password
@@ -37,6 +41,6 @@ public class LocalAccountBootstrap implements ApplicationRunner {
             throw new IllegalStateException("Both bootstrap email and password must be supplied");
         }
         accountService.provisionPlatformAdministrator(email, password);
-        logger.info("Initial local platform administrator provisioned; remove bootstrap environment variables");
+        logger.info("Initial platform administrator ready; remove the bootstrap environment variables");
     }
 }
