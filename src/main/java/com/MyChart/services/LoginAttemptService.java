@@ -1,6 +1,7 @@
 package com.MyChart.services;
 
 import com.MyChart.repositories.AccountRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -37,6 +38,7 @@ public class LoginAttemptService {
     private final Map<String, Deque<Instant>> unknownEmails = new ConcurrentHashMap<>();
     private final Map<String, Deque<Instant>> addresses = new ConcurrentHashMap<>();
 
+    @Autowired
     public LoginAttemptService(AccountRepository accounts) {
         this(accounts, Clock.systemUTC());
     }
