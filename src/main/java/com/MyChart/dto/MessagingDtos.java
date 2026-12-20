@@ -26,7 +26,7 @@ public final class MessagingDtos {
         public static ThreadSummary from(MessageThread thread, boolean patientSide, String lastBody) {
             String preview = lastBody == null ? "" : lastBody.length() > 120 ? lastBody.substring(0, 117) + "…" : lastBody;
             return new ThreadSummary(thread.getId(), thread.getSubject(), thread.getPatient().getId(),
-                    patientName(thread), thread.getProvider().getId(), thread.getProvider().getDisplayName(),
+                    nameOf(thread), thread.getProvider().getId(), thread.getProvider().getDisplayName(),
                     thread.getLastMessageAt(), thread.unreadFor(patientSide), preview);
         }
     }
@@ -35,7 +35,7 @@ public final class MessagingDtos {
         public static MessageResponse from(Message message) {
             MessageThread thread = message.getThread();
             return new MessageResponse(message.getId(), message.isFromPatient(),
-                    message.isFromPatient() ? patientName(thread) : thread.getProvider().getDisplayName(),
+                    message.isFromPatient() ? nameOf(thread) : thread.getProvider().getDisplayName(),
                     message.getBody(), message.getSentAt());
         }
     }
@@ -44,7 +44,7 @@ public final class MessagingDtos {
                                String providerName, boolean canReply, List<MessageResponse> messages) {
     }
 
-    static String patientName(MessageThread thread) {
+    static String nameOf(MessageThread thread) {
         return thread.getPatient().getGivenName() + " " + thread.getPatient().getFamilyName();
     }
 }
