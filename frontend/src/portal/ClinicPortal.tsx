@@ -74,12 +74,12 @@ export function ClinicPortal({ session, onSignOut }: { session: Session; onSignO
     <a className="skip" href="#clinic-main">Skip to main content</a>
     <header className="portal-header">
       <div className="portal-header-inner">
-        <button className="menu-button" onClick={() => setMenuOpen(true)} aria-expanded={menuOpen}><Icon name="menu" /><span>Menu</span></button>
+        <button className="menu-button" aria-label="Menu" onClick={() => setMenuOpen(true)} aria-expanded={menuOpen}><Icon name="menu" /><span>Menu</span></button>
         <button className="portal-brand as-button" onClick={() => go(isAdmin ? 'applications' : 'today')}>
           <Logo /><span>MyChart <b>Ethiopia</b><small className="brand-tag">{isAdmin ? 'Admin' : 'Clinic'}</small></span></button>
         <div className="header-actions">
           <span className="header-who">{who}</span>
-          <button className="header-link" onClick={onSignOut}><Icon name="signout" size={20} /><span>Log out</span></button>
+          <button className="header-link" aria-label="Log out" onClick={onSignOut}><Icon name="signout" size={20} /><span>Log out</span></button>
         </div>
       </div>
       <nav className="shortcut-bar" aria-label="Sections"><div className="shortcut-inner">

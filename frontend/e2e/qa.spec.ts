@@ -1,0 +1,463 @@
+import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { ADMIN, PASSWORD, Session, addisDate, email, invitationToken, status, RUN } from './helpers';
+
+// One QA session across every role, in order. Later steps use what earlier steps created.
+
+interface Provider { id: string; displayName: string }
+interface Patient { id: string; givenName: string; familyName: string; nationalId: string | null; phoneNumber: string | null }
+interface Slot { startsAt: string; endsAt: string }
+interface Appointment { id: string; status: string; startsAt: string; providerId: string; patientId: string }
+interface Application { id: string; email: string; status: string }
+
+const DR_A = { email: email('dr.a'), name: `Dr. Abeba QA ${RUN} · QA Family Clinic` };
+const DR_B = { email: email('dr.b'), name: `Dr. Bekele QA ${RUN} · QA Heart Center` };
+const DR_DENIED = { email: email('dr.denied'), name: `Dr. Denied QA ${RUN}` };
+const DR_UI = { email: email('dr.ui'), name: `Dr. Interface QA ${RUN}` };
+const PATIENT_EMAIL = email('patient');
+const STAFF_EMAIL = email('staff');
+const STAFF_UI_EMAIL = email('staff.ui');
+const SEED = parseInt(RUN, 36);
+const FAYDA = (SEED % 1e12).toString().padStart(12, '7');
+const PHONE_LOCAL = `09${(SEED % 1e8).toString().padStart(8, '3')}`;
+const PHONE_E164 = `+2519${PHONE_LOCAL.slice(2)}`;
+const DAY = addisDate(4);
+
+const s: {
+  admin?: Session; a?: Session; b?: Session; staff?: Session; patient?: Session;
+  providerA?: Provider; providerB?: Provider; p1?: Patient; p2?: Patient; p3?: Patient; staffId?: string;
+  appointment?: Appointment; facilityId?: string;
+} = {};
+const need = <T,>(value: T | undefined, what: string): T => { if (value === undefined) throw new Error(`Earlier step did not produce ${what}`); return value; };
+
+test.describe('QA: API and permissions', () => {
+  test.afterAll(async () => { for (const session of [s.admin, s.a, s.b, s.staff, s.patient]) await session?.dispose(); });
+
+  // ------------------------------------------------------------------ Authentication
+  test('A1 sign-in rejects a wrong password', async () => {
+    const anon = await Session.anonymous();
+    expect(await status(anon.loginRaw(ADMIN.email, 'not-the-password-at-all'))).toBe(401);
+    await anon.dispose();
+  });
+
+  test('A2 the bootstrap administrator signs in', async () => {
+    s.admin = await Session.login(ADMIN.email, ADMIN.password);
+    const me = await s.admin.json<{ email: string; roles: string[] }>(s.admin.get('/api/v1/auth/me'));
+    expect(me.roles).toContain('ROLE_PLATFORM_ADMIN');
+  });
+
+  test('A3 state-changing requests without a CSRF token are refused', async () => {
+    const admin = need(s.admin, 'admin');
+    expect(await status(admin.send('POST', '/api/v1/admin/facilities', { name: 'x' }, false))).toBe(403);
+  });
+
+  test('A4 anonymous users cannot read patient data', async () => {
+    const anon = await Session.anonymous();
+    expect(await status(anon.get('/api/v1/patients'))).toBe(401);
+    expect(await status(anon.get('/api/v1/auth/me'))).toBe(401);
+    await anon.dispose();
+  });
+
+  // ------------------------------------------------------------------ Doctor onboarding
+  test('B1 doctors apply, and cannot sign in before approval', async () => {
+    const anon = await Session.anonymous();
+    for (const dr of [DR_A, DR_B, DR_DENIED]) {
+      await anon.json(anon.post('/api/v1/onboarding/provider-applications', { email: dr.email, password: PASSWORD, displayName: dr.name }), 201);
+    }
+    expect(await status(anon.post('/api/v1/onboarding/provider-applications', { email: DR_A.email, password: PASSWORD, displayName: 'Again' }))).toBe(409);
+    expect(await status(anon.post('/api/v1/onboarding/provider-applications', { email: email('short'), password: 'short', displayName: 'X' }))).toBe(400);
+    expect(await status(anon.loginRaw(DR_A.email, PASSWORD))).toBe(401);
+    await anon.dispose();
+  });
+
+  test('B2 the administrator approves two doctors and denies one with a reason', async () => {
+    const admin = need(s.admin, 'admin');
+    const page = await admin.json<{ content: Application[] }>(admin.get('/api/v1/onboarding/provider-applications?status=PENDING&size=100'));
+    const find = (mail: string) => need(page.content.find((a) => a.email === mail), `application ${mail}`);
+    await admin.json(admin.post(`/api/v1/onboarding/provider-applications/${find(DR_A.email).id}/approve`));
+    await admin.json(admin.post(`/api/v1/onboarding/provider-applications/${find(DR_B.email).id}/approve`));
+    expect(await status(admin.post(`/api/v1/onboarding/provider-applications/${find(DR_DENIED.email).id}/deny`, { reason: '' }))).toBe(400);
+    await admin.json(admin.post(`/api/v1/onboarding/provider-applications/${find(DR_DENIED.email).id}/deny`, { reason: 'License could not be verified' }));
+    expect(await status(admin.post(`/api/v1/onboarding/provider-applications/${find(DR_A.email).id}/approve`))).toBe(409);
+  });
+
+  test('B3 approved doctors sign in; denied ones cannot; doctors cannot review applications', async () => {
+    s.a = await Session.login(DR_A.email);
+    s.b = await Session.login(DR_B.email);
+    s.providerA = await s.a.json<Provider>(s.a.get('/api/v1/onboarding/provider'));
+    s.providerB = await s.b.json<Provider>(s.b.get('/api/v1/onboarding/provider'));
+    expect(s.providerA.displayName).toBe(DR_A.name);
+    const anon = await Session.anonymous();
+    expect(await status(anon.loginRaw(DR_DENIED.email, PASSWORD))).toBe(401);
+    await anon.dispose();
+    expect(await status(s.a.get('/api/v1/onboarding/provider-applications?status=PENDING'))).toBe(403);
+  });
+
+  // ------------------------------------------------------------------ Facilities
+  test('C1 administrators manage facilities; everyone signed in can search them', async () => {
+    const admin = need(s.admin, 'admin'), a = need(s.a, 'doctor A');
+    const facility = await admin.json<{ id: string }>(admin.post('/api/v1/admin/facilities', {
+      name: `QA Family Clinic ${RUN}`, type: 'CLINIC', ownership: 'PRIVATE', region: 'Addis Ababa', city: 'Addis Ababa',
+      subCity: 'Bole', phone: '+251 11 000 0000', licenseNumber: `LIC-${RUN}` }), 201);
+    s.facilityId = facility.id;
+    expect(await status(admin.post('/api/v1/admin/facilities', { name: 'Dup', type: 'CLINIC', ownership: 'PRIVATE',
+      region: 'Addis Ababa', city: 'Addis Ababa', licenseNumber: `lic-${RUN}` }))).toBe(409);
+    expect(await status(a.post('/api/v1/admin/facilities', { name: 'Nope', type: 'CLINIC', ownership: 'PRIVATE', region: 'R', city: 'C' }))).toBe(403);
+    expect(await status(admin.put(`/api/v1/admin/facilities/${facility.id}/providers/${need(s.providerA, 'provider A').id}`))).toBe(204);
+    const found = await a.json<{ content: { id: string }[] }>(a.get(`/api/v1/facilities?q=${encodeURIComponent(`family clinic ${RUN}`)}`));
+    expect(found.content.map((f) => f.id)).toContain(facility.id);
+    const detail = await a.json<{ providers: Provider[] }>(a.get(`/api/v1/facilities/${facility.id}`));
+    expect(detail.providers.map((p) => p.id)).toContain(s.providerA!.id);
+  });
+
+  // ------------------------------------------------------------------ Schedule
+  test('D1 doctors set weekly hours, which produce 30-minute slots', async () => {
+    const a = need(s.a, 'doctor A'), id = need(s.providerA, 'provider A').id;
+    const windows = ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY', 'SUNDAY']
+      .map((dayOfWeek) => ({ dayOfWeek, startTime: '08:00', endTime: '17:00' }));
+    await a.json(a.put(`/api/v1/providers/${id}/availability`, { windows }));
+    expect((await a.json<unknown[]>(a.get(`/api/v1/providers/${id}/availability`))).length).toBe(7);
+    expect(await status(a.put(`/api/v1/providers/${id}/availability`, { windows: [{ dayOfWeek: 'MONDAY', startTime: '12:00', endTime: '09:00' }] }))).toBe(400);
+    const slots = await a.json<Slot[]>(a.get(`/api/v1/providers/${id}/available-slots?date=${DAY}`));
+    expect(slots.length).toBe(18);
+    for (const slot of slots) expect(Date.parse(slot.endsAt) - Date.parse(slot.startsAt)).toBe(30 * 60_000);
+    expect(new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Addis_Ababa', hour: '2-digit', minute: '2-digit' }).format(new Date(slots[0]!.startsAt))).toBe('08:00');
+  });
+
+  test('D2 time off removes slots; other doctors cannot change someone else\'s hours', async () => {
+    const a = need(s.a, 'doctor A'), b = need(s.b, 'doctor B'), id = need(s.providerA, 'provider A').id;
+    const before = await a.json<Slot[]>(a.get(`/api/v1/providers/${id}/available-slots?date=${DAY}`));
+    await a.json(a.post(`/api/v1/providers/${id}/time-off`, { startsAt: before[0]!.startsAt, endsAt: before[1]!.endsAt }), 204);
+    const after = await a.json<Slot[]>(a.get(`/api/v1/providers/${id}/available-slots?date=${DAY}`));
+    expect(after.length).toBe(before.length - 2);
+    expect(after.map((x) => x.startsAt)).not.toContain(before[0]!.startsAt);
+    expect(await status(b.put(`/api/v1/providers/${id}/availability`, { windows: [] }))).toBe(403);
+    expect(await status(b.post(`/api/v1/providers/${id}/time-off`, { startsAt: before[5]!.startsAt, endsAt: before[5]!.endsAt }))).toBe(403);
+  });
+
+  // ------------------------------------------------------------------ Patients and identity
+  test('E1 registering a patient normalizes the Fayda ID and phone', async () => {
+    const a = need(s.a, 'doctor A');
+    s.p1 = await a.json<Patient>(a.post('/api/v1/patients', { givenName: 'Abebe', familyName: `QA${RUN}`, dateOfBirth: '1984-03-12',
+      nationalId: `${FAYDA.slice(0, 4)} ${FAYDA.slice(4, 8)} ${FAYDA.slice(8)}`, phoneNumber: PHONE_LOCAL }), 201);
+    expect(s.p1.nationalId).toBe(FAYDA);
+    expect(s.p1.phoneNumber).toBe(PHONE_E164);
+    expect(await status(a.post('/api/v1/patients', { givenName: 'Bad', familyName: 'Id', dateOfBirth: '1990-01-01', nationalId: '12345' }))).toBe(400);
+    expect(await status(a.post('/api/v1/patients', { givenName: 'Bad', familyName: 'Phone', dateOfBirth: '1990-01-01', phoneNumber: '0111234567' }))).toBe(400);
+    expect(await status(a.post('/api/v1/patients', { givenName: 'Future', familyName: 'Birth', dateOfBirth: addisDate(30) }))).toBe(400);
+  });
+
+  test('E2 another clinic cannot register the same Fayda ID, and is warned about a likely duplicate', async () => {
+    const b = need(s.b, 'doctor B');
+    const taken = await b.post('/api/v1/patients', { givenName: 'Abebe', familyName: 'Again', dateOfBirth: '1984-03-12', nationalId: FAYDA });
+    expect(taken.status()).toBe(409);
+    const body = await taken.json() as Record<string, unknown>;
+    expect(body.code).toBe('patient-exists');
+    expect(JSON.stringify(body)).not.toContain(need(s.p1, 'patient 1').id);
+    const maybe = await b.post('/api/v1/patients', { givenName: 'Abebe', familyName: 'Other', dateOfBirth: '1984-03-12', phoneNumber: PHONE_E164 });
+    expect(maybe.status()).toBe(409);
+    expect((await maybe.json() as Record<string, unknown>).code).toBe('possible-duplicate');
+    s.p2 = await b.json<Patient>(b.post('/api/v1/patients', { givenName: 'Abebe', familyName: 'Other', dateOfBirth: '1984-03-12',
+      phoneNumber: PHONE_E164, acknowledgePossibleDuplicate: true }), 201);
+  });
+
+  test('E3 each clinic sees only its own patients', async () => {
+    const a = need(s.a, 'doctor A'), b = need(s.b, 'doctor B'), p1 = need(s.p1, 'patient 1'), p2 = need(s.p2, 'patient 2');
+    const listA = await a.json<{ content: Patient[] }>(a.get('/api/v1/patients?size=100'));
+    expect(listA.content.map((p) => p.id)).toContain(p1.id);
+    expect(listA.content.map((p) => p.id)).not.toContain(p2.id);
+    expect(await status(b.get(`/api/v1/patients/${p1.id}`))).toBe(403);
+    expect(await status(a.get(`/api/v1/patients/${p2.id}`))).toBe(403);
+    expect(await status(a.get('/api/v1/patients/00000000-0000-0000-0000-000000000000'))).toBeGreaterThanOrEqual(403);
+  });
+
+  // ------------------------------------------------------------------ Sharing
+  test('F1 the primary doctor shares and unshares a record; only the primary doctor can share', async () => {
+    const a = need(s.a, 'doctor A'), b = need(s.b, 'doctor B'), p1 = need(s.p1, 'patient 1'), pb = need(s.providerB, 'provider B');
+    expect(await status(a.put(`/api/v1/access/patients/${p1.id}/providers/${pb.id}`))).toBe(204);
+    await b.json(b.get(`/api/v1/patients/${p1.id}`));
+    const team = await a.json<Provider[]>(a.get(`/api/v1/access/patients/${p1.id}/providers`));
+    expect(team.map((p) => p.id)).toEqual(expect.arrayContaining([need(s.providerA, 'provider A').id, pb.id]));
+    expect(await status(b.put(`/api/v1/access/patients/${p1.id}/providers/${pb.id}`))).toBe(403);
+    expect(await status(a.delete(`/api/v1/access/patients/${p1.id}/providers/${pb.id}`))).toBe(204);
+    expect(await status(b.get(`/api/v1/patients/${p1.id}`))).toBe(403);
+  });
+
+  // ------------------------------------------------------------------ Staff
+  test('G1 staff are invited by email and accept the link', async () => {
+    const a = need(s.a, 'doctor A');
+    await a.json(a.post('/api/v1/invitations/staff', { email: STAFF_EMAIL }), 201);
+    const token = await invitationToken(STAFF_EMAIL);
+    const anon = await Session.anonymous();
+    expect(await status(anon.post('/api/v1/invitations/accept', { token, email: email('someone.else'), password: PASSWORD }))).toBe(400);
+    expect(await status(anon.post('/api/v1/invitations/accept', { token, email: STAFF_EMAIL, password: PASSWORD }))).toBe(204);
+    expect(await status(anon.post('/api/v1/invitations/accept', { token, email: STAFF_EMAIL, password: PASSWORD }))).toBe(400);
+    await anon.dispose();
+    s.staff = await Session.login(STAFF_EMAIL);
+    const staffList = await a.json<{ id: string; email: string }[]>(a.get('/api/v1/access/staff'));
+    s.staffId = need(staffList.find((x) => x.email === STAFF_EMAIL), 'staff in list').id;
+  });
+
+  test('G2 staff see a patient only after assignment, and cannot record visits', async () => {
+    const a = need(s.a, 'doctor A'), staff = need(s.staff, 'staff'), p1 = need(s.p1, 'patient 1'), staffId = need(s.staffId, 'staff id');
+    expect(await status(staff.get(`/api/v1/patients/${p1.id}`))).toBe(403);
+    expect(await status(a.put(`/api/v1/access/patients/${p1.id}/staff/${staffId}`))).toBe(204);
+    await staff.json(staff.get(`/api/v1/patients/${p1.id}`));
+    const visit = { encounterAt: new Date().toISOString(), visitType: 'Staff attempt', status: 'COMPLETED' };
+    expect(await status(staff.post(`/api/v1/patients/${p1.id}/encounters`, visit))).toBe(403);
+    expect(await status(staff.post(`/api/v1/patients/${p1.id}/allergies`, { substance: 'Dust', severity: 'MILD' }))).toBe(403);
+    // Staff may manage their doctor's schedule.
+    const id = need(s.providerA, 'provider A').id;
+    const windows = await staff.json<{ dayOfWeek: string; startTime: string; endTime: string }[]>(staff.get(`/api/v1/providers/${id}/availability`));
+    await staff.json(staff.put(`/api/v1/providers/${id}/availability`, { windows }));
+  });
+
+  // ------------------------------------------------------------------ Patient portal account
+  test('H1 the patient is invited, accepts, and sees only their own record', async () => {
+    const a = need(s.a, 'doctor A'), b = need(s.b, 'doctor B'), p1 = need(s.p1, 'patient 1'), p2 = need(s.p2, 'patient 2');
+    expect(await status(b.post(`/api/v1/invitations/patients/${p1.id}`, { email: PATIENT_EMAIL }))).toBe(403);
+    await a.json(a.post(`/api/v1/invitations/patients/${p1.id}`, { email: PATIENT_EMAIL }), 201);
+    const token = await invitationToken(PATIENT_EMAIL);
+    const anon = await Session.anonymous();
+    expect(await status(anon.post('/api/v1/invitations/accept', { token, email: PATIENT_EMAIL, password: PASSWORD }))).toBe(204);
+    await anon.dispose();
+    s.patient = await Session.login(PATIENT_EMAIL);
+    const mine = await s.patient.json<{ content: Patient[] }>(s.patient.get('/api/v1/patients'));
+    expect(mine.content.map((p) => p.id)).toEqual([p1.id]);
+    expect(await status(s.patient.get(`/api/v1/patients/${p2.id}`))).toBe(403);
+    expect(await status(a.post(`/api/v1/invitations/patients/${p1.id}`, { email: email('second') }))).toBe(409);
+  });
+
+  test('H2 the patient updates their own phone; other doctors cannot', async () => {
+    const patient = need(s.patient, 'patient'), b = need(s.b, 'doctor B'), p1 = need(s.p1, 'patient 1');
+    const updated = await patient.json<Patient>(patient.put(`/api/v1/patients/${p1.id}/identifiers`, { nationalId: FAYDA, phoneNumber: '0711000111' }));
+    expect(updated.phoneNumber).toBe('+251711000111');
+    expect(updated.nationalId).toBe(FAYDA);
+    expect(await status(b.put(`/api/v1/patients/${p1.id}/identifiers`, { nationalId: FAYDA }))).toBe(403);
+  });
+
+  // ------------------------------------------------------------------ Appointments
+  test('I1 the patient books an open slot; the same slot cannot be booked twice', async () => {
+    const a = need(s.a, 'doctor A'), patient = need(s.patient, 'patient'), p1 = need(s.p1, 'patient 1'), pa = need(s.providerA, 'provider A');
+    const slots = await patient.json<Slot[]>(patient.get(`/api/v1/providers/${pa.id}/available-slots?date=${DAY}`));
+    s.appointment = await patient.json<Appointment>(patient.post(`/api/v1/patients/${p1.id}/appointments`, { providerId: pa.id, startsAt: slots[0]!.startsAt }), 201);
+    expect(s.appointment.status).toBe('SCHEDULED');
+    s.p3 = await a.json<Patient>(a.post('/api/v1/patients', { givenName: 'Almaz', familyName: `QA${RUN}`, dateOfBirth: '1991-07-25' }), 201);
+    expect(await status(a.post(`/api/v1/patients/${s.p3.id}/appointments`, { providerId: pa.id, startsAt: slots[0]!.startsAt }))).toBe(409);
+    const left = await patient.json<Slot[]>(patient.get(`/api/v1/providers/${pa.id}/available-slots?date=${DAY}`));
+    expect(left.map((x) => x.startsAt)).not.toContain(slots[0]!.startsAt);
+  });
+
+  test('I2 bookings outside open hours or with doctors off the care team are refused', async () => {
+    const patient = need(s.patient, 'patient'), p1 = need(s.p1, 'patient 1');
+    const night = new Date(`${DAY}T22:00:00+03:00`).toISOString();
+    expect(await status(patient.post(`/api/v1/patients/${p1.id}/appointments`, { providerId: need(s.providerA, 'A').id, startsAt: night }))).toBeGreaterThanOrEqual(400);
+    expect(await status(patient.post(`/api/v1/patients/${p1.id}/appointments`, { providerId: need(s.providerB, 'B').id, startsAt: night }))).toBe(403);
+  });
+
+  test('I3 rescheduling frees the old time; cancelling works; the doctor sees the schedule', async () => {
+    const patient = need(s.patient, 'patient'), a = need(s.a, 'doctor A'), p1 = need(s.p1, 'patient 1'), pa = need(s.providerA, 'A');
+    const appt = need(s.appointment, 'appointment');
+    const slots = await patient.json<Slot[]>(patient.get(`/api/v1/providers/${pa.id}/available-slots?date=${DAY}`));
+    const moved = await patient.json<Appointment>(patient.post(`/api/v1/patients/${p1.id}/appointments/${appt.id}/reschedule`, { startsAt: slots[2]!.startsAt }));
+    expect(moved.startsAt).toBe(slots[2]!.startsAt);
+    const free = await patient.json<Slot[]>(patient.get(`/api/v1/providers/${pa.id}/available-slots?date=${DAY}`));
+    expect(free.map((x) => x.startsAt)).toContain(appt.startsAt);
+    const schedule = await a.json<Appointment[]>(a.get(`/api/v1/providers/${pa.id}/appointments`));
+    expect(schedule.map((x) => x.id)).toContain(appt.id);
+    const cancelled = await patient.json<Appointment>(patient.post(`/api/v1/patients/${p1.id}/appointments/${appt.id}/cancel`));
+    expect(cancelled.status).toBe('CANCELLED');
+    // Book again for the UI checks later.
+    s.appointment = await patient.json<Appointment>(patient.post(`/api/v1/patients/${p1.id}/appointments`, { providerId: pa.id, startsAt: slots[4]!.startsAt }), 201);
+  });
+
+  // ------------------------------------------------------------------ Visits and clinical record
+  test('J1 doctors record visits and health record entries that the patient can see', async () => {
+    const a = need(s.a, 'doctor A'), patient = need(s.patient, 'patient'), p1 = need(s.p1, 'patient 1');
+    await a.json(a.post(`/api/v1/patients/${p1.id}/encounters`, { encounterAt: new Date(Date.now() - 86_400_000).toISOString(),
+      visitType: 'Blood pressure follow-up', status: 'COMPLETED' }), 201);
+    await a.json(a.post(`/api/v1/patients/${p1.id}/allergies`, { substance: 'Penicillin', reaction: 'Hives', severity: 'SEVERE' }), 201);
+    await a.json(a.post(`/api/v1/patients/${p1.id}/conditions`, { name: 'High blood pressure', icd10Code: 'i10', onsetDate: '2025-03-14' }), 201);
+    await a.json(a.post(`/api/v1/patients/${p1.id}/medications`, { name: 'Amlodipine', dose: '5 mg tablet',
+      instructions: '1 tablet every morning', startedOn: '2025-03-14', refills: 2 }), 201);
+    const visits = await patient.json<{ content: { visitType: string }[] }>(patient.get(`/api/v1/patients/${p1.id}/encounters`));
+    expect(visits.content.map((v) => v.visitType)).toContain('Blood pressure follow-up');
+    expect((await patient.json<{ substance: string }[]>(patient.get(`/api/v1/patients/${p1.id}/allergies`))).map((x) => x.substance)).toContain('Penicillin');
+    expect((await patient.json<{ icd10Code: string }[]>(patient.get(`/api/v1/patients/${p1.id}/conditions`)))[0]!.icd10Code).toBe('I10');
+  });
+
+  test('J2 the patient requests a refill once; the doctor sees it', async () => {
+    const a = need(s.a, 'doctor A'), patient = need(s.patient, 'patient'), p1 = need(s.p1, 'patient 1');
+    const meds = await patient.json<{ id: string; refillPending: boolean }[]>(patient.get(`/api/v1/patients/${p1.id}/medications`));
+    await patient.json(patient.post(`/api/v1/patients/${p1.id}/medications/${meds[0]!.id}/refill-requests`), 201);
+    expect(await status(patient.post(`/api/v1/patients/${p1.id}/medications/${meds[0]!.id}/refill-requests`))).toBe(409);
+    expect(await status(a.post(`/api/v1/patients/${p1.id}/medications/${meds[0]!.id}/refill-requests`))).toBe(403);
+    const refills = await a.json<{ medicationName: string }[]>(a.get(`/api/v1/patients/${p1.id}/refill-requests`));
+    expect(refills.map((r) => r.medicationName)).toContain('Amlodipine');
+  });
+
+  // ------------------------------------------------------------------ Access log and admin isolation
+  test('K1 the access log shows views, changes and blocked attempts to the patient only', async () => {
+    const patient = need(s.patient, 'patient'), a = need(s.a, 'doctor A'), b = need(s.b, 'doctor B'), p1 = need(s.p1, 'patient 1');
+    const log = await patient.json<{ content: { action: string; outcome: string; actorEmail: string }[] }>(patient.get(`/api/v1/patients/${p1.id}/access-log?size=100`));
+    expect(log.content.some((e) => e.outcome === 'DENIED' && e.actorEmail === DR_B.email)).toBe(true);
+    expect(log.content.some((e) => e.action === 'ALLERGY_RECORD' && e.actorEmail === DR_A.email)).toBe(true);
+    expect(log.content.some((e) => e.action === 'SHARE_GRANT')).toBe(true);
+    await a.json(a.get(`/api/v1/patients/${p1.id}/access-log`));
+    expect(await status(b.get(`/api/v1/patients/${p1.id}/access-log`))).toBe(403);
+    expect(await status(need(s.staff, 'staff').get(`/api/v1/patients/${p1.id}/access-log`))).toBe(403);
+  });
+
+  test('K2 platform administrators cannot open patient records', async () => {
+    const admin = need(s.admin, 'admin'), p1 = need(s.p1, 'patient 1');
+    expect(await status(admin.get('/api/v1/patients'))).toBe(403);
+    expect(await status(admin.get(`/api/v1/patients/${p1.id}`))).toBe(403);
+    expect(await status(admin.get(`/api/v1/patients/${p1.id}/allergies`))).toBe(403);
+    expect(await status(admin.get(`/api/v1/patients/${p1.id}/access-log`))).toBe(403);
+  });
+
+  test('K3 portal sections without a server yet answer 404, not an error', async () => {
+    const patient = need(s.patient, 'patient'), p1 = need(s.p1, 'patient 1');
+    for (const part of ['results', 'messages', 'bills']) {
+      expect(await status(patient.get(`/api/v1/patients/${p1.id}/${part}`)), part).toBe(404);
+    }
+  });
+
+  test('K4 signing out ends the session', async () => {
+    const session = await Session.login(PATIENT_EMAIL);
+    await session.json(session.get('/api/v1/auth/me'));
+    expect(await status(session.logout())).toBe(204);
+    expect(await status(session.get('/api/v1/auth/me'))).toBe(401);
+    await session.dispose();
+  });
+});
+
+// ==================================================================== Browser (real UI)
+
+async function signIn(page: Page, mail: string, password = PASSWORD) {
+  await page.goto('/');
+  await page.locator('#login-email').fill(mail);
+  await page.locator('#login-password').fill(password);
+  await page.locator('.signin-submit').click();
+}
+
+function watchErrors(page: Page): string[] {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+  // The browser also logs every non-2xx response as "Failed to load resource". Those are expected here
+  // (401 before sign-in, 404 for sections not built yet); real script errors still fail the test.
+  page.on('console', (m) => {
+    if (m.type() === 'error' && !m.text().startsWith('Failed to load resource')) errors.push(`console: ${m.text()}`);
+  });
+  return errors;
+}
+
+test.describe('QA: screens', () => {
+  test('U1 the sign-in page shows an error for a wrong password', async ({ page }) => {
+    await signIn(page, ADMIN.email, 'definitely-wrong-password');
+    await expect(page.getByRole('alert')).toBeVisible();
+    await expect(page.locator('#login-email')).toBeVisible();
+  });
+
+  test('U2 the patient portal shows real data on every page without errors', async ({ page }) => {
+    const errors = watchErrors(page);
+    await signIn(page, PATIENT_EMAIL);
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('Abebe');
+    await expect(page.locator('.appointment-hero')).toContainText(DR_A.name.split(' · ')[0]!);
+    for (const [hash, text] of [['visits', 'Upcoming'], ['health', 'Penicillin'], ['medications', 'Amlodipine'],
+      ['access', 'Blocked'], ['profile', '+251711000111'], ['results', 'No test results yet'], ['messages', 'No messages yet'], ['billing', 'No bills']] as const) {
+      await page.evaluate((h) => { location.hash = h; }, hash);
+      await expect(page.locator('.portal-main'), `#${hash}`).toContainText(text);
+      await expect(page.locator('.banner.error'), `#${hash} error banner`).toHaveCount(0);
+    }
+    await page.evaluate(() => { location.hash = 'medications'; });
+    await expect(page.getByRole('button', { name: 'Refill requested' })).toBeDisabled();
+    expect(errors).toEqual([]);
+  });
+
+  test('U3 the patient books a visit with the step-by-step scheduler', async ({ page }) => {
+    await signIn(page, PATIENT_EMAIL);
+    await page.getByRole('link', { name: 'Visits' }).first().click();
+    await page.getByRole('button', { name: 'Schedule an appointment' }).first().click();
+    await page.locator('#visit-date').fill(addisDate(5));
+    await page.locator('.slot').first().click();
+    await page.getByRole('button', { name: 'Book appointment' }).click();
+    await expect(page.locator('.toast')).toContainText('booked');
+  });
+
+  test('U4 the doctor finds the patient by Fayda ID and adds to the health record', async ({ page }) => {
+    const errors = watchErrors(page);
+    await signIn(page, DR_A.email);
+    await expect(page.locator('.stat-row')).toBeVisible();
+    await page.locator('.shortcut-inner').getByText('Patients').click();
+    await page.locator('.search input').fill(FAYDA);
+    await page.getByText(`Abebe QA${RUN}`).click();
+    await expect(page.locator('.chart-banner')).toContainText('Portal active');
+    await page.getByRole('tab', { name: 'Health record' }).click();
+    await expect(page.locator('.portal-main')).toContainText('Refill requested');
+    await page.locator('#al-sub').fill('Sulfa drugs');
+    await page.locator('#al-sev').selectOption('MODERATE');
+    await page.getByRole('button', { name: 'Add allergy' }).click();
+    await expect(page.locator('.portal-main')).toContainText('Sulfa drugs');
+    await page.getByRole('tab', { name: 'Visits' }).click();
+    await page.locator('#v-when').fill(`${addisDate(-1)}T10:00`);
+    await page.locator('#v-type').fill('UI recorded visit');
+    await page.getByRole('button', { name: 'Save visit' }).click();
+    await expect(page.locator('.portal-main')).toContainText('UI recorded visit');
+    await page.locator('.shortcut-inner').getByText('Schedule').click();
+    await expect(page.locator('.portal-main')).toContainText('08:00–17:00');
+    expect(errors).toEqual([]);
+  });
+
+  test('U5 the doctor registers a patient in the form and is warned about a duplicate', async ({ page }) => {
+    await signIn(page, DR_A.email);
+    await page.locator('.shortcut-inner').getByText('Patients').click();
+    await page.getByRole('button', { name: 'Register a patient' }).first().click();
+    await page.locator('#r-given').fill('Duplicate');
+    await page.locator('#r-family').fill('Check');
+    await page.locator('#r-dob').fill('1984-03-12');
+    await page.locator('#r-fayda').fill(FAYDA);
+    await page.getByRole('button', { name: 'Register patient' }).click();
+    await expect(page.getByRole('alert')).toContainText('already registered');
+  });
+
+  test('U6 the administrator approves a doctor in the screen', async ({ page }) => {
+    const anon = await Session.anonymous();
+    await anon.json(anon.post('/api/v1/onboarding/provider-applications', { email: DR_UI.email, password: PASSWORD, displayName: DR_UI.name }), 201);
+    await anon.dispose();
+    await signIn(page, ADMIN.email, ADMIN.password);
+    const card = page.locator('.application', { hasText: DR_UI.name });
+    await card.getByRole('button', { name: 'Approve' }).click();
+    await expect(page.locator('.toast')).toContainText('approved');
+  });
+
+  test('U7 an invitation link opens the acceptance form and creates the account', async ({ page }) => {
+    const a = await Session.login(DR_A.email);
+    await a.json(a.post('/api/v1/invitations/staff', { email: STAFF_UI_EMAIL }), 201);
+    const token = await invitationToken(STAFF_UI_EMAIL);
+    await page.goto(`/#invite=${token}`);
+    await page.locator('#invite-email').fill(STAFF_UI_EMAIL);
+    await page.locator('#invite-password').fill(PASSWORD);
+    await page.getByRole('button', { name: 'Accept invitation' }).click();
+    await expect(page.getByRole('status')).toBeVisible();
+    const staff = await Session.login(STAFF_UI_EMAIL);
+    await staff.json(staff.get('/api/v1/auth/me'));
+    await staff.dispose();
+    await a.dispose();
+  });
+
+  test('U8 the portal fits a phone screen', async ({ browser }) => {
+    const context = await browser.newContext({ viewport: { width: 360, height: 780 }, timezoneId: 'Africa/Addis_Ababa' });
+    const page = await context.newPage();
+    for (const mail of [PATIENT_EMAIL, DR_A.email]) {
+      await signIn(page, mail);
+      await expect(page.locator('.portal-main')).toBeVisible();
+      await page.waitForTimeout(800);
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      expect(overflow, `${mail} horizontal overflow`).toBeLessThanOrEqual(0);
+      await page.getByRole('button', { name: /log out/i }).first().click();
+      await expect(page.locator('#login-email')).toBeVisible();
+    }
+    await context.close();
+  });
+});

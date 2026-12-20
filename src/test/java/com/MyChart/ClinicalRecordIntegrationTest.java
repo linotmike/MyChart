@@ -145,6 +145,12 @@ class ClinicalRecordIntegrationTest {
         call(post(refill), PATIENT, "PATIENT", null).andExpect(status().isBadRequest());
     }
 
+    @Test
+    void sectionsWithoutAnEndpointAnswer404NotForbidden() throws Exception {
+        call(get(base + "/results"), PATIENT, "PATIENT", null).andExpect(status().isNotFound());
+        call(get(base + "/bills"), OWNER, "PROVIDER", null).andExpect(status().isNotFound());
+    }
+
     private int count(String action, String outcome) {
         return jdbc.queryForObject("SELECT COUNT(*) FROM access_events WHERE action = ? AND outcome = ?",
                 Integer.class, action, outcome);
