@@ -14,7 +14,8 @@ public record PatientResponse(
         String phoneNumber,
         OffsetDateTime createdAt,
         UUID ownerProviderId,
-        boolean accountLinked
+        boolean accountLinked,
+        boolean smsOptIn
 ) {
     public static PatientResponse from(Patient patient) {
         return new PatientResponse(
@@ -26,7 +27,8 @@ public record PatientResponse(
                 patient.getPhoneNumber(),
                 patient.getCreatedAt(),
                 patient.getOwner() == null ? null : patient.getOwner().getId(),
-                patient.getAccount() != null
+                patient.getAccount() != null,
+                patient.isSmsOptIn()
         );
     }
 }

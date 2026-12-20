@@ -45,5 +45,7 @@ public enum AccessAction {
     BILL_CREATE,
     BILL_VOID,
     PAYMENT_START,
-    PAYMENT_CHECK
+    PAYMENT_CHECK,
+    SMS_PREFERENCE_UPDATE,
+    SMS_LIST
 }

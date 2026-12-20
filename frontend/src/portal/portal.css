@@ -391,3 +391,14 @@
   .portal .portal-header, .portal .portal-footer, .portal .no-print, .portal .menu-drawer, .portal .toast { display: none !important; }
   .portal .receipt { box-shadow: none; border: 1px solid #000; }
 }
+
+/* Text alerts */
+.portal .toggle-row { display: flex; gap: 16px; align-items: center; justify-content: space-between; }
+.portal .toggle-row p { margin: 0 0 4px; }
+.portal .switch { flex: none; width: 52px; height: 30px; border-radius: 999px; border: 0; background: #b8c2cc; position: relative; padding: 0; cursor: pointer; }
+.portal .switch span { position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%; background: #fff; transition: left .15s; box-shadow: 0 1px 2px rgba(0,0,0,.2); }
+.portal .switch.on { background: var(--brand); }
+.portal .switch.on span { left: 25px; }
+.portal .switch:disabled { opacity: .5; cursor: not-allowed; }
+.portal .switch:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.portal h3.sub { font-size: 16px; margin: 20px 0 4px; }

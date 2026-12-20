@@ -11,9 +11,18 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 public class Notifier {
     private static final Logger logger = LoggerFactory.getLogger(Notifier.class);
     private final EmailService email;
+    private final SmsService sms;
 
-    public Notifier(EmailService email) {
+    public Notifier(EmailService email, SmsService sms) {
         this.email = email;
+        this.sms = sms;
+    }
+
+    /** Tells a patient something is waiting: by email if they have an account, and by text if they agreed to texts. */
+    public void patient(com.MyChart.models.Patient patient, String subject, String headline, String page) {
+        var account = patient.getAccount();
+        if (account != null) afterCommit(account.getEmail(), subject, headline, page);
+        sms.notice(patient, headline);
     }
 
     public void afterCommit(String to, String subject, String headline) {

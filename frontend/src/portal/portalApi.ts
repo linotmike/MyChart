@@ -44,11 +44,12 @@ export interface Bill {
   status: 'DUE' | 'PAID' | 'VOID'; dueDate: string; receipt: string | null; paidAt: string | null;
   voidReason: string | null; pendingTxRef: string | null;
 }
+export interface TextMessage { id: string; kind: 'APPOINTMENT_REMINDER' | 'NOTICE'; body: string; status: 'QUEUED' | 'SENT' | 'FAILED'; createdAt: string; sentAt: string | null }
 export type PaymentMethod = 'TELEBIRR' | 'CBE_BIRR' | 'CARD' | 'BANK' | 'OTHER';
 export interface PaymentStarted { txRef: string; checkoutUrl: string; sandbox: boolean }
 export interface PaymentState { txRef: string; status: 'PENDING' | 'SUCCEEDED' | 'FAILED'; failureReason: string | null; bill: Bill }
 export interface PatientSummary { id: string; givenName: string; familyName: string; dateOfBirth: string;
-  nationalId: string | null; phoneNumber: string | null }
+  nationalId: string | null; phoneNumber: string | null; smsOptIn?: boolean }
 
 async function call(path: string, init: RequestInit = {}): Promise<Response> {
   let response: Response;
@@ -98,6 +99,9 @@ export const portalApi = {
     read<{ content: PatientSummary[] }>('/api/v1/patients?page=0&size=20', signal).then((page) => page.content),
   accessLog: (patient: string, signal: AbortSignal) =>
     read<{ content: AccessEvent[] }>(`${base(patient)}/access-log?size=50`, signal).then((page) => page.content),
+  setSmsPreference: async (patient: string, optIn: boolean) =>
+    (await send(`${base(patient)}/sms-preference`, 'PUT', { optIn })).json() as Promise<PatientSummary>,
+  texts: (patient: string, signal: AbortSignal) => read<TextMessage[]>(`${base(patient)}/texts`, signal),
   updateIdentifiers: async (patient: string, nationalId: string, phoneNumber: string) =>
     (await send(`${base(patient)}/identifiers`, 'PUT', { nationalId, phoneNumber })).json() as Promise<PatientSummary>,
   // Planned endpoints.

@@ -56,4 +56,12 @@ public interface AppointmentRepository extends JpaRepository<Appointment, UUID> 
             @Param("startsAt") Instant startsAt,
             @Param("endsAt") Instant endsAt
     );
+
+    /** Booked visits starting in the window, for patients who agreed to texts. */
+    @Query("""
+            select a from Appointment a join fetch a.patient p
+            where a.status = com.MyChart.models.AppointmentStatus.SCHEDULED
+              and a.startsAt > :from and a.startsAt <= :to
+              and p.smsOptIn = true and p.phoneNumber is not null""")
+    List<Appointment> remindable(@Param("from") java.time.Instant from, @Param("to") java.time.Instant to);
 }

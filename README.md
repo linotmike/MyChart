@@ -361,6 +361,24 @@ Configuration:
 
 Set the Chapa webhook URL to `https://<your API host>/api/v1/payments/webhook`.
 
+## Text messages (SMS)
+
+- **Consent:** patients turn text alerts on themselves in their profile
+  (`PUT /api/v1/patients/{id}/sms-preference`). The time of consent is kept, and changing the
+  phone number turns texts off.
+- **What gets texted:** a reminder for each booked visit in the next 24 hours, sent once, and a
+  short alert for a new message, released result, refill answer, bill or payment receipt.
+  **Texts never contain health details or provider names.**
+- **Outbox:** each text is stored with the change it announces and sent by a background job
+  every 30 seconds. A failed send is retried up to 3 times. Patients and their primary doctor can
+  see what was sent (`GET /api/v1/patients/{id}/texts`).
+
+| Variable | Meaning |
+|---|---|
+| `MYCHART_SMS_PROVIDER` | `log` (default: records texts, sends nothing) or `afromessage` |
+| `AFROMESSAGE_TOKEN`, `AFROMESSAGE_IDENTIFIER_ID`, `AFROMESSAGE_SENDER` | AfroMessage account settings |
+| `MYCHART_JOBS_ENABLED` | Background jobs; enable on exactly one instance |
+
 ## Access log
 
 Every read or change of patient data through the service layer is written to the

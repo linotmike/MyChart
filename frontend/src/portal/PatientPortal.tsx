@@ -2,7 +2,7 @@ import { FormEvent, ReactNode, useCallback, useEffect, useMemo, useState } from 
 import { ApiError, Appointment, Encounter, Provider, Session, Slot, careApi } from '../api';
 import { Icon, IconName, Logo } from './icons';
 import {
-  AccessEvent, Allergy, Bill, Condition, LabResult, Medication, PatientSummary, PaymentMethod, RefillRequest, ThreadDetail,
+  AccessEvent, Allergy, Bill, Condition, LabResult, Medication, PatientSummary, PaymentMethod, RefillRequest, TextMessage, ThreadDetail,
   ThreadSummary, portalApi,
 } from './portalApi';
 import './portal.css';
@@ -757,7 +757,7 @@ function Profile({ patient, session, refresh, notify }: {
         <input id="fayda" name="nationalId" inputMode="numeric" defaultValue={patient.nationalId ?? ''} placeholder="12 digits" maxLength={20} disabled={busy} />
         <label htmlFor="phone">Mobile phone</label>
         <input id="phone" name="phone" type="tel" defaultValue={patient.phoneNumber ?? ''} placeholder="09… or +251 9…" maxLength={24} disabled={busy} />
-        <p className="hint">We send appointment reminders and sign-in codes to this number.</p>
+        <p className="hint">Changing your number turns text alerts off until you turn them on again for the new number.</p>
         {error && <p className="field-error" role="alert">{error}</p>}
         <div className="actions"><button className="button primary" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
           <button type="button" className="button" onClick={() => setEditing(false)}>Cancel</button></div>
@@ -768,7 +768,45 @@ function Profile({ patient, session, refresh, notify }: {
         <div className="dl-action"><button className="button" onClick={() => setEditing(true)}>Edit</button></div>
       </dl>}
     </section>
+    <TextAlerts patient={patient} refresh={refresh} notify={notify} />
   </div>;
+}
+
+function TextAlerts({ patient, refresh, notify }: { patient: PatientSummary; refresh: () => void; notify: (text: string) => void }) {
+  const [texts, setTexts] = useState<TextMessage[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const on = !!patient.smsOptIn;
+  useEffect(() => {
+    const controller = new AbortController();
+    portalApi.texts(patient.id, controller.signal).then(setTexts).catch(() => setTexts([]));
+    return () => controller.abort();
+  }, [patient.id, on]);
+  async function toggle() {
+    setBusy(true); setError('');
+    try {
+      await portalApi.setSmsPreference(patient.id, !on);
+      notify(on ? 'Text alerts are off.' : `Text alerts are on. We sent a confirmation to ${patient.phoneNumber}.`); refresh();
+    } catch (failure) { setError(errorText(failure)); } finally { setBusy(false); }
+  }
+  return <section className="card">
+    <h2>Text message alerts</h2>
+    <div className="toggle-row">
+      <div><p><strong>Appointment reminders and alerts by text</strong></p>
+        <p className="muted">A reminder the day before each visit, and a short note when you have a new message, result or bill.
+          Texts never include health details. Standard SMS rates may apply.</p></div>
+      <button role="switch" aria-checked={on} aria-label="Text message alerts" className={`switch${on ? ' on' : ''}`}
+        disabled={busy || (!on && !patient.phoneNumber)} onClick={() => void toggle()}><span /></button>
+    </div>
+    {!patient.phoneNumber && <p className="hint">Add a mobile phone number above to turn on text alerts.</p>}
+    {error && <p className="field-error" role="alert">{error}</p>}
+    {texts && texts.length > 0 && <>
+      <h3 className="sub">Texts we sent you</h3>
+      <ul className="rows">{texts.map((t) => <li key={t.id}><span><span>{t.body}</span>
+        <span className="muted">{shortDate(t.createdAt)} at {time(t.createdAt)}</span></span>
+        <span className={`badge ${t.status === 'SENT' ? 'ok' : t.status === 'FAILED' ? 'warn' : ''}`}>{t.status === 'SENT' ? 'Sent' : t.status === 'FAILED' ? 'Not delivered' : 'Sending'}</span></li>)}</ul>
+    </>}
+  </section>;
 }
 
 /* ------------------------------- Access log ------------------------------- */

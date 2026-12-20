@@ -85,7 +85,10 @@ public class PatientService {
             throw DuplicatePatientException.nationalIdTaken();
         }
         patient.setNationalId(nationalId);
-        patient.setPhoneNumber(PatientIdentifiers.phoneNumber(request.phoneNumber()));
+        String phone = PatientIdentifiers.phoneNumber(request.phoneNumber());
+        // Consent to texts was given for a particular number.
+        if (!java.util.Objects.equals(phone, patient.getPhoneNumber())) patient.setSmsOptIn(false, null);
+        patient.setPhoneNumber(phone);
         return PatientResponse.from(patientRepository.save(patient));
     }
 }

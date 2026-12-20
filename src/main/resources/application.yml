@@ -44,6 +44,17 @@ mychart:
       base-url: ${CHAPA_BASE_URL:https://api.chapa.co/v1}
       secret-key: ${CHAPA_SECRET_KEY:}
       webhook-secret: ${CHAPA_WEBHOOK_SECRET:}
+  sms:
+    # log: record that a text would be sent (development). afromessage: send through afromessage.com.
+    provider: ${MYCHART_SMS_PROVIDER:log}
+    afromessage:
+      base-url: ${AFROMESSAGE_BASE_URL:https://api.afromessage.com}
+      token: ${AFROMESSAGE_TOKEN:}
+      identifier-id: ${AFROMESSAGE_IDENTIFIER_ID:}
+      sender: ${AFROMESSAGE_SENDER:}
+  jobs:
+    # Background jobs (reminders, sending texts). Run them on exactly one instance.
+    enabled: ${MYCHART_JOBS_ENABLED:true}
   scheduling:
     time-zone: Africa/Addis_Ababa
     slot-duration-minutes: 30
