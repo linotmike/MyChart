@@ -96,6 +96,8 @@ public class BillingService {
     @PreAuthorize("@clinicalAccess.canBill(#patientId)")
     @Audited(value = AccessAction.BILL_CREATE, patient = "#patientId", resource = "#result?.id()")
     public BillResponse create(UUID patientId, CreateBillRequest request) {
+        // Dates are Addis Ababa calendar dates. The server clock runs in UTC, three hours behind.
+        if (request.serviceDate().isAfter(java.time.LocalDate.now(ADDIS))) throw new BadRequestException("The service date cannot be in the future");
         if (request.dueDate().isBefore(request.serviceDate())) throw new BadRequestException("The due date cannot be before the service date");
         var facility = request.facilityId() == null ? null : facilities.findById(request.facilityId())
                 .filter(found -> found.getStatus() == FacilityStatus.ACTIVE)

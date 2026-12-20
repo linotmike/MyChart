@@ -9,7 +9,6 @@ import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.PastOrPresent;
 import jakarta.validation.constraints.Size;
 
 import java.math.BigDecimal;
@@ -21,7 +20,7 @@ public final class BillingDtos {
     private BillingDtos() {}
 
     public record CreateBillRequest(@NotBlank @Size(max = 200) String description,
-                                    @NotNull @PastOrPresent LocalDate serviceDate,
+                                    @NotNull LocalDate serviceDate,
                                     @NotNull LocalDate dueDate,
                                     @NotNull @DecimalMin("1.00") @DecimalMax("1000000.00") @Digits(integer = 7, fraction = 2) BigDecimal amountEtb,
                                     UUID facilityId) {

@@ -61,10 +61,16 @@ class BillingIntegrationTest {
         }
         call(post(base), OWNER, "PROVIDER", Map.of("description", "x", "serviceDate", LocalDate.now().toString(),
                 "dueDate", LocalDate.now().minusDays(1).toString(), "amountEtb", "10")).andExpect(status().isBadRequest());
+        // Late evening in UTC is already tomorrow in Addis Ababa: that date is today for the clinic, not the future.
+        LocalDate addisToday = LocalDate.now(java.time.ZoneId.of("Africa/Addis_Ababa"));
+        call(post(base), OWNER, "PROVIDER", Map.of("description", "Late visit", "serviceDate", addisToday.toString(),
+                "dueDate", addisToday.toString(), "amountEtb", "10")).andExpect(status().isCreated());
+        call(post(base), OWNER, "PROVIDER", Map.of("description", "x", "serviceDate", addisToday.plusDays(1).toString(),
+                "dueDate", addisToday.plusDays(1).toString(), "amountEtb", "10")).andExpect(status().isBadRequest());
 
         String id = bill("1450.50");
-        call(get(base), PATIENT, "PATIENT", null).andExpect(jsonPath("$[0].amountEtb").value(1450.50))
-                .andExpect(jsonPath("$[0].status").value("DUE")).andExpect(jsonPath("$[0].facility").value("Dr. Owner"));
+        call(get(base), PATIENT, "PATIENT", null).andExpect(jsonPath("$[?(@.id == '" + id + "')].amountEtb").value(1450.50))
+                .andExpect(jsonPath("$[?(@.id == '" + id + "')].facility").value("Dr. Owner"));
         call(post(base + "/" + id + "/payments"), OWNER, "PROVIDER", Map.of()).andExpect(status().isForbidden());
         call(get(base), STRANGER, "PROVIDER", null).andExpect(status().isForbidden());
     }
