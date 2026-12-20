@@ -147,8 +147,8 @@ class ClinicalRecordIntegrationTest {
 
     @Test
     void sectionsWithoutAnEndpointAnswer404NotForbidden() throws Exception {
-        call(get(base + "/results"), PATIENT, "PATIENT", null).andExpect(status().isNotFound());
-        call(get(base + "/bills"), OWNER, "PROVIDER", null).andExpect(status().isNotFound());
+        call(get(base + "/imaging"), PATIENT, "PATIENT", null).andExpect(status().isNotFound());
+        call(get(base + "/invoices"), OWNER, "PROVIDER", null).andExpect(status().isNotFound());
     }
 
     private int count(String action, String outcome) {
