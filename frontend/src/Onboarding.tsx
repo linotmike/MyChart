@@ -8,11 +8,14 @@ import { SignIn, type SignInAction } from './portal/SignIn';
 
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
 
-/** Reads #invite=… or #reset=… once and removes it from the address bar, so the token is not kept in history. */
-function takeHashToken(name: 'invite' | 'reset'): string | null {
-  const token = new URLSearchParams(window.location.hash.slice(1)).get(name);
-  if (token !== null) window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
-  return token;
+/** Reads #invite=… or #reset=… without side effects (React may call state initializers twice). */
+function hashToken(name: 'invite' | 'reset'): string | null {
+  return new URLSearchParams(window.location.hash.slice(1)).get(name);
+}
+
+/** Removes a token from the address bar so it is not kept in history or shown over someone's shoulder. */
+function clearHash() {
+  if (window.location.hash) window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
 }
 
 function message(error: unknown): string {
@@ -21,8 +24,8 @@ function message(error: unknown): string {
 
 /** The app shell: works out who is signed in and shows the right screen. */
 export function Onboarding() {
-  const [invite, setInvite] = useState<string | null>(() => takeHashToken('invite'));
-  const [reset, setReset] = useState<string | null>(() => takeHashToken('reset'));
+  const [invite, setInvite] = useState<string | null>(() => hashToken('invite'));
+  const [reset, setReset] = useState<string | null>(() => hashToken('invite') === null ? hashToken('reset') : null);
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -32,11 +35,15 @@ export function Onboarding() {
   const clearMessages = () => { setError(''); setNotice(''); };
 
   useEffect(() => {
+    if (hashToken('invite') !== null || hashToken('reset') !== null) clearHash();
     const receive = () => {
-      const nextInvite = takeHashToken('invite');
-      const nextReset = nextInvite === null ? takeHashToken('reset') : null;
-      if (nextInvite !== null) { setInvite(nextInvite); clearMessages(); }
-      if (nextReset !== null) { setReset(nextReset); clearMessages(); }
+      const nextInvite = hashToken('invite');
+      const nextReset = nextInvite === null ? hashToken('reset') : null;
+      if (nextInvite === null && nextReset === null) return;
+      clearHash();
+      if (nextInvite !== null) setInvite(nextInvite);
+      if (nextReset !== null) setReset(nextReset);
+      clearMessages();
     };
     window.addEventListener('hashchange', receive);
     return () => window.removeEventListener('hashchange', receive);
@@ -63,7 +70,7 @@ export function Onboarding() {
     await onboardingApi.login(email, password);
     const current = await onboardingApi.session(new AbortController().signal);
     if (!current) throw new Error('We could not confirm your sign-in. Please try again.');
-    if (window.location.hash) window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
+    clearHash();
     setSession(current);
   }, []);
 
