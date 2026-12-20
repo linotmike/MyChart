@@ -1,0 +1,64 @@
+databaseChangeLog:
+  - changeSet:
+      id: 29-bills
+      author: mychart
+      comment: What a patient owes for a service. Amounts are in santim (1/100 birr) to avoid rounding.
+      changes:
+        - createTable:
+            tableName: bills
+            columns:
+              - column: { name: id, type: UUID, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: patient_id, type: UUID, constraints: { nullable: false, foreignKeyName: fk_bills_patient, references: patients(id) } }
+              - column: { name: facility_id, type: UUID, constraints: { nullable: true, foreignKeyName: fk_bills_facility, references: facilities(id) } }
+              - column: { name: issued_by_account_id, type: UUID, constraints: { nullable: false, foreignKeyName: fk_bills_account, references: accounts(id) } }
+              - column: { name: issuer_name, type: VARCHAR(120), constraints: { nullable: false } }
+              - column: { name: description, type: VARCHAR(200), constraints: { nullable: false } }
+              - column: { name: service_date, type: DATE, constraints: { nullable: false } }
+              - column: { name: due_date, type: DATE, constraints: { nullable: false } }
+              - column: { name: amount_santim, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: currency, type: VARCHAR(3), constraints: { nullable: false } }
+              - column: { name: status, type: VARCHAR(20), constraints: { nullable: false } }
+              - column: { name: receipt_number, type: VARCHAR(20), constraints: { nullable: true, unique: true, uniqueConstraintName: uq_bills_receipt } }
+              - column: { name: paid_at, type: TIMESTAMP WITH TIME ZONE }
+              - column: { name: void_reason, type: VARCHAR(200) }
+              - column: { name: created_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+        - createIndex:
+            tableName: bills
+            indexName: idx_bills_patient
+            columns:
+              - column: { name: patient_id }
+  - changeSet:
+      id: 30-payments
+      author: mychart
+      comment: One attempt to pay a bill through a payment gateway.
+      changes:
+        - createTable:
+            tableName: payments
+            columns:
+              - column: { name: id, type: UUID, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: bill_id, type: UUID, constraints: { nullable: false, foreignKeyName: fk_payments_bill, references: bills(id) } }
+              - column: { name: tx_ref, type: VARCHAR(40), constraints: { nullable: false, unique: true, uniqueConstraintName: uq_payments_tx_ref } }
+              - column: { name: gateway, type: VARCHAR(20), constraints: { nullable: false } }
+              - column: { name: method, type: VARCHAR(20), constraints: { nullable: false } }
+              - column: { name: amount_santim, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: currency, type: VARCHAR(3), constraints: { nullable: false } }
+              - column: { name: status, type: VARCHAR(20), constraints: { nullable: false } }
+              - column: { name: gateway_reference, type: VARCHAR(100) }
+              - column: { name: failure_reason, type: VARCHAR(200) }
+              - column: { name: started_by_account_id, type: UUID, constraints: { nullable: false, foreignKeyName: fk_payments_account, references: accounts(id) } }
+              - column: { name: created_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+              - column: { name: completed_at, type: TIMESTAMP WITH TIME ZONE }
+        - createIndex:
+            tableName: payments
+            indexName: idx_payments_bill
+            columns:
+              - column: { name: bill_id }
+  - changeSet:
+      id: 31-receipt-numbers
+      author: mychart
+      comment: Receipts are numbered without gaps from reuse, in the order payments are confirmed.
+      changes:
+        - createSequence:
+            sequenceName: receipt_number_seq
+            startValue: 1
+            incrementBy: 1

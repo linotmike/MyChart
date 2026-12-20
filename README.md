@@ -334,6 +334,33 @@ status (active or suspended). A provider can work at several facilities.
   and any result can be marked entered in error (`PUT …/status`), which hides it from everyone
   while keeping it in the database and the access log.
 
+## Billing and payments
+
+- Doctors and clinic staff with access bill a patient (`POST /api/v1/patients/{id}/bills`):
+  description, service and due dates, amount in birr (stored as whole santim). Unpaid bills can
+  be voided with a reason the patient sees. Bills are never deleted.
+- The patient pays through a hosted checkout (`POST …/bills/{billId}/payments`):
+  **Chapa** in production (telebirr, CBE Birr, M-Pesa, cards and banks on Chapa's page), or a
+  **sandbox** test checkout inside MyChart for development and CI. MyChart never sees a PIN or
+  card number.
+- **A bill is paid only when the gateway confirms it.** The return from checkout
+  (`POST /api/v1/payments/{txRef}/check`) and Chapa's webhook (`POST /api/v1/payments/webhook`,
+  HMAC-checked) only trigger a call to Chapa's verify API. Its amount, currency and reference must
+  match the payment we started. Confirmations are idempotent.
+- Each confirmed payment gets the next receipt number (`MC-<year>-<number>`, from a database
+  sequence). The patient gets a receipt email and can print the receipt from Billing.
+
+Configuration:
+
+| Variable | Meaning |
+|---|---|
+| `MYCHART_PAYMENTS_PROVIDER` | `sandbox` (default) or `chapa` |
+| `CHAPA_SECRET_KEY` | Chapa secret key (`CHASECK_TEST-…` for Chapa test mode) |
+| `CHAPA_WEBHOOK_SECRET` | The webhook secret set in the Chapa dashboard |
+| `CHAPA_BASE_URL` | Defaults to `https://api.chapa.co/v1` |
+
+Set the Chapa webhook URL to `https://<your API host>/api/v1/payments/webhook`.
+
 ## Access log
 
 Every read or change of patient data through the service layer is written to the

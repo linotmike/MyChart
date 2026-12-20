@@ -144,6 +144,12 @@ public class ClinicalAccess {
                 && providerHasPatient(thread.getProvider().getId(), thread.getPatient());
     }
 
+    /** Doctors and clinic staff who can open the record can bill the patient. Patients and administrators cannot. */
+    public boolean canBill(UUID patientId) {
+        AccountRole role = currentAccount().getRole();
+        return (role == AccountRole.PROVIDER || role == AccountRole.STAFF) && canReadPatient(patientId);
+    }
+
     private boolean approved(Provider provider) {
         return provider.getAccount() != null && provider.getAccount().isEnabled()
                 && provider.getAccount().getRole() == AccountRole.PROVIDER;

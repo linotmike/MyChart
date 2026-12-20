@@ -65,6 +65,8 @@ public class SecurityConfig {
                                     "/api/v1/auth/password-reset/confirm").permitAll()
                             .requestMatchers(HttpMethod.POST, "/api/v1/auth/login").permitAll()
                             .requestMatchers(HttpMethod.POST, "/api/v1/invitations/accept").permitAll()
+                            .requestMatchers(HttpMethod.POST, "/api/v1/payments/webhook").permitAll()
+                            .requestMatchers("/api/v1/payments/**").hasAnyRole("PROVIDER", "STAFF", "PATIENT")
                             .requestMatchers("/api/v1/invitations/**").hasRole("PROVIDER")
                             .requestMatchers("/api/v1/access/**").hasAnyRole("PROVIDER", "STAFF", "PATIENT")
                             .requestMatchers("/api/v1/patients", "/api/v1/patients/**")
@@ -88,6 +90,9 @@ public class SecurityConfig {
                             .requestMatchers("/api/v1/inbox/**").hasRole("PROVIDER")
                             .requestMatchers("/api/v1/auth/me").authenticated()
                             .anyRequest().denyAll())
+                    // The payment provider cannot send our CSRF token. The webhook changes nothing on its own:
+                    // it only makes us ask the provider about a payment.
+                    .csrf(csrf -> csrf.ignoringRequestMatchers("/api/v1/payments/webhook"))
                     .formLogin(login -> login
                             .loginProcessingUrl("/api/v1/auth/login")
                             .usernameParameter("email")

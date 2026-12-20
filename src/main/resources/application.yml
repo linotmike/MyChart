@@ -37,6 +37,13 @@ mychart:
   frontend-url: ${MYCHART_FRONTEND_URL:http://127.0.0.1:5173}
   invitations:
     validity-hours: 48
+  payments:
+    # sandbox: a test checkout inside MyChart (development only). chapa: real payments through chapa.co.
+    provider: ${MYCHART_PAYMENTS_PROVIDER:sandbox}
+    chapa:
+      base-url: ${CHAPA_BASE_URL:https://api.chapa.co/v1}
+      secret-key: ${CHAPA_SECRET_KEY:}
+      webhook-secret: ${CHAPA_WEBHOOK_SECRET:}
   scheduling:
     time-zone: Africa/Addis_Ababa
     slot-duration-minutes: 30

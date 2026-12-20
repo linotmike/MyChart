@@ -358,6 +358,37 @@ test.describe('QA: API and permissions', () => {
     expect(seen[0]!.note).toContain('slightly high');
   });
 
+  test('J6 the clinic bills the patient; a confirmed payment marks it paid with a receipt; unpaid bills can be voided', async () => {
+    const patient = need(s.patient, 'patient'), a = need(s.a, 'doctor A'), p1 = need(s.p1, 'patient 1');
+    const base = `/api/v1/patients/${p1.id}/bills`;
+    const today = addisDate(0);
+    const newBill = (description: string, amountEtb: string) => a.json<{ id: string; status: string }>(a.post(base,
+      { description, serviceDate: today, dueDate: addisDate(30), amountEtb }), 201);
+    expect(await status(patient.post(base, { description: 'x', serviceDate: today, dueDate: today, amountEtb: '1' }))).toBe(403);
+    expect(await status(a.post(base, { description: 'x', serviceDate: today, dueDate: today, amountEtb: '0' }))).toBe(400);
+
+    const visit = await newBill('Office visit', '600');
+    expect(await status(a.post(`${base}/${visit.id}/payments`, {}))).toBe(403);
+    const started = await patient.json<{ txRef: string; sandbox: boolean }>(patient.post(`${base}/${visit.id}/payments`, { method: 'TELEBIRR' }), 201);
+    expect(started.sandbox).toBe(true);
+    // Only the payment provider's answer counts: a forged webhook is refused.
+    const anon = await Session.anonymous();
+    expect(await status(anon.post('/api/v1/payments/webhook', { tx_ref: started.txRef, status: 'success' }))).toBe(401);
+    await anon.dispose();
+    const before = Date.now() - 1000;
+    const paid = await patient.json<{ status: string; bill: { status: string; receipt: string } }>(
+      patient.post(`/api/v1/payments/sandbox/${started.txRef}`, { success: true }));
+    expect(paid.status).toBe('SUCCEEDED');
+    expect(paid.bill.receipt).toMatch(/^MC-\d{4}-\d{6}$/);
+    expect(await latestEmail(PATIENT_EMAIL, before)).toContain(paid.bill.receipt);
+    expect(await status(patient.post(`${base}/${visit.id}/payments`, {}))).toBe(409);
+
+    const duplicate = await newBill('Office visit (duplicate)', '600');
+    expect(await status(a.put(`${base}/${duplicate.id}/void`, { reason: 'Entered twice' }))).toBe(200);
+    expect(await status(a.put(`${base}/${visit.id}/void`, { reason: 'Too late' }))).toBe(409);
+    await newBill('Lipid panel', '1450.50');
+  });
+
   // ------------------------------------------------------------------ Access log and admin isolation
   test('K1 the access log shows views, changes and blocked attempts to the patient only', async () => {
     const patient = need(s.patient, 'patient'), a = need(s.a, 'doctor A'), b = need(s.b, 'doctor B'), p1 = need(s.p1, 'patient 1');
@@ -380,7 +411,7 @@ test.describe('QA: API and permissions', () => {
 
   test('K3 portal sections without a server yet answer 404, not an error', async () => {
     const patient = need(s.patient, 'patient'), p1 = need(s.p1, 'patient 1');
-    for (const part of ['messages', 'bills']) {
+    for (const part of ['messages', 'invoices']) {
       expect(await status(patient.get(`/api/v1/patients/${p1.id}/${part}`)), part).toBe(404);
     }
   });
@@ -452,7 +483,7 @@ test.describe('QA: screens', () => {
     await expect(page.getByRole('heading', { level: 1 })).toContainText('Abebe');
     await expect(page.locator('.appointment-hero')).toContainText(DR_A.name.split(' · ')[0]!);
     for (const [hash, text] of [['visits', 'Upcoming'], ['health', 'Penicillin'], ['medications', 'Amlodipine'],
-      ['access', 'Blocked'], ['profile', '+251711000111'], ['results', 'Lipid panel'], ['messages', 'Ankle still swollen'], ['billing', 'No bills']] as const) {
+      ['access', 'Blocked'], ['profile', '+251711000111'], ['results', 'Lipid panel'], ['messages', 'Ankle still swollen'], ['billing', 'Statements']] as const) {
       await page.evaluate((h) => { location.hash = h; }, hash);
       await expect(page.locator('.portal-main'), `#${hash}`).toContainText(text);
       await expect(page.locator('.banner.error'), `#${hash} error banner`).toHaveCount(0);
@@ -642,5 +673,23 @@ test.describe('QA: screens', () => {
     await patientPage.getByRole('button', { name: /Complete blood count/ }).click();
     await expect(patientPage.locator('.result-table')).toContainText('Low');
     await expect(patientPage.locator('.note')).toContainText('iron tablets');
+  });
+
+  test('U13 the patient pays a bill through the checkout and gets a printable receipt', async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.goto('/#billing');
+    await page.locator('#login-email').fill(PATIENT_EMAIL);
+    await page.locator('#login-password').fill(PASSWORD);
+    await page.locator('.signin-submit').click();
+    await expect(page.locator('.balance')).toContainText('1,450.50');
+    await page.getByRole('button', { name: 'Pay now' }).click();
+    await page.getByLabel(/CBE Birr/).check();
+    await page.getByRole('button', { name: 'Continue to payment' }).click();
+    await page.getByRole('button', { name: 'Approve test payment' }).click();
+    await expect(page.locator('.toast')).toContainText('Receipt MC-');
+    await expect(page.locator('.balance')).toContainText('0.00');
+    await page.getByRole('button', { name: /Receipt MC-/ }).first().click();
+    await expect(page.locator('.receipt')).toContainText('Amount paid');
+    expect(errors).toEqual([]);
   });
 });

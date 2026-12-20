@@ -40,10 +40,13 @@ export interface ThreadDetail {
   canReply: boolean; messages: ThreadMessage[];
 }
 export interface Bill {
-  id: string; description: string; facility: string; serviceDate: string; amountEtb: number;
-  status: 'DUE' | 'PAID'; dueDate: string; receipt: string | null;
+  id: string; description: string; facility: string; serviceDate: string; amountEtb: number; currency: string;
+  status: 'DUE' | 'PAID' | 'VOID'; dueDate: string; receipt: string | null; paidAt: string | null;
+  voidReason: string | null; pendingTxRef: string | null;
 }
-export type PaymentMethod = 'TELEBIRR' | 'CHAPA' | 'CBE_BIRR';
+export type PaymentMethod = 'TELEBIRR' | 'CBE_BIRR' | 'CARD' | 'BANK' | 'OTHER';
+export interface PaymentStarted { txRef: string; checkoutUrl: string; sandbox: boolean }
+export interface PaymentState { txRef: string; status: 'PENDING' | 'SUCCEEDED' | 'FAILED'; failureReason: string | null; bill: Bill }
 export interface PatientSummary { id: string; givenName: string; familyName: string; dateOfBirth: string;
   nationalId: string | null; phoneNumber: string | null }
 
@@ -109,7 +112,7 @@ export const portalApi = {
   medications: (patient: string, signal: AbortSignal) => planned<Medication[]>(`${base(patient)}/medications`, [], signal),
   allergies: (patient: string, signal: AbortSignal) => planned<Allergy[]>(`${base(patient)}/allergies`, [], signal),
   conditions: (patient: string, signal: AbortSignal) => planned<Condition[]>(`${base(patient)}/conditions`, [], signal),
-  bills: (patient: string, signal: AbortSignal) => planned<Bill[]>(`${base(patient)}/bills`, [], signal),
+  bills: (patient: string, signal: AbortSignal) => read<Bill[]>(`${base(patient)}/bills`, signal),
   // Secure messaging: the signed-in patient's or provider's conversations.
   threads: (signal: AbortSignal) => read<ThreadSummary[]>('/api/v1/messages/threads', signal),
   thread: (thread: string, signal?: AbortSignal) => read<ThreadDetail>(`/api/v1/messages/threads/${encodeURIComponent(thread)}`, signal),
@@ -132,6 +135,14 @@ export const portalApi = {
   refillInbox: (signal: AbortSignal) => read<RefillRequest[]>('/api/v1/inbox/refill-requests', signal),
   decideRefill: async (patient: string, refill: string, decision: 'APPROVED' | 'DENIED', note: string) =>
     (await send(`${base(patient)}/refill-requests/${refill}/decision`, 'PUT', { decision, note: note || null })).json() as Promise<RefillRequest>,
-  pay: async (patient: string, bill: string, method: PaymentMethod) =>
-    (await send(`${base(patient)}/bills/${bill}/payments`, 'POST', { method })).json() as Promise<Bill>,
+  startPayment: async (patient: string, bill: string, method: PaymentMethod) =>
+    (await send(`${base(patient)}/bills/${bill}/payments`, 'POST', { method })).json() as Promise<PaymentStarted>,
+  checkPayment: async (txRef: string) =>
+    (await send(`/api/v1/payments/${encodeURIComponent(txRef)}/check`, 'POST')).json() as Promise<PaymentState>,
+  completeSandbox: async (txRef: string, success: boolean) =>
+    (await send(`/api/v1/payments/sandbox/${encodeURIComponent(txRef)}`, 'POST', { success })).json() as Promise<PaymentState>,
+  createBill: async (patient: string, body: { description: string; serviceDate: string; dueDate: string; amountEtb: string }) =>
+    (await send(`${base(patient)}/bills`, 'POST', body)).json() as Promise<Bill>,
+  voidBill: async (patient: string, bill: string, reason: string) =>
+    (await send(`${base(patient)}/bills/${bill}/void`, 'PUT', { reason })).json() as Promise<Bill>,
 };
