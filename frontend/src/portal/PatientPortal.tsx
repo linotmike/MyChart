@@ -3,8 +3,7 @@ import { ApiError, Appointment, Encounter, Provider, Session, Slot, careApi } fr
 import { Icon, IconName, Logo } from './icons';
 import {
   AccessEvent, Allergy, Bill, Condition, LabResult, Medication, PatientSummary, PaymentMethod, Proxy, ProxyRelationship, RefillRequest, TextMessage, ThreadDetail,
-  ThreadSummary, portalApi,
-} from './portalApi';
+  ThreadSummary, portalApi, ConnectedFacility, FacilityRequest } from './portalApi';
 import './portal.css';
 import { dateLocale, numberLocale, t } from '../i18n';
 import { LanguageSwitch } from '../i18n/LanguageSwitch';
@@ -404,6 +403,23 @@ function Visits({ patient, chart, refresh, notify }: {
   const [scheduling, setScheduling] = useState(false);
   const [rescheduling, setRescheduling] = useState<Appointment | null>(null);
   const [busy, setBusy] = useState(false);
+  const [requests, setRequests] = useState<FacilityRequest[]>([]);
+  const [requestsVersion, setRequestsVersion] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    portalApi.facilityRequests(patient.id, controller.signal).then(setRequests).catch(() => setRequests([]));
+    return () => controller.abort();
+  }, [patient.id, requestsVersion]);
+  const cancelAsked = (a: Appointment) => requests.some((r) => r.kind === 'APPOINTMENT_CANCEL' && r.appointmentId === a.id
+    && ['REQUESTED', 'ACCEPTED', 'IN_PROGRESS'].includes(r.status));
+  async function askToCancel(appointment: Appointment) {
+    setBusy(true);
+    try {
+      await portalApi.requestCancellation(patient.id, appointment.id, '');
+      notify(t('Your request was sent to {name}. They will confirm.', { name: appointment.source ?? '' }));
+      setRequestsVersion((v) => v + 1);
+    } catch (failure) { notify(errorText(failure)); } finally { setBusy(false); }
+  }
   const upcoming = chart.appointments.filter((a) => a.status === 'SCHEDULED' && Date.parse(a.startsAt) > Date.now())
     .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
   const past = [...chart.encounters].sort((a, b) => b.encounterAt.localeCompare(a.encounterAt));
@@ -435,16 +451,71 @@ function Visits({ patient, chart, refresh, notify }: {
         <div className="visit-body"><h2>{t('Office visit')}</h2>
           <p><strong>{time(a.startsAt)}</strong> · {a.providerName && !chart.careTeam.some((p) => p.id === a.providerId) ? a.providerName : providerName(chart.careTeam, a.providerId)}<SourceTag source={a.source} /></p>
           <p className="arrive"><Icon name="clock" size={18} />{t('Arrive 15 minutes early and bring your Fayda ID card.')}</p></div>
-        <div className="visit-actions"><button className="button" disabled={busy} onClick={() => setRescheduling(a)}>{t('Reschedule')}</button>
+        {a.source ? <div className="visit-actions">{cancelAsked(a) ? <span className="badge warn">{t('Cancellation requested')}</span>
+          : <ConfirmButton className="button" disabled={busy} label={t('Ask to cancel')} confirmLabel={t('Send request')}
+            question={t('Ask {name} to cancel your visit on {date}?', { name: a.source, date: longDate(a.startsAt) })} onConfirm={() => void askToCancel(a)} />}</div>
+        : <div className="visit-actions"><button className="button" disabled={busy} onClick={() => setRescheduling(a)}>{t('Reschedule')}</button>
           <ConfirmButton className="button danger" disabled={busy} label={t('Cancel')} confirmLabel={t('Cancel visit')}
-            question={t('Cancel your visit on {date} at {time}?', { date: longDate(a.startsAt), time: time(a.startsAt) })} onConfirm={() => void cancel(a)} /></div>
+            question={t('Cancel your visit on {date} at {time}?', { date: longDate(a.startsAt), time: time(a.startsAt) })} onConfirm={() => void cancel(a)} /></div>}
       </section>)}</div>)
       : (past.length === 0 ? <EmptyCard icon="visits" title={t('No past visits')} text="Visits your doctor records appear here." />
         : <section className="card"><ul className="rows">{past.map((e) => <li key={e.id}>
           <span><strong>{e.visitType}</strong><span className="muted">{longDate(e.encounterAt)}</span></span>
           <span className={`badge ${e.status === 'COMPLETED' ? 'ok' : ''}`}>{e.status === 'COMPLETED' ? 'Completed' : e.status.replace('_', ' ').toLowerCase()}</span>
         </li>)}</ul></section>)}
+    <FacilityVisits patient={patient} requests={requests} notify={notify} onSent={() => setRequestsVersion((v) => v + 1)} />
   </div>;
+}
+
+const REQUEST_STATUS: Record<FacilityRequest['status'], { label: string; tone: string }> = {
+  REQUESTED: { label: 'Sent', tone: 'warn' }, ACCEPTED: { label: 'Accepted', tone: 'ok' }, IN_PROGRESS: { label: 'In progress', tone: 'warn' },
+  COMPLETED: { label: 'Done', tone: 'ok' }, REJECTED: { label: 'Declined', tone: 'danger' }, CANCELLED: { label: 'Closed', tone: '' },
+};
+
+/** Visits at hospitals that keep their own records: ask them for a visit, and see their answers. */
+function FacilityVisits({ patient, requests, notify, onSent }: {
+  patient: PatientSummary; requests: FacilityRequest[]; notify: (text: string) => void; onSent: () => void;
+}) {
+  const [facilities, setFacilities] = useState<ConnectedFacility[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    const controller = new AbortController();
+    portalApi.connectedFacilities(patient.id, controller.signal).then(setFacilities).catch(() => setFacilities([]));
+    return () => controller.abort();
+  }, [patient.id]);
+  const visitRequests = requests.filter((r) => r.kind !== 'REFILL');
+  if (facilities.length === 0 && visitRequests.length === 0) return null;
+  async function send(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget; const f = new FormData(form);
+    const facility = facilities.find((x) => x.id === String(f.get('facility')));
+    setBusy(true); setError('');
+    try {
+      await portalApi.requestVisit(patient.id, String(f.get('facility')), String(f.get('details')).trim());
+      notify(t('Your request was sent to {name}. They will confirm.', { name: facility?.name ?? '' })); form.reset(); onSent();
+    } catch (failure) { setError(errorText(failure)); } finally { setBusy(false); }
+  }
+  return <section className="card" data-testid="facility-visits">
+    <h2>{t('Visits at other hospitals')}</h2>
+    {facilities.length > 0 && <>
+      <p className="muted">{t('These hospitals book visits in their own system. Ask for one here and they will confirm the time.')}</p>
+      <form className="form" onSubmit={(event) => void send(event)}>
+        <label htmlFor="fv-facility">{t('Hospital or clinic')}</label>
+        <select id="fv-facility" name="facility" disabled={busy}>{facilities.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
+        <label htmlFor="fv-details">{t('What is the visit for, and when suits you?')}</label>
+        <textarea id="fv-details" name="details" required maxLength={1000} rows={3} disabled={busy}
+          placeholder={t('e.g. Follow-up for blood pressure. Weekday mornings are best.')} />
+        {error && <p className="field-error" role="alert">{error}</p>}
+        <div className="actions"><button className="button primary" disabled={busy}>{t('Send request')}</button></div>
+      </form></>}
+    {visitRequests.length > 0 && <ul className="rows">{visitRequests.map((r) => <li key={r.id}>
+      <span><strong>{t(r.kind === 'APPOINTMENT_CANCEL' ? 'Cancellation request' : 'Visit request')} · {r.facility}</strong>
+        <span className="muted">{t('Sent {date}', { date: shortDate(r.createdAt) })}{r.details ? ` · ${r.details}` : ''}</span>
+        {r.responseNote && <span className="muted">{t('Answer: {note}', { note: r.responseNote })}</span>}</span>
+      <span className={`badge ${REQUEST_STATUS[r.status].tone}`}>{t(REQUEST_STATUS[r.status].label)}</span>
+    </li>)}</ul>}
+  </section>;
 }
 
 function Scheduler({ patient, existing, onDone }: {
@@ -591,7 +662,9 @@ function Medications({ patient, medications, refills, refresh, notify }: {
             <p className="muted">{t('Prescribed by {name}', { name: m.prescribedBy })} · {t('Started {date}', { date: dateOnly(m.startedOn) })} · {m.refillsLeft === 1 ? t('1 refill left') : t('{count} refills left', { count: m.refillsLeft })}</p>
             {last && last.status === 'APPROVED' && <p className="refill-status ok">{t('Refill approved by {name} on {date}. Pick it up at your pharmacy.', { name: last.decidedBy ?? '', date: shortDate(last.decidedAt ?? last.requestedAt) })}</p>}
             {last && last.status === 'DENIED' && <p className="refill-status denied">{t('Refill not approved by {name}: {note}', { name: last.decidedBy ?? '', note: last.decisionNote ?? '' })}</p>}
-            {pending && <p className="refill-status">{t('Refill requested {date}. Waiting for your doctor.', { date: shortDate(last?.requestedAt ?? new Date().toISOString()) })}</p>}</div>
+            {pending && <p className="refill-status">{m.source
+              ? t('Refill requested {date}. Sent to {name}, which will answer here.', { date: shortDate(last?.requestedAt ?? new Date().toISOString()), name: m.source })
+              : t('Refill requested {date}. Waiting for your doctor.', { date: shortDate(last?.requestedAt ?? new Date().toISOString()) })}</p>}</div>
           <button className="button" disabled={pending || busyId === m.id} onClick={() => void refill(m)}>
             {t(pending ? 'Refill requested' : 'Request refill')}</button>
         </section>;
