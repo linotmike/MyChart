@@ -40,7 +40,7 @@ public final class ClinicalRecordDtos {
                                   AllergyStatus status, String recordedBy, Instant recordedAt, String source) {
         public static AllergyResponse from(Allergy allergy) {
             return new AllergyResponse(allergy.getId(), allergy.getSubstance(), allergy.getReaction(), allergy.getSeverity(),
-                    allergy.getStatus(), providerName(allergy.getRecordedBy()), allergy.getRecordedAt(), source(allergy.getSourceFacility()));
+                    allergy.getStatus(), providerName(allergy.getRecordedBy()), allergy.getRecordedAt(), sourceName(allergy.getSourceFacility()));
         }
     }
 
@@ -51,7 +51,7 @@ public final class ClinicalRecordDtos {
             LocalDate since = condition.getOnsetDate() != null ? condition.getOnsetDate()
                     : LocalDate.ofInstant(condition.getRecordedAt(), ZoneOffset.ofHours(3));
             return new ConditionResponse(condition.getId(), condition.getName(), condition.getIcd10Code(), since,
-                    condition.getStatus(), providerName(condition.getRecordedBy()), source(condition.getSourceFacility()));
+                    condition.getStatus(), providerName(condition.getRecordedBy()), sourceName(condition.getSourceFacility()));
         }
     }
 
@@ -61,7 +61,7 @@ public final class ClinicalRecordDtos {
         public static MedicationResponse from(Medication medication, boolean refillPending) {
             return new MedicationResponse(medication.getId(), medication.getName(), medication.getDose(),
                     medication.getInstructions(), providerName(medication.getPrescribedBy()), medication.getStartedOn(),
-                    medication.getRefillsLeft(), medication.getStatus(), refillPending, source(medication.getSourceFacility()));
+                    medication.getRefillsLeft(), medication.getStatus(), refillPending, sourceName(medication.getSourceFacility()));
         }
     }
 
@@ -89,7 +89,7 @@ public final class ClinicalRecordDtos {
     }
 
     /** The facility whose own record system an entry came from, or null for entries made in MyChart. */
-    public static String source(com.MyChart.models.Facility facility) {
+    public static String sourceName(com.MyChart.models.Facility facility) {
         return facility == null ? null : facility.getName();
     }
 }

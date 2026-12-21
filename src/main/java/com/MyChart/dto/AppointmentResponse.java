@@ -24,7 +24,7 @@ public record AppointmentResponse(
                 appointment.getStartsAt(),
                 appointment.getEndsAt(),
                 appointment.getStatus(),
-                ClinicalRecordDtos.source(appointment.getSourceFacility())
+                ClinicalRecordDtos.sourceName(appointment.getSourceFacility())
         );
     }
 }

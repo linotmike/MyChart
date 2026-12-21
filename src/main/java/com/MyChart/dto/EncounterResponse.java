@@ -20,7 +20,7 @@ public record EncounterResponse(
                 encounter.getEncounterAt(),
                 encounter.getVisitType(),
                 encounter.getStatus(),
-                ClinicalRecordDtos.source(encounter.getSourceFacility())
+                ClinicalRecordDtos.sourceName(encounter.getSourceFacility())
         );
     }
 }

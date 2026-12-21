@@ -55,7 +55,7 @@ public final class LabResultDtos {
                     result.getStatus(), result.isReleased(), result.getReleasedAt(),
                     result.isReleased() && result.getPatientViewedAt() == null, result.getNote(),
                     result.getComponents().stream().map(ComponentResponse::from).toList(),
-                    ClinicalRecordDtos.source(result.getSourceFacility()));
+                    ClinicalRecordDtos.sourceName(result.getSourceFacility()));
         }
     }
 }
