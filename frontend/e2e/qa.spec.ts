@@ -21,6 +21,7 @@ const CAREGIVER_EMAIL = email('caregiver');
 const PATIENT_EMAIL = email('patient');
 const STAFF_EMAIL = email('staff');
 const STAFF_UI_EMAIL = email('staff.ui');
+const STAFF_SWITCH_EMAIL = email('staff.switch');
 const SEED = parseInt(RUN, 36);
 const FAYDA = (SEED % 1e12).toString().padStart(12, '7');
 const PHONE_LOCAL = `09${(SEED % 1e8).toString().padStart(8, '3')}`;
@@ -624,6 +625,26 @@ test.describe('QA: screens', () => {
     const staff = await Session.login(STAFF_UI_EMAIL);
     await staff.json(staff.get('/api/v1/auth/me'));
     await staff.dispose();
+    await a.dispose();
+  });
+
+  test('U7b an invitation opened while someone else is signed in asks them to sign out first', async ({ page }) => {
+    const a = await Session.login(DR_A.email);
+    await a.json(a.post('/api/v1/invitations/staff', { email: STAFF_SWITCH_EMAIL }), 201);
+    const token = await invitationToken(STAFF_SWITCH_EMAIL);
+    await signIn(page, DR_A.email);
+    await expect(page.locator('.portal-header')).toBeVisible();
+    await page.goto('about:blank');
+    await page.goto(`/#invite=${token}`);
+    const notice = page.getByTestId('invite-signed-in');
+    await expect(notice).toContainText(`signed in as ${DR_A.email}`);
+    await expect(page.locator('#invite-email')).toHaveCount(0);
+    await notice.getByRole('button', { name: 'Sign out' }).click();
+    await page.locator('#invite-email').fill(STAFF_SWITCH_EMAIL);
+    await page.locator('#invite-password').fill(PASSWORD);
+    await page.locator('#invite-confirm').fill(PASSWORD);
+    await page.getByRole('button', { name: 'Accept invitation' }).click();
+    await expect(page.locator('.portal-header')).toBeVisible();
     await a.dispose();
   });
 
