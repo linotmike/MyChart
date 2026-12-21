@@ -133,9 +133,7 @@ public class LabResultService {
 
     private void release(LabResult result) {
         result.release(access.currentProvider(), Instant.now());
-        var account = result.getPatient().getAccount();
-        notifier.afterCommit(account == null ? null : account.getEmail(), "A new test result is ready",
-                "Your doctor released a new test result.", "results");
+        notifier.patient(result.getPatient(), "A new test result is ready", "Your doctor released a new test result.", "results");
     }
 
     private LabResult find(UUID patientId, UUID resultId) {

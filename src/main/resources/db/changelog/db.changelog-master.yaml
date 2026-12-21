@@ -23,3 +23,5 @@ databaseChangeLog:
       file: db/changelog/db.changelog-lab-results.yaml
   - include:
       file: db/changelog/db.changelog-billing.yaml
+  - include:
+      file: db/changelog/db.changelog-sms.yaml

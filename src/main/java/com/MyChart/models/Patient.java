@@ -49,6 +49,13 @@ public class Patient {
     @JoinColumn(name = "owner_provider_id")
     private Provider owner;
 
+    /** The patient agreed to text messages at {@link #smsOptInAt}. Reset when the phone number changes. */
+    @Column(name = "sms_opt_in", nullable = false)
+    private boolean smsOptIn;
+
+    @Column(name = "sms_opt_in_at")
+    private java.time.Instant smsOptInAt;
+
     @OneToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "account_id", unique = true)
     private Account account;
@@ -125,5 +132,23 @@ public class Patient {
 
     public void setPhoneNumber(String phoneNumber) {
         this.phoneNumber = phoneNumber;
+    }
+
+    public boolean isSmsOptIn() {
+        return smsOptIn;
+    }
+
+    public java.time.Instant getSmsOptInAt() {
+        return smsOptInAt;
+    }
+
+    public void setSmsOptIn(boolean optIn, java.time.Instant at) {
+        this.smsOptIn = optIn;
+        this.smsOptInAt = optIn ? at : null;
+    }
+
+    /** True if texts may go to this patient now. */
+    public boolean textable() {
+        return smsOptIn && phoneNumber != null;
     }
 }

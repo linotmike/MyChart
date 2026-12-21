@@ -205,9 +205,8 @@ public class ClinicalRecordService {
             default -> throw new BadRequestException("Choose approve or deny");
         }
         refill.decide(request.decision(), access.currentProvider(), note, java.time.Instant.now());
-        var patientAccount = medication.getPatient().getAccount();
-        notifier.afterCommit(patientAccount == null ? null : patientAccount.getEmail(),
-                "Your refill request was answered", "Your doctor answered your refill request.", "medications");
+        notifier.patient(medication.getPatient(), "Your refill request was answered",
+                "Your doctor answered your refill request.", "medications");
         return RefillRequestResponse.from(refill);
     }
 

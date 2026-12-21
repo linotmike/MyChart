@@ -389,6 +389,26 @@ test.describe('QA: API and permissions', () => {
     await newBill('Lipid panel', '1450.50');
   });
 
+  test('J7 only the patient turns on text alerts; texts carry no health details', async () => {
+    const patient = need(s.patient, 'patient'), a = need(s.a, 'doctor A'), p1 = need(s.p1, 'patient 1');
+    const base = `/api/v1/patients/${p1.id}`;
+    expect(await status(a.put(`${base}/sms-preference`, { optIn: true }))).toBe(403);
+    const updated = await patient.json<{ smsOptIn: boolean }>(patient.put(`${base}/sms-preference`, { optIn: true }));
+    expect(updated.smsOptIn).toBe(true);
+    // A doctor's message to the patient now also queues a short text alert.
+    const thread = await a.json<{ id: string }>(a.post('/api/v1/messages/threads',
+      { patientId: p1.id, subject: `Blood pressure plan ${RUN}`, body: 'Please cut down on salt.' }), 201);
+    expect(thread.id).toBeTruthy();
+    const texts = await patient.json<{ body: string }[]>(patient.get(`${base}/texts`));
+    expect(texts.length).toBeGreaterThanOrEqual(2);
+    for (const text of texts) {
+      expect(text.body).toMatch(/^MyChart Ethiopia: /);
+      expect(text.body).not.toMatch(/salt|blood pressure/i);
+    }
+    expect(await status(need(s.b, 'doctor B').get(`${base}/texts`))).toBe(403);
+    await patient.json(patient.put(`${base}/sms-preference`, { optIn: false }));
+  });
+
   // ------------------------------------------------------------------ Access log and admin isolation
   test('K1 the access log shows views, changes and blocked attempts to the patient only', async () => {
     const patient = need(s.patient, 'patient'), a = need(s.a, 'doctor A'), b = need(s.b, 'doctor B'), p1 = need(s.p1, 'patient 1');
@@ -690,6 +710,21 @@ test.describe('QA: screens', () => {
     await expect(page.locator('.balance')).toContainText('0.00');
     await page.getByRole('button', { name: /Receipt MC-/ }).first().click();
     await expect(page.locator('.receipt')).toContainText('Amount paid');
+    expect(errors).toEqual([]);
+  });
+
+  test('U14 the patient turns on text alerts in their profile', async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.goto('/#profile');
+    await page.locator('#login-email').fill(PATIENT_EMAIL);
+    await page.locator('#login-password').fill(PASSWORD);
+    await page.locator('.signin-submit').click();
+    const toggle = page.getByRole('switch', { name: 'Text message alerts' });
+    await expect(toggle).toHaveAttribute('aria-checked', 'false');
+    await toggle.click();
+    await expect(page.locator('.toast')).toContainText('Text alerts are on');
+    await expect(toggle).toHaveAttribute('aria-checked', 'true');
+    await expect(page.locator('.portal-main')).toContainText('Texts we sent you');
     expect(errors).toEqual([]);
   });
 });

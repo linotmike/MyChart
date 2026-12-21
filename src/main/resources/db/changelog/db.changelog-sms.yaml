@@ -1,0 +1,41 @@
+databaseChangeLog:
+  - changeSet:
+      id: 32-patient-sms-consent
+      author: mychart
+      comment: Text messages go only to patients who opted in themselves. The time of consent is kept.
+      changes:
+        - addColumn:
+            tableName: patients
+            columns:
+              - column: { name: sms_opt_in, type: BOOLEAN, defaultValueBoolean: false, constraints: { nullable: false } }
+              - column: { name: sms_opt_in_at, type: TIMESTAMP WITH TIME ZONE }
+  - changeSet:
+      id: 33-sms-outbox
+      author: mychart
+      comment: Text messages queued with the change they announce, then sent by a background job with retries.
+      changes:
+        - createTable:
+            tableName: sms_messages
+            columns:
+              - column: { name: id, type: UUID, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: patient_id, type: UUID, constraints: { nullable: false, foreignKeyName: fk_sms_patient, references: patients(id) } }
+              - column: { name: to_phone, type: VARCHAR(16), constraints: { nullable: false } }
+              - column: { name: kind, type: VARCHAR(30), constraints: { nullable: false } }
+              - column: { name: body, type: VARCHAR(320), constraints: { nullable: false } }
+              - column: { name: dedupe_key, type: VARCHAR(80), constraints: { nullable: false, unique: true, uniqueConstraintName: uq_sms_dedupe } }
+              - column: { name: status, type: VARCHAR(20), constraints: { nullable: false } }
+              - column: { name: attempts, type: INT, constraints: { nullable: false } }
+              - column: { name: provider_message_id, type: VARCHAR(100) }
+              - column: { name: last_error, type: VARCHAR(200) }
+              - column: { name: created_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+              - column: { name: sent_at, type: TIMESTAMP WITH TIME ZONE }
+        - createIndex:
+            tableName: sms_messages
+            indexName: idx_sms_status
+            columns:
+              - column: { name: status }
+        - createIndex:
+            tableName: sms_messages
+            indexName: idx_sms_patient
+            columns:
+              - column: { name: patient_id }

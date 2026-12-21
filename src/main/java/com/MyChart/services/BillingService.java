@@ -107,9 +107,7 @@ public class BillingService {
         long santim = request.amountEtb().movePointRight(2).longValueExact();
         Bill bill = bills.save(new Bill(patient(patientId), facility, issuer.getId(), issuerName,
                 request.description().trim(), request.serviceDate(), request.dueDate(), santim));
-        var account = bill.getPatient().getAccount();
-        notifier.afterCommit(account == null ? null : account.getEmail(), "You have a new bill",
-                "A new bill is ready in MyChart Ethiopia.", "billing");
+        notifier.patient(bill.getPatient(), "You have a new bill", "A new bill is ready.", "billing");
         return BillResponse.from(bill, null);
     }
 
@@ -218,8 +216,7 @@ public class BillingService {
         }
         String receipt = String.format(Locale.ROOT, "MC-%d-%06d", Year.now(ADDIS).getValue(), bills.nextReceiptNumber());
         bill.markPaid(receipt, now);
-        var account = bill.getPatient().getAccount();
-        notifier.afterCommit(account == null ? null : account.getEmail(), "Payment received - receipt " + receipt,
+        notifier.patient(bill.getPatient(), "Payment received - receipt " + receipt,
                 "We received your payment of ETB " + expected.toPlainString() + ". Your receipt number is " + receipt + ".",
                 "billing");
     }
