@@ -395,4 +395,7 @@ export const am: Record<string, string> = {
   'When you sign in, you also enter a code from your authenticator app.': 'ሲገቡ ከማረጋገጫ መተግበሪያዎ ኮድም ያስገባሉ።',
   'Your old recovery codes will stop working. Enter a code from your app to continue.': 'የድሮ የመመለሻ ኮዶችዎ መሥራት ያቆማሉ። ለመቀጠል ከመተግበሪያዎ ኮድ ያስገቡ።',
   '{count} recovery codes left.': '{count} የመመለሻ ኮዶች ቀርተዋል።',
+  // Connected facilities
+  'From {name}': 'ከ{name}',
+  'Sent by {name} from its own record system': 'በ{name} የራሱ የመዝገብ ሥርዓት የተላከ',
 };

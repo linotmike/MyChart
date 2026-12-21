@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { ADMIN, PASSWORD, Session, addisDate, email, emailToken, invitationToken, latestEmail, status, totp, RUN } from './helpers';
+import { ADMIN, BASE, PASSWORD, Session, addisDate, email, emailToken, invitationToken, latestEmail, status, totp, RUN } from './helpers';
 
 // One QA session across every role, in order. Later steps use what earlier steps created.
 
@@ -701,6 +701,59 @@ test.describe('QA: screens', () => {
     await page.locator('#two-step-code').fill(codes[0]);
     await page.getByRole('button', { name: 'Continue' }).click();
     await expect(page.locator('.portal-header')).toBeVisible();
+  });
+
+  test('U10 connected mode: an admin connects a hospital EMR and its records show read-only in the chart', async ({ page, request }) => {
+    const hospital = `QA Connected Hospital ${RUN}`;
+    const patient = `Selam Connected${RUN}`;
+    await signIn(page, ADMIN.email, ADMIN.password);
+    await page.locator('.shortcut-inner').getByText('Facilities').click();
+    await page.getByRole('button', { name: 'Add a facility' }).click();
+    await page.locator('#fa-name').fill(hospital);
+    await page.getByRole('button', { name: 'Add facility' }).click();
+    await expect(page.getByRole('heading', { name: hospital })).toBeVisible();
+    const system = page.getByTestId('record-system');
+    await system.getByLabel(/Uses its own EMR/).check();
+    await system.locator('#emr-name').fill('QA EMR');
+    await system.getByRole('button', { name: 'Save' }).click();
+    await expect(page.locator('.toast')).toContainText('Saved');
+    await page.locator('#add-doctor').selectOption({ label: `${DR_A.name} (${DR_A.email})` });
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
+    await expect(page.locator('.toast')).toContainText('added');
+    const keys = page.getByTestId('integration-keys');
+    await keys.locator('#key-name').fill('QA EMR');
+    await keys.getByRole('button', { name: 'Create key' }).click();
+    const key = (await page.getByTestId('issued-key').locator('code').innerText()).trim();
+    expect(key).toMatch(/^mcfk_/);
+
+    // The hospital's EMR sends a visit summary. It names Dr. A by email, so Dr. A gets the patient in MyChart.
+    const bundle = { resourceType: 'Bundle', type: 'transaction', entry: [
+      { resource: { resourceType: 'Patient', id: `qa-${RUN}`, name: [{ family: `Connected${RUN}`, given: ['Selam'] }], birthDate: '1995-07-20',
+        identifier: [{ system: 'https://qa-hospital.example/mrn', value: `MRN-${RUN}` }] } },
+      { resource: { resourceType: 'Practitioner', id: 'qa-dr-a', name: [{ text: 'Dr. Abeba' }], telecom: [{ system: 'email', value: DR_A.email }] } },
+      { resource: { resourceType: 'Condition', id: `qa-cond-${RUN}`, subject: { reference: `Patient/qa-${RUN}` },
+        code: { text: 'Asthma', coding: [{ system: 'http://hl7.org/fhir/sid/icd-10', code: 'J45.9' }] },
+        clinicalStatus: { coding: [{ code: 'active' }] }, recorder: { reference: 'Practitioner/qa-dr-a' } } },
+      { resource: { resourceType: 'MedicationRequest', id: `qa-rx-${RUN}`, status: 'active', intent: 'order',
+        subject: { reference: `Patient/qa-${RUN}` }, medicationCodeableConcept: { text: 'Salbutamol inhaler' },
+        requester: { reference: 'Practitioner/qa-dr-a' }, dosageInstruction: [{ text: '2 puffs when needed' }] } },
+    ] };
+    const sent = await request.post(`${BASE}/fhir/r4`, { headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/fhir+json' }, data: bundle });
+    expect(sent.status()).toBe(200);
+    expect((await sent.json()).type).toBe('transaction-response');
+    const refused = await request.post(`${BASE}/fhir/r4`, { headers: { Authorization: 'Bearer mcfk_wrong', 'Content-Type': 'application/fhir+json' }, data: bundle });
+    expect(refused.status()).toBe(401);
+
+    await page.getByRole('button', { name: /log out/i }).first().click();
+    await signIn(page, DR_A.email);
+    await page.locator('.shortcut-inner').getByText('Patients').click();
+    await page.locator('.search input').fill(`Connected${RUN}`);
+    await page.getByText(patient).click();
+    await page.getByRole('tab', { name: 'Health record' }).click();
+    const issue = page.locator('li', { hasText: 'Asthma' });
+    await expect(issue).toContainText(`From ${hospital}`);
+    await expect(issue.getByRole('button', { name: 'Resolve' })).toHaveCount(0);
+    await expect(page.locator('li', { hasText: 'Salbutamol inhaler' })).toContainText(`From ${hospital}`);
   });
 
   test('U8 the portal fits a phone screen', async ({ browser }) => {
