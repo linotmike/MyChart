@@ -32,6 +32,8 @@ class NonLocalSecurityTest {
     private com.MyChart.services.PasswordResetService passwordResets;
     @MockitoBean
     private AccountRepository repository;
+    @MockitoBean
+    private com.MyChart.twostep.TwoStepService twoStep;
 
     @Test
     void nonLocalProfileDoesNotExposeLoginOrClinicalEndpoints() throws Exception {

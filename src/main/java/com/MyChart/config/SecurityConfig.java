@@ -135,8 +135,9 @@ public class SecurityConfig {
                             .successHandler((request, response, authentication) -> {
                                 // The password was right. With two-step sign-in on, the session can only ask for
                                 // the code; the failure count is cleared only once the code is right too.
-                                var account = accounts.findByEmail(authentication.getName()).orElseThrow();
-                                switch (twoStep.afterPassword(account)) {
+                                var after = accounts.findByEmail(authentication.getName()).map(twoStep::afterPassword)
+                                        .orElse(TwoStepService.AfterPassword.SIGNED_IN);
+                                switch (after == null ? TwoStepService.AfterPassword.SIGNED_IN : after) {
                                     case SIGNED_IN -> attempts.recordSuccess(authentication.getName());
                                     case CODE_NEEDED -> TwoStepSessions.hold(authentication, TwoStepSessions.PENDING, request, response);
                                     case SETUP_NEEDED -> {

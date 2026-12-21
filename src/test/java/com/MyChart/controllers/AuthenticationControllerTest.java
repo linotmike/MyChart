@@ -47,6 +47,8 @@ class AuthenticationControllerTest {
     private com.MyChart.services.PasswordResetService passwordResets;
     @MockitoBean
     private AccountRepository repository;
+    @MockitoBean
+    private com.MyChart.twostep.TwoStepService twoStep;
 
     @BeforeEach
     void setUp() {
