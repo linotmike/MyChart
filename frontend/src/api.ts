@@ -100,12 +100,45 @@ async function read<T>(path: string, signal?: AbortSignal): Promise<T> {
   return (await request(path, { signal })).json() as Promise<T>;
 }
 
+let csrfInFlight: Promise<{ headerName: string; token: string }> | null = null;
+
+/**
+ * The CSRF token, shared by requests that start together. Right after sign-in the server has no token yet; two
+ * separate fetches would each make one, the second would replace the first, and one request would be refused.
+ */
+function csrfToken(): Promise<{ headerName: string; token: string }> {
+  csrfInFlight ??= read<{ headerName: string; token: string }>('/api/v1/auth/csrf').finally(() => { csrfInFlight = null; });
+  return csrfInFlight;
+}
+
 async function mutate(path: string, body?: BodyInit, contentType?: string, method = 'POST'): Promise<Response> {
-  const token = await read<{ headerName: string; token: string }>('/api/v1/auth/csrf');
+  const token = await csrfToken();
   const headers = new Headers({ [token.headerName]: token.token });
   if (contentType) headers.set('Content-Type', contentType);
   return request(path, { method, headers, body });
 }
+
+export interface TwoStepStatus { enabled: boolean; required: boolean; recoveryCodesLeft: number }
+export interface TwoStepSetup { secret: string; uri: string }
+
+const json = (body: unknown) => JSON.stringify(body);
+
+/** Two-step sign-in: a code from an authenticator app after the password. */
+export const twoStepApi = {
+  status: (signal: AbortSignal) => read<TwoStepStatus>('/api/v1/auth/two-step', signal),
+  setup: async (): Promise<TwoStepSetup> => (await mutate('/api/v1/auth/two-step/setup')).json() as Promise<TwoStepSetup>,
+  enable: async (code: string): Promise<string[]> =>
+    ((await (await mutate('/api/v1/auth/two-step/enable', json({ code }), 'application/json')).json()) as { recoveryCodes: string[] }).recoveryCodes,
+  verify: async (code: string): Promise<void> => { await mutate('/api/v1/auth/two-step/verify', json({ code }), 'application/json'); },
+  newRecoveryCodes: async (code: string): Promise<string[]> =>
+    ((await (await mutate('/api/v1/auth/two-step/recovery-codes', json({ code }), 'application/json')).json()) as { recoveryCodes: string[] }).recoveryCodes,
+  disable: async (password: string): Promise<void> => {
+    await mutate('/api/v1/auth/two-step/disable', json({ password }), 'application/json');
+  },
+};
+
+export const TWO_STEP_PENDING = 'ROLE_TWO_STEP_PENDING';
+export const TWO_STEP_SETUP = 'ROLE_TWO_STEP_SETUP';
 
 export const onboardingApi = {
   session: async (signal: AbortSignal): Promise<Session | null> => {

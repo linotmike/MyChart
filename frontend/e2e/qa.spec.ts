@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { ADMIN, PASSWORD, Session, addisDate, email, emailToken, invitationToken, latestEmail, status, RUN } from './helpers';
+import { ADMIN, PASSWORD, Session, addisDate, email, emailToken, invitationToken, latestEmail, status, totp, RUN } from './helpers';
 
 // One QA session across every role, in order. Later steps use what earlier steps created.
 
@@ -646,6 +646,61 @@ test.describe('QA: screens', () => {
     await page.getByRole('button', { name: 'Accept invitation' }).click();
     await expect(page.locator('.portal-header')).toBeVisible();
     await a.dispose();
+  });
+
+  test('U9 two-step sign-in: turn it on, then sign in with a code or a recovery code', async ({ page }) => {
+    const mail = email('dr.two.step');
+    const anon = await Session.anonymous();
+    const application = await anon.json<{ id: string }>(anon.post('/api/v1/onboarding/provider-applications',
+      { email: mail, password: PASSWORD, displayName: 'Dr. Two Step' }), 201);
+    await anon.dispose();
+    const admin = await Session.login(ADMIN.email, ADMIN.password);
+    await admin.json(admin.post(`/api/v1/onboarding/provider-applications/${application.id}/approve`));
+    await admin.dispose();
+
+    await signIn(page, mail);
+    await expect(page.locator('.portal-header')).toBeVisible();
+    await page.getByRole('button', { name: 'Menu' }).click();
+    await page.getByRole('link', { name: 'Sign-in security' }).click();
+    const card = page.getByTestId('two-step-settings');
+    await card.getByRole('button', { name: 'Turn on two-step sign-in' }).click();
+    await expect(card.locator('img.two-step-qr')).toBeVisible();
+    await card.getByText("Can't scan it? Type this key instead").click();
+    const secret = (await card.getByTestId('two-step-key').innerText()).replace(/\s/g, '');
+    await card.locator('#two-step-enable').fill('000000');
+    await card.getByRole('button', { name: 'Turn on', exact: true }).click();
+    await expect(card.getByRole('alert')).toContainText("didn't match");
+    await card.locator('#two-step-enable').fill(totp(secret));
+    await card.getByRole('button', { name: 'Turn on', exact: true }).click();
+    await expect(card.locator('.recovery-codes code')).toHaveCount(10);
+    const codes = await card.locator('.recovery-codes code').allInnerTexts();
+    await expect(card.getByRole('button', { name: 'Continue' })).toBeDisabled();
+    await card.getByLabel('I have saved my recovery codes').check();
+    await card.getByRole('button', { name: 'Continue' }).click();
+    await expect(card).toContainText('10 recovery codes left');
+
+    // Password alone is no longer enough: nothing opens until the code is entered.
+    const api = await Session.anonymous();
+    expect(await status(api.loginRaw(mail, PASSWORD))).toBe(204);
+    expect(await status(api.get('/api/v1/patients'))).toBe(403);
+    await api.dispose();
+
+    await page.getByRole('button', { name: /log out/i }).first().click();
+    await signIn(page, mail);
+    await expect(page.getByRole('heading', { name: 'Enter your sign-in code' })).toBeVisible();
+    await page.locator('#two-step-code').fill('123456');
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await expect(page.getByRole('alert')).toContainText("didn't work");
+    await page.locator('#two-step-code').fill(totp(secret, 1));
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await expect(page.locator('.portal-header')).toBeVisible();
+
+    await page.getByRole('button', { name: /log out/i }).first().click();
+    await signIn(page, mail);
+    await page.getByRole('button', { name: "I don't have my phone" }).click();
+    await page.locator('#two-step-code').fill(codes[0]);
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await expect(page.locator('.portal-header')).toBeVisible();
   });
 
   test('U8 the portal fits a phone screen', async ({ browser }) => {

@@ -3,6 +3,7 @@ import {
   ApiError, Appointment, AvailabilityWindow, Encounter, Provider, ProviderApplication, Session, Slot, Staff,
   ApplicationStatus, careApi, onboardingApi, api,
 } from '../api';
+import { TwoStepSettings } from './TwoStep';
 import { Icon, IconName, Logo } from './icons';
 import {
   DateBlock, EmptyCard, Loading, PageTitle, birr, dateOnly, errorText, fmt, greeting, longDate, shortDate, time, todayInAddis,
@@ -19,7 +20,7 @@ interface ClinicPatient {
   id: string; givenName: string; familyName: string; dateOfBirth: string; nationalId: string | null;
   phoneNumber: string | null; ownerProviderId: string | null; accountLinked: boolean;
 }
-type Page = 'today' | 'inbox' | 'patients' | 'chart' | 'register' | 'schedule' | 'staff' | 'applications';
+type Page = 'today' | 'inbox' | 'patients' | 'chart' | 'register' | 'schedule' | 'staff' | 'applications' | 'security';
 const name = (p: ClinicPatient) => `${p.givenName} ${p.familyName}`;
 const initials = (p: ClinicPatient) => `${p.givenName[0] ?? ''}${p.familyName[0] ?? ''}`;
 const age = (dob: string) => {
@@ -103,11 +104,16 @@ export function ClinicPortal({ session, onSignOut }: { session: Session; onSignO
       <p className="menu-section">{isAdmin ? 'Administration' : 'Clinic'}</p>
       {nav.map((item) => <a key={item.id} href={`#${item.id}`} onClick={(event) => { event.preventDefault(); go(item.id); }}><Icon name={item.icon} />{item.label}</a>)}
       {!isAdmin && isProvider && <a href="#register" onClick={(event) => { event.preventDefault(); go('register'); }}><Icon name="plus" />Register a patient</a>}
+      <p className="menu-section">Account</p>
+      <a href="#security" onClick={(event) => { event.preventDefault(); go('security'); }}><Icon name="shield" />Sign-in security</a>
       <button className="menu-signout" onClick={onSignOut}><Icon name="signout" />Log out</button>
     </aside>
     <main id="clinic-main" className="portal-main">
       {error && <div className="banner error" role="alert">{error}<button className="link-button" onClick={() => { setError(''); refresh(); }}>Try again</button></div>}
-      {isAdmin ? <Applications notify={notify} /> : !patients ? (!error && <Loading />) : <>
+      {page === 'security' ? <div>
+        <div className="page-title"><span className="page-icon"><Icon name="shield" size={26} /></span><h1>Sign-in security</h1></div>
+        <p className="muted">Signed in as {session.email}</p><TwoStepSettings notify={notify} /></div>
+        : isAdmin ? <Applications notify={notify} /> : !patients ? (!error && <Loading />) : <>
         {page === 'today' && <Today who={who} me={me} patients={patients} isProvider={isProvider} openChart={openChart} go={go} />}
         {page === 'inbox' && isProvider && <Inbox patients={patients} openChart={openChart} notify={notify} />}
         {page === 'patients' && <Patients patients={patients} isProvider={isProvider} openChart={openChart} go={go} />}

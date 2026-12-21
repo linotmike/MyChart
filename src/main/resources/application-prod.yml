@@ -29,6 +29,11 @@ logging:
     com.MyChart: INFO
     org.springframework.boot.web.embedded.tomcat: INFO
 
+mychart:
+  two-step:
+    # Everyone who can open other people's records proves it is them with a second step.
+    required-roles: ${MYCHART_TWO_STEP_REQUIRED_ROLES:PROVIDER,STAFF,PLATFORM_ADMIN}
+
 springdoc:
   api-docs:
     enabled: false

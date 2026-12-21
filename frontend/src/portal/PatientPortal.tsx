@@ -8,6 +8,7 @@ import {
 import './portal.css';
 import { dateLocale, numberLocale, t } from '../i18n';
 import { LanguageSwitch } from '../i18n/LanguageSwitch';
+import { TwoStepSettings } from './TwoStep';
 
 export const ZONE = 'Africa/Addis_Ababa';
 // Formats follow the chosen language. Amharic dates use the Ethiopian calendar.
@@ -787,6 +788,7 @@ function Profile({ patient, session, refresh, notify }: {
       </dl>}
     </section>
     <TextAlerts patient={patient} refresh={refresh} notify={notify} />
+    <TwoStepSettings notify={notify} />
     <Sharing patient={patient} session={session} refresh={refresh} notify={notify} />
   </div>;
 }

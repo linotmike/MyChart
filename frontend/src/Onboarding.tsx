@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { careApi, onboardingApi, UNAUTHORIZED_EVENT, type Session } from './api';
+import { careApi, onboardingApi, UNAUTHORIZED_EVENT, type Session, TWO_STEP_PENDING, TWO_STEP_SETUP } from './api';
+import { TwoStepCode, TwoStepRequired } from './portal/TwoStep';
 import { AcceptInvitation, ResetPassword } from './portal/AccountScreens';
 import { ClinicPortal } from './portal/ClinicPortal';
 import { Loading } from './portal/PatientPortal';
@@ -177,6 +178,13 @@ export function Onboarding() {
     return <ResetPassword busy={busy} error={error} onReset={(password) => void choosePassword(password)}
       onCancel={() => { setReset(null); clearMessages(); }} />;
   }
+  const refreshSession = () => {
+    onboardingApi.session(new AbortController().signal).then(setSession).catch((failure: unknown) => setError(message(failure)));
+  };
+  if (session?.roles.includes(TWO_STEP_PENDING)) {
+    return <TwoStepCode email={session.email} onDone={refreshSession} onSignOut={() => void logout()} />;
+  }
+  if (session?.roles.includes(TWO_STEP_SETUP)) return <TwoStepRequired onDone={refreshSession} onSignOut={() => void logout()} />;
   if (session?.roles.includes('ROLE_PATIENT')) return <PatientPortal session={session} onSignOut={() => void logout()} />;
   if (session) return <ClinicPortal key={session.email} session={session} onSignOut={() => void logout()} />;
   return <SignIn busy={busy} error={error} notice={notice} onSubmit={(event, action) => void submit(event, action)} />;

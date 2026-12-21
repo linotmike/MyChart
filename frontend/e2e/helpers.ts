@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import { expect, request } from '@playwright/test';
 import type { APIRequestContext, APIResponse } from '@playwright/test';
 
@@ -114,3 +115,16 @@ export function addisDate(days: number): string {
 /** A unique suffix per test run, so reruns against the same database don't collide. */
 export const RUN = process.env.E2E_RUN ?? Date.now().toString(36);
 export const email = (name: string) => `${name}.${RUN}@qa.example.test`;
+
+/** The current 6-digit authenticator code for a Base32 secret (RFC 6238), as a phone app would show it. */
+export function totp(secret: string, offsetSteps = 0): string {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  let bits = '';
+  for (const c of secret.replace(/\s/g, '').toUpperCase()) bits += alphabet.indexOf(c).toString(2).padStart(5, '0');
+  const key = Buffer.from((bits.match(/.{8}/g) ?? []).map((b) => parseInt(b, 2)));
+  const message = Buffer.alloc(8);
+  message.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000) + offsetSteps));
+  const hash = createHmac('sha1', key).update(message).digest();
+  const offset = hash[hash.length - 1] & 15;
+  return String((hash.readUInt32BE(offset) & 0x7fffffff) % 1_000_000).padStart(6, '0');
+}

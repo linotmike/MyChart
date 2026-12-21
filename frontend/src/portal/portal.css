@@ -417,3 +417,12 @@
 .portal .confirm-question { font-size: 14px; color: var(--danger); font-weight: 600; }
 .portal .invite-inline { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .portal .invite-inline input { min-width: 220px; }
+
+/* Two-step sign-in */
+.portal .two-step-setup .steps { padding-left: 1.3em; margin: 0 0 12px; display: grid; gap: 10px; }
+.portal .two-step-qr { display: block; margin: 10px 0 6px; border: 1px solid var(--line, #d9dee5); border-radius: 8px; background: #fff; }
+.portal .two-step-key { display: inline-block; margin-top: 6px; padding: 6px 10px; font-size: 1.05rem; letter-spacing: .04em;
+  background: var(--tint, #f2f5f8); border-radius: 6px; word-break: break-all; user-select: all; }
+.portal .recovery-codes { list-style: none; padding: 0; margin: 12px 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 16px; }
+.portal .recovery-codes code { font-size: 1.05rem; letter-spacing: .03em; }
+@media (max-width: 420px) { .portal .recovery-codes { grid-template-columns: 1fr; } }

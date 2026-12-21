@@ -65,10 +65,28 @@ public class ProductionReadiness implements BeanFactoryPostProcessor, Environmen
         if (value(settings, "spring.mail.host").isBlank() || value(settings, "mychart.mail.from").isBlank()) {
             problems.add("Set MYCHART_SMTP_HOST and MYCHART_MAIL_FROM. Invitations and password resets need email.");
         }
+        String twoStepKey = value(settings, "mychart.two-step.key");
+        if (twoStepKey.isBlank()) {
+            problems.add("Set MYCHART_TWO_STEP_KEY to 32 random bytes, Base64 encoded (openssl rand -base64 32). "
+                    + "It encrypts two-step sign-in secrets.");
+        } else if (!isAesKey(twoStepKey)) {
+            problems.add("MYCHART_TWO_STEP_KEY must be 32 bytes, Base64 encoded (openssl rand -base64 32).");
+        }
+        if (value(settings, "mychart.two-step.required-roles").isBlank()) {
+            warnings.add("MYCHART_TWO_STEP_REQUIRED_ROLES is empty: clinic staff can sign in with a password alone.");
+        }
         if (value(settings, "mychart.sms.provider").equalsIgnoreCase("log")) {
             warnings.add("MYCHART_SMS_PROVIDER is 'log': text reminders are recorded but not sent.");
         }
         return problems;
+    }
+
+    private static boolean isAesKey(String encoded) {
+        try {
+            return java.util.Base64.getDecoder().decode(encoded).length == 32;
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
     }
 
     private static String value(Settings settings, String key) {

@@ -20,6 +20,8 @@ class ProductionReadinessTest {
         settings.put("spring.mail.host", "smtp.example.et");
         settings.put("mychart.mail.from", "no-reply@example.et");
         settings.put("mychart.sms.provider", "afromessage");
+        settings.put("mychart.two-step.key", "c3ludGhldGljLXR3by1zdGVwLWtleS0zMi1ieXRlcyE=");
+        settings.put("mychart.two-step.required-roles", "PROVIDER,STAFF,PLATFORM_ADMIN");
         return settings;
     }
 
@@ -52,5 +54,19 @@ class ProductionReadinessTest {
         assertEquals(1, problems.size());
         assertTrue(problems.get(0).contains("CHAPA_WEBHOOK_SECRET"));
         assertEquals(2, warnings.size());
+    }
+
+    @Test
+    void twoStepNeedsAProperKeyAndWarnsWhenNoRoleRequiresIt() {
+        Map<String, String> settings = ready();
+        settings.put("mychart.two-step.key", "too-short");
+        settings.put("mychart.two-step.required-roles", "");
+        List<String> warnings = new ArrayList<>();
+        List<String> problems = ProductionReadiness.problems(settings::get, warnings);
+        assertEquals(1, problems.size());
+        assertTrue(problems.get(0).contains("MYCHART_TWO_STEP_KEY"));
+        assertTrue(warnings.get(0).contains("MYCHART_TWO_STEP_REQUIRED_ROLES"));
+        settings.remove("mychart.two-step.key");
+        assertTrue(ProductionReadiness.problems(settings::get, new ArrayList<>()).get(0).contains("openssl"));
     }
 }

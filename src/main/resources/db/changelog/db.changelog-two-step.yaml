@@ -1,0 +1,25 @@
+databaseChangeLog:
+  - changeSet:
+      id: 36-two-step-sign-in
+      author: mychart
+      comment: Authenticator-app second factor. The shared secret is stored encrypted; recovery codes only as hashes.
+      changes:
+        - createTable:
+            tableName: account_two_step
+            columns:
+              - column: { name: account_id, type: UUID, constraints: { primaryKey: true, nullable: false, foreignKeyName: fk_two_step_account, references: accounts(id) } }
+              - column: { name: secret_ciphertext, type: VARCHAR(200), constraints: { nullable: false } }
+              - column: { name: enabled_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+              - column: { name: last_used_step, type: BIGINT, defaultValueNumeric: 0, constraints: { nullable: false } }
+        - createTable:
+            tableName: two_step_recovery_codes
+            columns:
+              - column: { name: id, type: UUID, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: account_id, type: UUID, constraints: { nullable: false, foreignKeyName: fk_recovery_account, references: accounts(id) } }
+              - column: { name: code_hash, type: VARCHAR(100), constraints: { nullable: false } }
+              - column: { name: used_at, type: TIMESTAMP WITH TIME ZONE }
+        - createIndex:
+            tableName: two_step_recovery_codes
+            indexName: idx_recovery_account
+            columns:
+              - column: { name: account_id }
