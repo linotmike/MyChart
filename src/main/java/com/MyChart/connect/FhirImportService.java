@@ -127,7 +127,9 @@ public class FhirImportService {
                     try {
                         outcomes[i] = apply(context, entries.get(i), observationsInReports);
                     } catch (FhirImportException failure) {
-                        throw new FhirImportException(failure.code(), "Entry " + i + ": " + failure.getMessage());
+                        // A failed transaction is a bad request as a whole, whatever went wrong in the entry.
+                        throw new FhirImportException("conflict".equals(failure.code()) ? "conflict" : "invalid",
+                                "Entry " + i + ": " + failure.getMessage());
                     }
                 }
             });
