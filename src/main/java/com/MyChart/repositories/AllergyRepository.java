@@ -14,4 +14,7 @@ public interface AllergyRepository extends JpaRepository<Allergy, UUID> {
     Optional<Allergy> findByIdAndPatient_Id(UUID id, UUID patientId);
 
     boolean existsByPatient_IdAndStatusAndSubstanceIgnoreCase(UUID patientId, AllergyStatus status, String substance);
+
+    /** The entry a connected facility's EMR sent with this id, if any. */
+    java.util.Optional<com.MyChart.models.Allergy> findBySourceFacility_IdAndExternalId(java.util.UUID facilityId, String externalId);
 }

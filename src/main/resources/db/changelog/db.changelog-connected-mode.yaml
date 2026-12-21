@@ -1,0 +1,85 @@
+databaseChangeLog:
+  - changeSet:
+      id: 37-connected-mode
+      author: mychart
+      comment: >
+        Facilities whose own EMR is the record of truth. Their EMR sends FHIR resources with an integration key;
+        imported entries remember where they came from and are read-only in MyChart.
+      changes:
+        - addColumn:
+            tableName: facilities
+            columns:
+              - column: { name: record_system, type: VARCHAR(20), defaultValue: MYCHART, constraints: { nullable: false } }
+              - column: { name: external_system_name, type: VARCHAR(80) }
+              - column: { name: auto_release_results, type: BOOLEAN, defaultValueBoolean: false, constraints: { nullable: false } }
+        - createTable:
+            tableName: integration_clients
+            columns:
+              - column: { name: id, type: UUID, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: facility_id, type: UUID, constraints: { nullable: false, foreignKeyName: fk_integration_facility, references: facilities(id) } }
+              - column: { name: name, type: VARCHAR(80), constraints: { nullable: false } }
+              - column: { name: key_hash, type: VARCHAR(64), constraints: { nullable: false, unique: true, uniqueConstraintName: uk_integration_key_hash } }
+              - column: { name: key_prefix, type: VARCHAR(16), constraints: { nullable: false } }
+              - column: { name: created_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+              - column: { name: last_used_at, type: TIMESTAMP WITH TIME ZONE }
+              - column: { name: revoked_at, type: TIMESTAMP WITH TIME ZONE }
+        - createTable:
+            tableName: patient_identifiers
+            columns:
+              - column: { name: id, type: UUID, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: patient_id, type: UUID, constraints: { nullable: false, foreignKeyName: fk_identifier_patient, references: patients(id) } }
+              - column: { name: facility_id, type: UUID, constraints: { nullable: false, foreignKeyName: fk_identifier_facility, references: facilities(id) } }
+              - column: { name: system, type: VARCHAR(200), constraints: { nullable: false } }
+              - column: { name: identifier_value, type: VARCHAR(120), constraints: { nullable: false } }
+              - column: { name: created_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+        - addUniqueConstraint:
+            tableName: patient_identifiers
+            columnNames: facility_id, system, identifier_value
+            constraintName: uk_patient_identifier
+        - createIndex:
+            tableName: patient_identifiers
+            indexName: idx_identifier_patient
+            columns:
+              - column: { name: patient_id }
+        - addColumn:
+            tableName: providers
+            columns:
+              - column: { name: source_facility_id, type: UUID, constraints: { foreignKeyName: fk_provider_source, references: facilities(id) } }
+              - column: { name: external_id, type: VARCHAR(160) }
+        - addUniqueConstraint: { tableName: providers, columnNames: "source_facility_id, external_id", constraintName: uk_provider_source }
+        - addColumn:
+            tableName: conditions
+            columns:
+              - column: { name: source_facility_id, type: UUID, constraints: { foreignKeyName: fk_condition_source, references: facilities(id) } }
+              - column: { name: external_id, type: VARCHAR(160) }
+        - addUniqueConstraint: { tableName: conditions, columnNames: "source_facility_id, external_id", constraintName: uk_condition_source }
+        - addColumn:
+            tableName: allergies
+            columns:
+              - column: { name: source_facility_id, type: UUID, constraints: { foreignKeyName: fk_allergy_source, references: facilities(id) } }
+              - column: { name: external_id, type: VARCHAR(160) }
+        - addUniqueConstraint: { tableName: allergies, columnNames: "source_facility_id, external_id", constraintName: uk_allergy_source }
+        - addColumn:
+            tableName: medications
+            columns:
+              - column: { name: source_facility_id, type: UUID, constraints: { foreignKeyName: fk_medication_source, references: facilities(id) } }
+              - column: { name: external_id, type: VARCHAR(160) }
+        - addUniqueConstraint: { tableName: medications, columnNames: "source_facility_id, external_id", constraintName: uk_medication_source }
+        - addColumn:
+            tableName: lab_results
+            columns:
+              - column: { name: source_facility_id, type: UUID, constraints: { foreignKeyName: fk_result_source, references: facilities(id) } }
+              - column: { name: external_id, type: VARCHAR(160) }
+        - addUniqueConstraint: { tableName: lab_results, columnNames: "source_facility_id, external_id", constraintName: uk_result_source }
+        - addColumn:
+            tableName: encounters
+            columns:
+              - column: { name: source_facility_id, type: UUID, constraints: { foreignKeyName: fk_encounter_source, references: facilities(id) } }
+              - column: { name: external_id, type: VARCHAR(160) }
+        - addUniqueConstraint: { tableName: encounters, columnNames: "source_facility_id, external_id", constraintName: uk_encounter_source }
+        - addColumn:
+            tableName: appointments
+            columns:
+              - column: { name: source_facility_id, type: UUID, constraints: { foreignKeyName: fk_appointment_source, references: facilities(id) } }
+              - column: { name: external_id, type: VARCHAR(160) }
+        - addUniqueConstraint: { tableName: appointments, columnNames: "source_facility_id, external_id", constraintName: uk_appointment_source }

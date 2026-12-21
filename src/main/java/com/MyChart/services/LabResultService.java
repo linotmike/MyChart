@@ -1,5 +1,6 @@
 package com.MyChart.services;
 
+import com.MyChart.connect.ConnectedRecords;
 import com.MyChart.audit.Audited;
 import com.MyChart.dto.LabResultDtos.ComponentInput;
 import com.MyChart.dto.LabResultDtos.LabResultResponse;
@@ -123,6 +124,7 @@ public class LabResultService {
     @Audited(value = AccessAction.RESULT_UPDATE, patient = "#patientId", resource = "#resultId")
     public LabResultResponse setStatus(UUID patientId, UUID resultId, ResultStatusRequest request) {
         LabResult result = find(patientId, resultId);
+        ConnectedRecords.requireLocal(result.getSourceFacility());
         LabResultStatus from = result.getStatus(), to = request.status();
         boolean allowed = from == LabResultStatus.PRELIMINARY && to == LabResultStatus.FINAL
                 || from != LabResultStatus.ENTERED_IN_ERROR && to == LabResultStatus.ENTERED_IN_ERROR;

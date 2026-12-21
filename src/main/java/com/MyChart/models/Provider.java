@@ -7,6 +7,7 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
 import jakarta.persistence.OneToOne;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
@@ -22,6 +23,13 @@ public class Provider {
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
+
+    /** Set when the entry was sent by a connected facility's EMR; such entries are read-only here. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "source_facility_id", updatable = false)
+    private Facility sourceFacility;
+    @Column(name = "external_id", length = 160, updatable = false)
+    private String externalId;
 
     @Column(name = "display_name", nullable = false, length = 120)
     private String displayName;
@@ -66,4 +74,9 @@ public class Provider {
     public void setAccount(Account account) {
         this.account = account;
     }
+
+    public Facility getSourceFacility() { return sourceFacility; }
+    public String getExternalId() { return externalId; }
+    public void setSource(Facility facility, String externalId) { this.sourceFacility = facility; this.externalId = externalId; }
+    public boolean isImported() { return sourceFacility != null; }
 }
