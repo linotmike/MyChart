@@ -6,6 +6,7 @@ import com.MyChart.models.Account;
 import com.MyChart.models.AccountRole;
 import com.MyChart.utils.PasswordHasher;
 import jakarta.servlet.http.HttpSession;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -46,6 +47,7 @@ public class TwoStepService {
     private final Set<AccountRole> requiredRoles;
     private final Clock clock;
 
+    @Autowired
     public TwoStepService(TwoStepRepository twoSteps, RecoveryCodeRepository recoveryCodes, SecretBox box,
                           PasswordHasher hasher, @Value("${mychart.two-step.required-roles:}") String requiredRoles) {
         this(twoSteps, recoveryCodes, box, hasher, requiredRoles, Clock.systemUTC());
