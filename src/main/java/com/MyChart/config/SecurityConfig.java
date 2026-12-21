@@ -65,8 +65,13 @@ public class SecurityConfig {
                         .accessDeniedHandler((request, response, exception) ->
                                 writeProblem(response, mapper, HttpStatus.FORBIDDEN, "Access denied")));
 
+        // API documentation (Swagger UI) is open on a developer's machine only. Production turns springdoc off.
+        boolean apiDocs = environment.acceptsProfiles(Profiles.of("local"));
         if (environment.acceptsProfiles(Profiles.of("local | prod"))) {
             http.authorizeHttpRequests(access -> access
+                            .requestMatchers(request -> apiDocs && "GET".equals(request.getMethod())
+                                    && isApiDocs(request.getRequestURI().substring(request.getContextPath().length())))
+                            .permitAll()
                             // Let Spring's internal error dispatch through, so a missing endpoint answers 404
                             // (and other errors keep their status) instead of every error becoming 403.
                             // The original request was already authorized; this exposes no data.
@@ -154,5 +159,10 @@ public class SecurityConfig {
         response.setStatus(status.value());
         response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
         mapper.writeValue(response.getOutputStream(), ProblemDetail.forStatusAndDetail(status, detail));
+    }
+
+    private static boolean isApiDocs(String path) {
+        return path.equals("/swagger-ui.html") || path.startsWith("/swagger-ui/")
+                || path.equals("/v3/api-docs") || path.startsWith("/v3/api-docs/");
     }
 }
