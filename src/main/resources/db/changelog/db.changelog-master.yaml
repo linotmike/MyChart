@@ -31,3 +31,5 @@ databaseChangeLog:
       file: db/changelog/db.changelog-language.yaml
   - include:
       file: db/changelog/db.changelog-two-step.yaml
+  - include:
+      file: db/changelog/db.changelog-connected-mode.yaml

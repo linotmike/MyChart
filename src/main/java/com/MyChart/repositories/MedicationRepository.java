@@ -13,4 +13,7 @@ public interface MedicationRepository extends JpaRepository<Medication, UUID> {
     List<Medication> findByPatient_IdAndStatusInOrderByStartedOnDesc(UUID patientId, Collection<MedicationStatus> statuses);
 
     Optional<Medication> findByIdAndPatient_Id(UUID id, UUID patientId);
+
+    /** The entry a connected facility's EMR sent with this id, if any. */
+    java.util.Optional<com.MyChart.models.Medication> findBySourceFacility_IdAndExternalId(java.util.UUID facilityId, String externalId);
 }
