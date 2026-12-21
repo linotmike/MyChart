@@ -80,4 +80,18 @@ public class EmailService {
                 + "\n\nFor your privacy, we never put health information in email.");
         sender.send(message);
     }
+
+    public void sendProxyInvitation(String to, String token, Instant expiresAt, String patientFirstName) {
+        requireConfigured();
+        SimpleMailMessage message = new SimpleMailMessage();
+        message.setFrom(from);
+        message.setTo(to);
+        message.setSubject("You've been given family access in MyChart Ethiopia");
+        message.setText("You've been invited to help manage " + patientFirstName + "'s health record in MyChart Ethiopia: "
+                + "appointments, messages, results and bills.\n\nAccept the invitation:\n" + frontend + "#proxy=" + token
+                + "\n\nThis single-use link expires at " + expiresAt + " (UTC). Enter this email address when accepting."
+                + " If you already have a MyChart account, use its password."
+                + "\n\nIf you did not expect this, ignore this email.");
+        sender.send(message);
+    }
 }

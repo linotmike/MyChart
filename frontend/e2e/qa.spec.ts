@@ -16,6 +16,8 @@ const DR_DENIED = { email: email('dr.denied'), name: `Dr. Denied QA ${RUN}` };
 const DR_UI = { email: email('dr.ui'), name: `Dr. Interface QA ${RUN}` };
 const DR_LOCK = { email: email('dr.lock'), name: `Dr. Lockout QA ${RUN}` };
 const NEW_PASSWORD = 'qa-synthetic-new-password-2';
+const FAMILY_EMAIL = email('family');
+const CAREGIVER_EMAIL = email('caregiver');
 const PATIENT_EMAIL = email('patient');
 const STAFF_EMAIL = email('staff');
 const STAFF_UI_EMAIL = email('staff.ui');
@@ -409,6 +411,31 @@ test.describe('QA: API and permissions', () => {
     await patient.json(patient.put(`${base}/sms-preference`, { optIn: false }));
   });
 
+  test('J8 the patient gives a family member access; the proxy acts for them and the patient can end it', async () => {
+    const patient = need(s.patient, 'patient'), p1 = need(s.p1, 'patient 1');
+    const base = `/api/v1/patients/${p1.id}`;
+    const before = Date.now() - 1000;
+    const invited = await patient.json<{ id: string; state: string }>(patient.post(`${base}/proxies`, { email: FAMILY_EMAIL, relationship: 'CHILD' }), 201);
+    expect(invited.state).toBe('PENDING');
+    const token = await emailToken(FAMILY_EMAIL, 'proxy', before);
+    const anon = await Session.anonymous();
+    expect(await status(anon.post('/api/v1/proxies/accept', { token, email: email('wrong'), password: PASSWORD }))).toBe(400);
+    expect(await status(anon.post('/api/v1/proxies/accept', { token, email: FAMILY_EMAIL, password: PASSWORD }))).toBe(204);
+    await anon.dispose();
+
+    const family = await Session.login(FAMILY_EMAIL);
+    const visible = await family.json<{ content: { id: string }[] }>(family.get('/api/v1/patients'));
+    expect(visible.content.map((p) => p.id)).toEqual([p1.id]);
+    expect((await family.json<unknown[]>(family.get(`${base}/medications`))).length).toBeGreaterThan(0);
+    expect(await status(family.post(`${base}/proxies`, { email: email('third'), relationship: 'OTHER' }))).toBe(403);
+    const log = await patient.json<{ content: { actorEmail: string }[] }>(patient.get(`${base}/access-log?size=100`));
+    expect(log.content.some((e) => e.actorEmail === FAMILY_EMAIL)).toBe(true);
+
+    await patient.json(patient.delete(`${base}/proxies/${invited.id}`));
+    expect(await status(family.get(base))).toBe(403);
+    await family.dispose();
+  });
+
   // ------------------------------------------------------------------ Access log and admin isolation
   test('K1 the access log shows views, changes and blocked attempts to the patient only', async () => {
     const patient = need(s.patient, 'patient'), a = need(s.a, 'doctor A'), b = need(s.b, 'doctor B'), p1 = need(s.p1, 'patient 1');
@@ -725,6 +752,27 @@ test.describe('QA: screens', () => {
     await expect(page.locator('.toast')).toContainText('Text alerts are on');
     await expect(toggle).toHaveAttribute('aria-checked', 'true');
     await expect(page.locator('.portal-main')).toContainText('Texts we sent you');
+    expect(errors).toEqual([]);
+  });
+
+  test('U15 a caregiver accepts family access from the emailed link and sees the patient', async ({ page }) => {
+    const patient = await Session.login(PATIENT_EMAIL);
+    const mine = await patient.json<{ content: { id: string }[] }>(patient.get('/api/v1/patients'));
+    const before = Date.now() - 1000;
+    await patient.json(patient.post(`/api/v1/patients/${mine.content[0]!.id}/proxies`, { email: CAREGIVER_EMAIL, relationship: 'CAREGIVER' }), 201);
+    await patient.dispose();
+    const token = await emailToken(CAREGIVER_EMAIL, 'proxy', before);
+
+    const errors = watchErrors(page);
+    await page.goto(`/#proxy=${token}`);
+    await expect(page.getByRole('heading', { name: 'Accept family access' })).toBeVisible();
+    await page.locator('#invite-email').fill(CAREGIVER_EMAIL);
+    await page.locator('#invite-password').fill(PASSWORD);
+    await page.locator('#invite-confirm').fill(PASSWORD);
+    await page.getByRole('button', { name: 'Accept invitation' }).click();
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('Abebe');
+    await page.evaluate(() => { location.hash = 'profile'; });
+    await expect(page.locator('.portal-main')).toContainText('You have family access');
     expect(errors).toEqual([]);
   });
 });

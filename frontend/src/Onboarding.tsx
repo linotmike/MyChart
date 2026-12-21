@@ -9,13 +9,13 @@ import { SignIn, type SignInAction } from './portal/SignIn';
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
 
 /** Reads #invite=… or #reset=… without side effects (React may call state initializers twice). */
-function hashToken(name: 'invite' | 'reset'): string | null {
+function hashToken(name: 'invite' | 'reset' | 'proxy'): string | null {
   return new URLSearchParams(window.location.hash.slice(1)).get(name);
 }
 
 /** Removes a token from the address bar so it is not kept in history or shown over someone's shoulder. */
 function clearHash() {
-  if (hashToken('invite') !== null || hashToken('reset') !== null) {
+  if (hashToken('invite') !== null || hashToken('reset') !== null || hashToken('proxy') !== null) {
     window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
   }
 }
@@ -28,6 +28,7 @@ function message(error: unknown): string {
 export function Onboarding() {
   const [invite, setInvite] = useState<string | null>(() => hashToken('invite'));
   const [reset, setReset] = useState<string | null>(() => hashToken('invite') === null ? hashToken('reset') : null);
+  const [proxy, setProxy] = useState<string | null>(() => hashToken('proxy'));
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -41,10 +42,12 @@ export function Onboarding() {
     const receive = () => {
       const nextInvite = hashToken('invite');
       const nextReset = nextInvite === null ? hashToken('reset') : null;
-      if (nextInvite === null && nextReset === null) return;
+      const nextProxy = hashToken('proxy');
+      if (nextInvite === null && nextReset === null && nextProxy === null) return;
       clearHash();
       if (nextInvite !== null) setInvite(nextInvite);
       if (nextReset !== null) setReset(nextReset);
+      if (nextProxy !== null) setProxy(nextProxy);
       clearMessages();
     };
     window.addEventListener('hashchange', receive);
@@ -126,6 +129,18 @@ export function Onboarding() {
     } finally { setBusy(false); }
   }
 
+  async function acceptFamilyAccess(email: string, password: string) {
+    setBusy(true); clearMessages();
+    try {
+      if (!proxy || !TOKEN.test(proxy)) throw new Error('This invitation link is incomplete. Ask for a new one.');
+      await careApi.acceptProxy(proxy, email, password);
+      setProxy(null);
+      await signIn(email, password);
+    } catch (failure) {
+      setError(message(failure));
+    } finally { setBusy(false); }
+  }
+
   async function choosePassword(password: string) {
     setBusy(true); clearMessages();
     try {
@@ -142,6 +157,11 @@ export function Onboarding() {
   if (invite !== null) {
     return <AcceptInvitation busy={busy} error={error} onAccept={(email, password) => void accept(email, password)}
       onCancel={() => { setInvite(null); clearMessages(); }} />;
+  }
+  if (proxy !== null) {
+    return <AcceptInvitation busy={busy} error={error} onAccept={(email, password) => void acceptFamilyAccess(email, password)}
+      onCancel={() => { setProxy(null); clearMessages(); }} title="Accept family access"
+      intro="You've been invited to help manage a family member's health record. Enter the email address the invitation was sent to and choose a password. If you already have a MyChart account, enter its password." />;
   }
   if (reset !== null) {
     return <ResetPassword busy={busy} error={error} onReset={(password) => void choosePassword(password)}

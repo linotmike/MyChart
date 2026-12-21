@@ -76,11 +76,25 @@ public class ClinicalAccess {
         return currentAccount().getRole() == AccountRole.PATIENT ? isPatientSelf(id) : ownsPatient(id);
     }
 
-    /** The signed-in account is this patient's own portal account. */
+    /**
+     * The signed-in patient acts for this patient: it is their own record, or they hold active family access to it.
+     * Patient actions (refills, payments, booking, messages) use this.
+     */
     public boolean isPatientSelf(UUID id) {
+        Account account = currentAccount();
+        return account.getRole() == AccountRole.PATIENT && patients.existsActedFor(id, account.getId());
+    }
+
+    /** Strictly the patient's own account, never a proxy: for decisions only the patient can make about their record. */
+    public boolean isPatientOwner(UUID id) {
         Account account = currentAccount();
         return account.getRole() == AccountRole.PATIENT && patients.findById(id).map(patient -> patient.getAccount() != null
                 && account.getId().equals(patient.getAccount().getId())).orElse(false);
+    }
+
+    /** The patient, or their primary doctor (for example for a child), decides who has family access. */
+    public boolean canManageProxies(UUID id) {
+        return isPatientOwner(id) || ownsPatient(id);
     }
 
     public boolean canWriteEncounter(UUID id) {
@@ -105,18 +119,14 @@ public class ClinicalAccess {
             return providers.findById(providerId).filter(this::approved).isPresent();
         }
         if (account.getRole() == AccountRole.STAFF) return canManageProvider(providerId);
-        return patients.findByAccount_Id(account.getId())
-                .map(patient -> providerHasPatient(providerId, patient)).orElse(false);
+        return patients.findActedFor(account.getId()).stream().anyMatch(patient -> providerHasPatient(providerId, patient));
     }
 
     public boolean canBook(UUID patientId, UUID providerId) {
         Account account = currentAccount();
         var patient = patients.findById(patientId);
         if (patient.isEmpty() || !providerHasPatient(providerId, patient.get())) return false;
-        if (account.getRole() == AccountRole.PATIENT) {
-            return patient.get().getAccount() != null
-                    && patient.get().getAccount().getId().equals(account.getId());
-        }
+        if (account.getRole() == AccountRole.PATIENT) return patients.existsActedFor(patientId, account.getId());
         if (!canManageProvider(providerId)) return false;
         return account.getRole() == AccountRole.PROVIDER
                 || assignments.existsByPatient_IdAndProvider_IdAndStaff_Id(patientId, providerId, account.getId());
@@ -137,7 +147,7 @@ public class ClinicalAccess {
     public boolean canAccessThread(com.MyChart.models.MessageThread thread) {
         Account account = currentAccount();
         if (account.getRole() == AccountRole.PATIENT) {
-            return thread.getPatient().getAccount() != null && account.getId().equals(thread.getPatient().getAccount().getId());
+            return patients.existsActedFor(thread.getPatient().getId(), account.getId());
         }
         return account.getRole() == AccountRole.PROVIDER && thread.getProvider().getAccount() != null
                 && account.getId().equals(thread.getProvider().getAccount().getId())

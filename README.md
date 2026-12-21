@@ -379,6 +379,19 @@ Set the Chapa webhook URL to `https://<your API host>/api/v1/payments/webhook`.
 | `AFROMESSAGE_TOKEN`, `AFROMESSAGE_IDENTIFIER_ID`, `AFROMESSAGE_SENDER` | AfroMessage account settings |
 | `MYCHART_JOBS_ENABLED` | Background jobs; enable on exactly one instance |
 
+## Family access and sharing
+
+- **Family (proxy) access:** a patient, or their primary doctor (for example for a young child),
+  invites a parent, adult child or caregiver by email (`POST /api/v1/patients/{id}/proxies`).
+  The proxy accepts a single-use `#proxy=` link (valid 7 days) with a new or existing patient
+  account, then switches between their own record and the family member's in the portal.
+- A proxy can do what the patient can (book, message, request refills, see results, pay), but
+  cannot give access to others or change sharing. Everything they open is in the patient's access
+  log under the proxy's own email. The patient, the primary doctor or the proxy can end access.
+- **Patient-controlled sharing:** patients choose which doctors can see their record
+  (`PUT`/`DELETE /api/v1/access/patients/{id}/providers/{providerId}`), as the primary doctor
+  can. The primary doctor can't be removed.
+
 ## Access log
 
 Every read or change of patient data through the service layer is written to the

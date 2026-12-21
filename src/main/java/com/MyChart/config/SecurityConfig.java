@@ -65,6 +65,7 @@ public class SecurityConfig {
                                     "/api/v1/auth/password-reset/confirm").permitAll()
                             .requestMatchers(HttpMethod.POST, "/api/v1/auth/login").permitAll()
                             .requestMatchers(HttpMethod.POST, "/api/v1/invitations/accept").permitAll()
+                            .requestMatchers(HttpMethod.POST, "/api/v1/proxies/accept").permitAll()
                             .requestMatchers(HttpMethod.POST, "/api/v1/payments/webhook").permitAll()
                             .requestMatchers("/api/v1/payments/**").hasAnyRole("PROVIDER", "STAFF", "PATIENT")
                             .requestMatchers("/api/v1/invitations/**").hasRole("PROVIDER")

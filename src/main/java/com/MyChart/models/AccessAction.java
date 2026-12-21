@@ -47,5 +47,8 @@ public enum AccessAction {
     PAYMENT_START,
     PAYMENT_CHECK,
     SMS_PREFERENCE_UPDATE,
-    SMS_LIST
+    SMS_LIST,
+    PROXY_LIST,
+    PROXY_INVITE,
+    PROXY_REVOKE
 }

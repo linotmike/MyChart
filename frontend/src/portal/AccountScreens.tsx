@@ -34,8 +34,9 @@ const passwordProblem = (password: string, confirm: string) => {
   return '';
 };
 
-export function AcceptInvitation({ busy, error, onAccept, onCancel }: {
+export function AcceptInvitation({ busy, error, onAccept, onCancel, title = 'Set up your account', intro }: {
   busy: boolean; error: string; onAccept: (email: string, password: string) => void; onCancel: () => void;
+  title?: string; intro?: string;
 }) {
   const [problem, setProblem] = useState('');
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -46,10 +47,9 @@ export function AcceptInvitation({ busy, error, onAccept, onCancel }: {
     setProblem(issue);
     if (!issue) onAccept(String(form.get('email')).trim(), password);
   }
-  return <AccountFrame title="Set up your account" below={<button className="link-button signin-switch" onClick={onCancel}>
+  return <AccountFrame title={title} below={<button className="link-button signin-switch" onClick={onCancel}>
     I already have an account<Icon name="chevron" size={18} /></button>}>
-    <p className="muted">Your clinic invited you to MyChart Ethiopia. Enter the email address the invitation was sent to and choose a password.
-      If you already have an account, enter its current password.</p>
+    <p className="muted">{intro ?? 'Your clinic invited you to MyChart Ethiopia. Enter the email address the invitation was sent to and choose a password. If you already have an account, enter its current password.'}</p>
     <Messages error={problem || error} notice="" />
     <form className="form" onSubmit={submit}>
       <label htmlFor="invite-email">Email</label>

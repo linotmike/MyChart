@@ -182,6 +182,9 @@ export const careApi = {
   invite: async (email: string, patient?: string): Promise<InvitationReceipt> =>
     (await mutate(`/api/v1/invitations/${patient ? `patients/${patient}` : 'staff'}`,
       JSON.stringify({ email }), 'application/json')).json() as Promise<InvitationReceipt>,
+  acceptProxy: async (token: string, email: string, password: string): Promise<void> => {
+    await mutate('/api/v1/proxies/accept', JSON.stringify({ token, email, password }), 'application/json');
+  },
   accept: (token: string, email: string, password: string) =>
     change('/api/v1/invitations/accept', { token, email, password }),
   encounters: (patient: string, page: number, signal: AbortSignal) =>
