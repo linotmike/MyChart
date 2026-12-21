@@ -672,8 +672,8 @@ test.describe('QA: screens', () => {
     await expect(card.getByRole('alert')).toContainText("didn't match");
     await card.locator('#two-step-enable').fill(totp(secret));
     await card.getByRole('button', { name: 'Turn on', exact: true }).click();
+    await expect(card.locator('.recovery-codes code')).toHaveCount(10);
     const codes = await card.locator('.recovery-codes code').allInnerTexts();
-    expect(codes).toHaveLength(10);
     await expect(card.getByRole('button', { name: 'Continue' })).toBeDisabled();
     await card.getByLabel('I have saved my recovery codes').check();
     await card.getByRole('button', { name: 'Continue' }).click();
