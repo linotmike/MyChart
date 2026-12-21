@@ -6,7 +6,7 @@ import {
 import { Icon, IconName, Logo } from './icons';
 import {
   DateBlock, EmptyCard, Loading, PageTitle, birr, dateOnly, errorText, fmt, greeting, longDate, shortDate, time, todayInAddis,
-  Conversation, ThreadList, flagLabel,
+  ConfirmButton, Conversation, ThreadList, flagLabel,
 } from './PatientPortal';
 import {
   Allergy, Bill, ComponentInput, Condition, LabResult, Proxy, ProxyRelationship, Medication, RefillRequest, Severity, ThreadSummary, portalApi,
@@ -387,6 +387,7 @@ function Chart({ patient, me, directory, isProvider, notify, back }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const owner = isProvider && me?.id === patient.ownerProviderId;
+  const [inviting, setInviting] = useState(false);
   useEffect(() => {
     const controller = new AbortController(); const s = controller.signal;
     Promise.all([careApi.appointments(patient.id, s), careApi.encounters(patient.id, 0, s), careApi.patientProviders(patient.id, s),
@@ -409,11 +410,17 @@ function Chart({ patient, me, directory, isProvider, notify, back }: {
       <span className="avatar-chip large">{initials(patient)}</span>
       <div className="grow"><h1>{name(patient)}</h1>
         <p>{age(patient.dateOfBirth)} yrs · Born {dateOnly(patient.dateOfBirth)} · Fayda {masked(patient.nationalId)} · {patient.phoneNumber ?? 'No phone'}</p></div>
-      {patient.accountLinked ? <span className="badge ok">Portal active</span> : owner &&
-        <button className="button on-dark" disabled={busy} onClick={() => {
-          const email = window.prompt(`Email address to invite ${patient.givenName} to the patient portal`);
-          if (email) void run(() => careApi.invite(email.trim(), patient.id), `Invitation sent to ${email.trim()}.`);
-        }}>Invite to portal</button>}
+      {patient.accountLinked ? <span className="badge ok">Portal active</span> : owner && (inviting
+        ? <form className="invite-inline" onSubmit={(event) => { event.preventDefault();
+            const email = String(new FormData(event.currentTarget).get('email')).trim();
+            void run(() => careApi.invite(email, patient.id), `Invitation sent to ${email}.`).then(() => setInviting(false)); }}>
+            <label htmlFor="invite-patient-email" className="sr-only">Patient's email</label>
+            <input id="invite-patient-email" name="email" type="email" maxLength={254} required disabled={busy}
+              placeholder={`${patient.givenName}'s email`} autoFocus />
+            <button className="button on-dark" disabled={busy}>Send invitation</button>
+            <button type="button" className="button on-dark" onClick={() => setInviting(false)} disabled={busy}>Cancel</button>
+          </form>
+        : <button className="button on-dark" disabled={busy} onClick={() => setInviting(true)}>Invite to portal</button>)}
     </section>
     <div className="tabs" role="tablist">
       {([['overview', 'Overview'], ['record', 'Health record'], ['results', 'Results'], ['visits', 'Visits'], ['book', 'Book appointment'], ['billing', 'Billing'], ['sharing', 'Care team']] as const).map(([id, label]) =>
@@ -425,8 +432,8 @@ function Chart({ patient, me, directory, isProvider, notify, back }: {
         <section className="card"><h2>Upcoming appointments</h2>
           {upcoming.length === 0 ? <p className="muted">None booked.</p> : <ul className="rows">{upcoming.map((a) => <li key={a.id}>
             <span><strong>{longDate(a.startsAt)}</strong><span className="muted">{time(a.startsAt)} · {providerName(a.providerId)}</span></span>
-            <button className="button small danger" disabled={busy} onClick={() => window.confirm('Cancel this appointment?')
-              && void run(() => careApi.cancel(patient.id, a.id), 'Appointment canceled.')}>Cancel</button></li>)}</ul>}
+            <ConfirmButton disabled={busy} label="Cancel" question="Cancel this appointment?" confirmLabel="Cancel appointment"
+              onConfirm={() => void run(() => careApi.cancel(patient.id, a.id), 'Appointment canceled.')} /></li>)}</ul>}
           <button className="link-button" onClick={() => setTab('book')}>Book an appointment<Icon name="chevron" size={18} /></button></section>
         <section className="card"><h2>Recent visits</h2>
           {data.encounters.length === 0 ? <p className="muted">No visits recorded.</p> : <ul className="rows">{data.encounters.slice(0, 5).map((e) => <li key={e.id}>
@@ -821,9 +828,9 @@ function StaffPage({ notify }: { notify: (t: string) => void }) {
       <section className="card list-card"><h2 className="pad">Your staff</h2>
         {staff === null ? <Loading /> : staff.length === 0 ? <p className="muted pad pad-bottom">No staff yet.</p> : <ul className="rows">{staff.map((s) => <li key={s.id}>
           <span className="grow"><strong>{s.email}</strong></span>
-          <button className="button small danger" disabled={busy} onClick={() => { if (!window.confirm(`Remove ${s.email} from your clinic?`)) return;
-            setBusy(true); careApi.revokeStaff(s.id).then(() => { notify('Staff removed.'); return load(); })
-              .catch((f: unknown) => setError(errorText(f))).finally(() => setBusy(false)); }}>Remove</button></li>)}</ul>}
+          <ConfirmButton disabled={busy} label="Remove" question={`Remove ${s.email} from your clinic?`} confirmLabel="Remove"
+            onConfirm={() => { setBusy(true); careApi.revokeStaff(s.id).then(() => { notify('Staff removed.'); return load(); })
+              .catch((f: unknown) => setError(errorText(f))).finally(() => setBusy(false)); }} /></li>)}</ul>}
       </section>
       <section className="card"><h2>Invite staff</h2>
         <form className="form" onSubmit={(event) => { event.preventDefault(); const el = event.currentTarget; const email = String(new FormData(el).get('email')).trim();
@@ -903,7 +910,6 @@ function HealthRecord({ patientId, canWrite, notify }: { patientId: string; canW
     catch (failure) { setError(errorText(failure)); } finally { setBusy(false); }
   };
   const mark = (kind: 'allergies' | 'conditions' | 'medications', id: string, status: string, done: string) => {
-    if (status === 'ENTERED_IN_ERROR' && !window.confirm('Mark this entry as entered in error? It is removed from the record but kept in its history.')) return;
     void run(() => portalApi.setStatus(patientId, kind, id, status), done);
   };
   const pending = (data?.refills ?? []).filter((r) => r.status === 'PENDING');
@@ -918,7 +924,8 @@ function HealthRecord({ patientId, canWrite, notify }: { patientId: string; canW
         {data.allergies.length === 0 ? <p className="muted">No known allergies.</p> : <ul className="rows">{data.allergies.map((a) => <li key={a.id}>
           <span><strong>{a.substance}</strong><span className="muted">{a.reaction ?? 'Reaction not recorded'}</span></span>
           <span className="row-end"><span className={`badge ${a.severity === 'SEVERE' ? 'danger' : 'warn'}`}>{title(a.severity)}</span>
-            {canWrite && <button className="button small" disabled={busy} onClick={() => mark('allergies', a.id, 'ENTERED_IN_ERROR', 'Allergy removed.')}>Remove</button>}</span></li>)}</ul>}
+            {canWrite && <ConfirmButton className="button small" disabled={busy} label="Remove" question="Entered in error? It leaves the record but stays in its history."
+              confirmLabel="Remove" onConfirm={() => mark('allergies', a.id, 'ENTERED_IN_ERROR', 'Allergy removed.')} />}</span></li>)}</ul>}
         {canWrite && <form className="form" onSubmit={(event) => { event.preventDefault(); const el = event.currentTarget; const f = new FormData(el);
           void run(() => portalApi.recordAllergy(patientId, { substance: String(f.get('substance')).trim(), reaction: String(f.get('reaction')).trim(),
             severity: String(f.get('severity')) as Severity }), 'Allergy added.', el); }}>
@@ -935,7 +942,8 @@ function HealthRecord({ patientId, canWrite, notify }: { patientId: string; canW
             {canWrite && (c.status === 'RESOLVED'
               ? <button className="button small" disabled={busy} onClick={() => mark('conditions', c.id, 'ACTIVE', 'Marked active again.')}>Reactivate</button>
               : <button className="button small" disabled={busy} onClick={() => mark('conditions', c.id, 'RESOLVED', 'Marked resolved.')}>Resolve</button>)}
-            {canWrite && <button className="button small danger" disabled={busy} onClick={() => mark('conditions', c.id, 'ENTERED_IN_ERROR', 'Entry removed.')}>Error</button>}</span></li>)}</ul>}
+            {canWrite && <ConfirmButton disabled={busy} label="Error" question="Entered in error? It leaves the record but stays in its history."
+              confirmLabel="Mark in error" onConfirm={() => mark('conditions', c.id, 'ENTERED_IN_ERROR', 'Entry removed.')} />}</span></li>)}</ul>}
         {canWrite && <form className="form" onSubmit={(event) => { event.preventDefault(); const el = event.currentTarget; const f = new FormData(el);
           void run(() => portalApi.recordCondition(patientId, { name: String(f.get('name')).trim(), icd10Code: String(f.get('icd')).trim(),
             onsetDate: String(f.get('onset')) || null }), 'Health issue added.', el); }}>
@@ -951,7 +959,8 @@ function HealthRecord({ patientId, canWrite, notify }: { patientId: string; canW
             <span className="muted">{m.prescribedBy} · since {dateOnly(m.startedOn)} · {m.refillsLeft} refill{m.refillsLeft === 1 ? '' : 's'} left</span></span>
           <span className="row-end">{m.refillPending && <span className="badge warn">Refill requested</span>}
             {canWrite && <button className="button small" disabled={busy} onClick={() => mark('medications', m.id, 'STOPPED', 'Medication stopped.')}>Stop</button>}
-            {canWrite && <button className="button small danger" disabled={busy} onClick={() => mark('medications', m.id, 'ENTERED_IN_ERROR', 'Entry removed.')}>Error</button>}</span></li>)}</ul>}
+            {canWrite && <ConfirmButton disabled={busy} label="Error" question="Entered in error? It leaves the record but stays in its history."
+              confirmLabel="Mark in error" onConfirm={() => mark('medications', m.id, 'ENTERED_IN_ERROR', 'Entry removed.')} />}</span></li>)}</ul>}
         {canWrite && <form className="form" onSubmit={(event) => { event.preventDefault(); const el = event.currentTarget; const f = new FormData(el);
           void run(() => portalApi.prescribe(patientId, { name: String(f.get('name')).trim(), dose: String(f.get('dose')).trim(),
             instructions: String(f.get('instructions')).trim(), startedOn: String(f.get('started')), refills: Number(f.get('refills')) }), 'Medication prescribed.', el); }}>

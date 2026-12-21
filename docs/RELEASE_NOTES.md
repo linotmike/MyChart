@@ -1,0 +1,106 @@
+# MyChart Ethiopia 1.0.0: release notes
+
+The first production release: a patient portal and clinic workspace for Ethiopia, connecting patients,
+doctors, clinic staff and labs. Deploy with `deploy/` and [RUNBOOK.md](RUNBOOK.md).
+
+## For patients
+
+- **Sign in, recover and stay safe.**
+  - Email and password sign-in. "Forgot your password?" sends a single-use reset link (30 minutes).
+  - 5 wrong passwords lock the account for 15 minutes.
+  - Sessions end after 15 minutes idle.
+- **Home:** the next visit, a to-do list (new results, unread messages, bills, refills), the care team, and a link
+  to the access log.
+- **Messages:** secure conversations with the doctors on their care team. Email and text alerts never include
+  the content.
+- **Visits:** book, reschedule and cancel in Addis Ababa time, with arrival reminders.
+- **Test results:**
+  - released by the doctor, often with a note explaining them
+  - high, low and abnormal values flagged
+  - new results marked until opened
+- **Medications:** current prescriptions. Refill requests, with the doctor's answer (approved, or the reason it
+  wasn't).
+- **Billing:**
+  - pay by telebirr, CBE Birr, card or bank through Chapa
+  - printable, sequentially numbered receipts
+  - bills are marked paid only when Chapa confirms the exact amount
+- **Health summary:** allergies, health issues and medications.
+- **Text messages (opt-in):** a reminder the day before each visit, and short alerts. Never any health details.
+  Patients see every text sent to them.
+- **Family access:** a patient (or their primary doctor, for a child) can invite a parent, adult child or
+  caregiver to act for them from their own account. Every action is logged under that person's name, and the
+  patient can end access at any time.
+- **Sharing:** patients choose which doctors can see their record.
+- **Access log:** every view, change and blocked attempt on the record, which cannot be edited.
+- **Amharic:** the whole patient portal in Amharic, with Ethiopian-calendar dates. Texts in Amharic use the
+  Ethiopian date and clock, with the international time alongside.
+
+## For doctors and clinic staff
+
+- **Today:** the day's schedule, upcoming visits, and what's waiting in the In Basket.
+- **In Basket:** refill requests to approve or deny (with a reason the patient sees), and patient messages.
+- **Patients:** search by name or Fayda ID. Register patients with duplicate detection (Fayda ID and phone).
+  Invite them to the portal.
+- **Chart:**
+  - overview and health record (allergies, coded health issues, prescriptions)
+  - results: enter, flag, release with a note, finalize, or mark entered in error
+  - visits, booking and billing
+  - care team and sharing, and family access for the primary doctor
+- **Schedule:** weekly hours and time off. **Staff:** invite nurses and front-desk staff, assign them to patients.
+- Nothing clinical is ever deleted: mistakes are marked "entered in error" and kept in the history.
+
+## For administrators and operators
+
+- Doctor and clinic applications are reviewed by a platform administrator. Administrators cannot open patient
+  records.
+- A facility directory of hospitals, clinics, labs and pharmacies.
+- **Production hardening:**
+  - security headers (CSP, HSTS, frame denial, no referrer)
+  - health probes
+  - refuses to start with development settings (payment sandbox, plain http, no email)
+- **One Docker image.** A compose stack with PostgreSQL, automatic HTTPS (Caddy) and nightly backups.
+- [RUNBOOK.md](RUNBOOK.md): deployment, settings, upgrades, backup and restore drills, monitoring, incidents,
+  security checklist and data protection.
+
+## Quality
+
+- **Backend:** integration tests for every feature on H2 and on PostgreSQL in CI. They cover permissions,
+  auditing, payments (including forged webhooks and mismatched amounts), text messages and family access.
+- **End to end:** 52 checks against the real backend, PostgreSQL, a mail catcher and a browser, on every pull
+  request. They cover sign-in and recovery, every role's screens, payments through the test checkout, family
+  access from the emailed link, and Amharic.
+- **Production image:** CI builds the Docker image on every pull request and checks that it refuses to start with
+  development settings.
+
+## Before going live: checklist
+
+These need a person, a contract or a real account. The software can't do them.
+
+- [ ] **Hosting in Ethiopia.** Proclamation No. 1321/2024 requires personal data collected in Ethiopia to be
+      stored in Ethiopia. Choose an Ethiopian data center for the server, the database and the backups. Confirm
+      with a lawyer.
+- [ ] **Legal:**
+  - [ ] register as a data controller where required
+  - [ ] publish a privacy notice and terms (family access, texts, payments, email)
+  - [ ] sign processing agreements with the hosting, email, SMS and payment providers
+- [ ] **Clinical governance:**
+  - [ ] who may release results, and how fast
+  - [ ] the policy for teenagers' confidential results under family access
+  - [ ] message reply times and escalation (the portal says 2 business days and to call 907 in emergencies)
+- [ ] **Chapa:** live keys, the webhook URL and secret. Make a small real payment and refund it.
+- [ ] **AfroMessage:** check the adapter against the account (endpoint and fields). Get the sender name approved,
+      then send a real reminder.
+- [ ] **Email:** a sending domain with SPF, DKIM and DMARC, so invitations don't land in spam.
+- [ ] **Amharic review:** a native speaker with clinical vocabulary reviews `frontend/src/i18n/am.ts` and the
+      Amharic texts in `SmsService`.
+- [ ] **Security:** an independent penetration test before real patient data, and a restore drill (RUNBOOK §5).
+- [ ] **First administrator:** created with the bootstrap variables, which are then removed.
+
+## Known limits
+
+- **One app instance.** Sessions, the per-address sign-in limit and background jobs are in memory. Scaling out
+  needs shared sessions (Spring Session JDBC) and jobs on one instance.
+- **Clinic screens are English only.** Email is English only.
+- **Lab staff:** lab results are entered by the ordering doctor. There's no lab-staff role, and no automatic
+  import from lab machines (HL7/FHIR).
+- **Single-factor sign-in.** A second factor (SMS or authenticator code) is a recommended next step.

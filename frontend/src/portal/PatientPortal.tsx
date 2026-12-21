@@ -179,6 +179,19 @@ export function EmptyCard({ icon, title, text, children }: { icon: IconName; tit
     <h3>{t(title)}</h3><p>{t(text)}</p>{children}</div>;
 }
 
+/** A destructive button that asks inline ("Are you sure?") instead of a browser pop-up. */
+export function ConfirmButton({ label, question, confirmLabel, onConfirm, disabled = false, className = 'button small danger' }: {
+  label: string; question: string; confirmLabel: string; onConfirm: () => void; disabled?: boolean; className?: string;
+}) {
+  const [asking, setAsking] = useState(false);
+  if (!asking) return <button type="button" className={className} disabled={disabled} onClick={() => setAsking(true)}>{label}</button>;
+  return <span className="confirm-inline" role="group" aria-label={question}>
+    <span className="confirm-question">{question}</span>
+    <button type="button" className="button small danger" disabled={disabled} onClick={() => { setAsking(false); onConfirm(); }}>{confirmLabel}</button>
+    <button type="button" className="button small" disabled={disabled} onClick={() => setAsking(false)}>{t('Keep')}</button>
+  </span>;
+}
+
 export function PageTitle({ title, icon, children, back = true }: { title: string; icon: IconName; children?: ReactNode; back?: boolean }) {
   return <div className="page-title">{back && <a className="back" href="#home" aria-label={t('Back to home')}><Icon name="back" /></a>}
     <span className="page-icon"><Icon name={icon} size={26} /></span><h1>{t(title)}</h1>{children}</div>;
@@ -394,7 +407,6 @@ function Visits({ patient, chart, refresh, notify }: {
   const past = [...chart.encounters].sort((a, b) => b.encounterAt.localeCompare(a.encounterAt));
 
   async function cancel(appointment: Appointment) {
-    if (!window.confirm(t('Cancel your visit on {date} at {time}?', { date: longDate(appointment.startsAt), time: time(appointment.startsAt) }))) return;
     setBusy(true);
     try { await careApi.cancel(patient.id, appointment.id); notify(t('Your appointment was canceled.')); refresh(); }
     catch (failure) { notify(errorText(failure)); } finally { setBusy(false); }
@@ -422,7 +434,8 @@ function Visits({ patient, chart, refresh, notify }: {
           <p><strong>{time(a.startsAt)}</strong> · {providerName(chart.careTeam, a.providerId)}</p>
           <p className="arrive"><Icon name="clock" size={18} />{t('Arrive 15 minutes early and bring your Fayda ID card.')}</p></div>
         <div className="visit-actions"><button className="button" disabled={busy} onClick={() => setRescheduling(a)}>{t('Reschedule')}</button>
-          <button className="button danger" disabled={busy} onClick={() => void cancel(a)}>{t('Cancel')}</button></div>
+          <ConfirmButton className="button danger" disabled={busy} label={t('Cancel')} confirmLabel={t('Cancel visit')}
+            question={t('Cancel your visit on {date} at {time}?', { date: longDate(a.startsAt), time: time(a.startsAt) })} onConfirm={() => void cancel(a)} /></div>
       </section>)}</div>)
       : (past.length === 0 ? <EmptyCard icon="visits" title={t('No past visits')} text="Visits your doctor records appear here." />
         : <section className="card"><ul className="rows">{past.map((e) => <li key={e.id}>
