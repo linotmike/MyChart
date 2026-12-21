@@ -47,14 +47,15 @@ public final class LabResultDtos {
 
     public record LabResultResponse(UUID id, String name, Instant collectedAt, String orderedBy, String performedAt,
                                     LabResultStatus status, boolean released, Instant releasedAt, boolean isNew,
-                                    String note, List<ComponentResponse> components) {
+                                    String note, List<ComponentResponse> components, String source) {
         public static LabResultResponse from(LabResult result) {
             return new LabResultResponse(result.getId(), result.getName(), result.getCollectedAt(),
                     result.getOrderedBy().getDisplayName(),
                     result.getPerformingFacility() == null ? null : result.getPerformingFacility().getName(),
                     result.getStatus(), result.isReleased(), result.getReleasedAt(),
                     result.isReleased() && result.getPatientViewedAt() == null, result.getNote(),
-                    result.getComponents().stream().map(ComponentResponse::from).toList());
+                    result.getComponents().stream().map(ComponentResponse::from).toList(),
+                    ClinicalRecordDtos.sourceName(result.getSourceFacility()));
         }
     }
 }

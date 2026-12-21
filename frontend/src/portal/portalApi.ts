@@ -12,6 +12,7 @@ export type ResultStatus = 'PRELIMINARY' | 'FINAL' | 'ENTERED_IN_ERROR';
 export interface LabResult {
   id: string; name: string; collectedAt: string; orderedBy: string; performedAt: string | null; status: ResultStatus;
   released: boolean; releasedAt: string | null; isNew: boolean; note: string | null; components: ResultComponent[];
+  source?: string | null;
 }
 export interface ComponentInput { name: string; value: string; unit: string; low: number | null; high: number | null; abnormal: boolean }
 export interface RecordResult {
@@ -19,11 +20,11 @@ export interface RecordResult {
 }
 export interface Medication {
   id: string; name: string; dose: string; instructions: string; prescribedBy: string; startedOn: string; refillsLeft: number;
-  status?: 'ACTIVE' | 'STOPPED' | 'ENTERED_IN_ERROR'; refillPending?: boolean;
+  status?: 'ACTIVE' | 'STOPPED' | 'ENTERED_IN_ERROR'; refillPending?: boolean; source?: string | null;
 }
 export type Severity = 'MILD' | 'MODERATE' | 'SEVERE';
-export interface Allergy { id: string; substance: string; reaction: string | null; severity: Severity; recordedBy?: string | null }
-export interface Condition { id: string; name: string; since: string; icd10Code?: string | null; status?: 'ACTIVE' | 'RESOLVED' }
+export interface Allergy { id: string; substance: string; reaction: string | null; severity: Severity; recordedBy?: string | null; source?: string | null }
+export interface Condition { id: string; name: string; since: string; icd10Code?: string | null; status?: 'ACTIVE' | 'RESOLVED'; source?: string | null }
 export type RefillStatus = 'PENDING' | 'APPROVED' | 'DENIED';
 export interface RefillRequest {
   id: string; medicationId: string; medicationName: string; dose: string; refillsLeft: number; patientId: string;

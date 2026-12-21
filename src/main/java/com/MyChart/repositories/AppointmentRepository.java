@@ -64,4 +64,7 @@ public interface AppointmentRepository extends JpaRepository<Appointment, UUID> 
               and a.startsAt > :from and a.startsAt <= :to
               and p.smsOptIn = true and p.phoneNumber is not null""")
     List<Appointment> remindable(@Param("from") java.time.Instant from, @Param("to") java.time.Instant to);
+
+    /** The entry a connected facility's EMR sent with this id, if any. */
+    java.util.Optional<com.MyChart.models.Appointment> findBySourceFacility_IdAndExternalId(java.util.UUID facilityId, String externalId);
 }

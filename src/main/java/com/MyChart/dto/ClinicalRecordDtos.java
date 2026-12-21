@@ -37,30 +37,31 @@ public final class ClinicalRecordDtos {
     public record MedicationStatusRequest(@NotNull MedicationStatus status) {}
 
     public record AllergyResponse(UUID id, String substance, String reaction, AllergySeverity severity,
-                                  AllergyStatus status, String recordedBy, Instant recordedAt) {
+                                  AllergyStatus status, String recordedBy, Instant recordedAt, String source) {
         public static AllergyResponse from(Allergy allergy) {
             return new AllergyResponse(allergy.getId(), allergy.getSubstance(), allergy.getReaction(), allergy.getSeverity(),
-                    allergy.getStatus(), providerName(allergy.getRecordedBy()), allergy.getRecordedAt());
+                    allergy.getStatus(), providerName(allergy.getRecordedBy()), allergy.getRecordedAt(), sourceName(allergy.getSourceFacility()));
         }
     }
 
     /** {@code since} is the onset date when known, otherwise the date it was recorded. */
     public record ConditionResponse(UUID id, String name, String icd10Code, LocalDate since, ConditionStatus status,
-                                    String recordedBy) {
+                                    String recordedBy, String source) {
         public static ConditionResponse from(Condition condition) {
             LocalDate since = condition.getOnsetDate() != null ? condition.getOnsetDate()
                     : LocalDate.ofInstant(condition.getRecordedAt(), ZoneOffset.ofHours(3));
             return new ConditionResponse(condition.getId(), condition.getName(), condition.getIcd10Code(), since,
-                    condition.getStatus(), providerName(condition.getRecordedBy()));
+                    condition.getStatus(), providerName(condition.getRecordedBy()), sourceName(condition.getSourceFacility()));
         }
     }
 
     public record MedicationResponse(UUID id, String name, String dose, String instructions, String prescribedBy,
-                                     LocalDate startedOn, int refillsLeft, MedicationStatus status, boolean refillPending) {
+                                     LocalDate startedOn, int refillsLeft, MedicationStatus status, boolean refillPending,
+                                     String source) {
         public static MedicationResponse from(Medication medication, boolean refillPending) {
             return new MedicationResponse(medication.getId(), medication.getName(), medication.getDose(),
                     medication.getInstructions(), providerName(medication.getPrescribedBy()), medication.getStartedOn(),
-                    medication.getRefillsLeft(), medication.getStatus(), refillPending);
+                    medication.getRefillsLeft(), medication.getStatus(), refillPending, sourceName(medication.getSourceFacility()));
         }
     }
 
@@ -85,5 +86,10 @@ public final class ClinicalRecordDtos {
 
     private static String providerName(Provider provider) {
         return provider == null ? null : provider.getDisplayName();
+    }
+
+    /** The facility whose own record system an entry came from, or null for entries made in MyChart. */
+    public static String sourceName(com.MyChart.models.Facility facility) {
+        return facility == null ? null : facility.getName();
     }
 }

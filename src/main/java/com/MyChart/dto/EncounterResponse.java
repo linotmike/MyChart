@@ -10,7 +10,8 @@ public record EncounterResponse(
         UUID patientId,
         OffsetDateTime encounterAt,
         String visitType,
-        EncounterStatus status
+        EncounterStatus status,
+        String source
 ) {
     public static EncounterResponse from(Encounter encounter) {
         return new EncounterResponse(
@@ -18,7 +19,8 @@ public record EncounterResponse(
                 encounter.getPatient().getId(),
                 encounter.getEncounterAt(),
                 encounter.getVisitType(),
-                encounter.getStatus()
+                encounter.getStatus(),
+                ClinicalRecordDtos.sourceName(encounter.getSourceFacility())
         );
     }
 }

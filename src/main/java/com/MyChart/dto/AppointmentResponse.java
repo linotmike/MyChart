@@ -12,7 +12,8 @@ public record AppointmentResponse(
         String providerName,
         Instant startsAt,
         Instant endsAt,
-        AppointmentStatus status
+        AppointmentStatus status,
+        String source
 ) {
     public static AppointmentResponse from(Appointment appointment) {
         return new AppointmentResponse(
@@ -22,7 +23,8 @@ public record AppointmentResponse(
                 appointment.getProvider().getDisplayName(),
                 appointment.getStartsAt(),
                 appointment.getEndsAt(),
-                appointment.getStatus()
+                appointment.getStatus(),
+                ClinicalRecordDtos.sourceName(appointment.getSourceFacility())
         );
     }
 }

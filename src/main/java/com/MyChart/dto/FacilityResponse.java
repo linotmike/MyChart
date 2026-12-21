@@ -18,11 +18,14 @@ public record FacilityResponse(
         String addressLine,
         String phone,
         String licenseNumber,
-        FacilityStatus status
+        FacilityStatus status,
+        com.MyChart.models.RecordSystem recordSystem,
+        String externalSystemName
 ) {
     public static FacilityResponse from(Facility facility) {
         return new FacilityResponse(facility.getId(), facility.getName(), facility.getType(),
                 facility.getOwnership(), facility.getRegion(), facility.getCity(), facility.getSubCity(),
-                facility.getAddressLine(), facility.getPhone(), facility.getLicenseNumber(), facility.getStatus());
+                facility.getAddressLine(), facility.getPhone(), facility.getLicenseNumber(), facility.getStatus(),
+                facility.getRecordSystem(), facility.getExternalSystemName());
     }
 }

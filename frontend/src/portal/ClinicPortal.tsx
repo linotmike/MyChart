@@ -4,6 +4,8 @@ import {
   ApplicationStatus, careApi, onboardingApi, api,
 } from '../api';
 import { TwoStepSettings } from './TwoStep';
+import { SourceTag } from './SourceTag';
+import { AdminFacilities } from './AdminFacilities';
 import { Icon, IconName, Logo } from './icons';
 import {
   DateBlock, EmptyCard, Loading, PageTitle, birr, dateOnly, errorText, fmt, greeting, longDate, shortDate, time, todayInAddis,
@@ -20,7 +22,7 @@ interface ClinicPatient {
   id: string; givenName: string; familyName: string; dateOfBirth: string; nationalId: string | null;
   phoneNumber: string | null; ownerProviderId: string | null; accountLinked: boolean;
 }
-type Page = 'today' | 'inbox' | 'patients' | 'chart' | 'register' | 'schedule' | 'staff' | 'applications' | 'security';
+type Page = 'today' | 'inbox' | 'patients' | 'chart' | 'register' | 'schedule' | 'staff' | 'applications' | 'facilities' | 'security';
 const name = (p: ClinicPatient) => `${p.givenName} ${p.familyName}`;
 const initials = (p: ClinicPatient) => `${p.givenName[0] ?? ''}${p.familyName[0] ?? ''}`;
 const age = (dob: string) => {
@@ -74,7 +76,7 @@ export function ClinicPortal({ session, onSignOut }: { session: Session; onSignO
   }, [isAdmin, isProvider, version]);
 
   const nav: { id: Page; label: string; icon: IconName }[] = isAdmin
-    ? [{ id: 'applications', label: 'Applications', icon: 'clipboard' }]
+    ? [{ id: 'applications', label: 'Applications', icon: 'clipboard' }, { id: 'facilities', label: 'Facilities', icon: 'home' }]
     : [{ id: 'today', label: 'Today', icon: 'today' }, ...(isProvider ? [{ id: 'inbox' as Page, label: 'In Basket', icon: 'messages' as IconName }] : []),
       { id: 'patients', label: 'Patients', icon: 'users' },
       { id: 'schedule', label: 'Schedule', icon: 'visits' }, ...(isProvider ? [{ id: 'staff' as Page, label: 'Staff', icon: 'profile' as IconName }] : [])];
@@ -113,7 +115,7 @@ export function ClinicPortal({ session, onSignOut }: { session: Session; onSignO
       {page === 'security' ? <div>
         <div className="page-title"><span className="page-icon"><Icon name="shield" size={26} /></span><h1>Sign-in security</h1></div>
         <p className="muted">Signed in as {session.email}</p><TwoStepSettings notify={notify} /></div>
-        : isAdmin ? <Applications notify={notify} /> : !patients ? (!error && <Loading />) : <>
+        : isAdmin ? (page === 'facilities' ? <AdminFacilities notify={notify} /> : <Applications notify={notify} />) : !patients ? (!error && <Loading />) : <>
         {page === 'today' && <Today who={who} me={me} patients={patients} isProvider={isProvider} openChart={openChart} go={go} />}
         {page === 'inbox' && isProvider && <Inbox patients={patients} openChart={openChart} notify={notify} />}
         {page === 'patients' && <Patients patients={patients} isProvider={isProvider} openChart={openChart} go={go} />}
@@ -437,13 +439,13 @@ function Chart({ patient, me, directory, isProvider, notify, back }: {
       {tab === 'overview' && <div className="summary-grid">
         <section className="card"><h2>Upcoming appointments</h2>
           {upcoming.length === 0 ? <p className="muted">None booked.</p> : <ul className="rows">{upcoming.map((a) => <li key={a.id}>
-            <span><strong>{longDate(a.startsAt)}</strong><span className="muted">{time(a.startsAt)} · {providerName(a.providerId)}</span></span>
+            <span><strong>{longDate(a.startsAt)}</strong><SourceTag source={a.source} /><span className="muted">{time(a.startsAt)} · {a.providerName ?? providerName(a.providerId)}</span></span>
             <ConfirmButton disabled={busy} label="Cancel" question="Cancel this appointment?" confirmLabel="Cancel appointment"
               onConfirm={() => void run(() => careApi.cancel(patient.id, a.id), 'Appointment canceled.')} /></li>)}</ul>}
           <button className="link-button" onClick={() => setTab('book')}>Book an appointment<Icon name="chevron" size={18} /></button></section>
         <section className="card"><h2>Recent visits</h2>
           {data.encounters.length === 0 ? <p className="muted">No visits recorded.</p> : <ul className="rows">{data.encounters.slice(0, 5).map((e) => <li key={e.id}>
-            <span><strong>{e.visitType}</strong><span className="muted">{shortDate(e.encounterAt)}</span></span><span className="badge ok">{title(e.status)}</span></li>)}</ul>}
+            <span><strong>{e.visitType}</strong><SourceTag source={e.source} /><span className="muted">{shortDate(e.encounterAt)}</span></span><span className="badge ok">{title(e.status)}</span></li>)}</ul>}
           {isProvider && <button className="link-button" onClick={() => setTab('visits')}>Record a visit<Icon name="chevron" size={18} /></button>}</section>
         <section className="card"><h2>Care team</h2><ul className="rows">{data.team.map((p) => <li key={p.id}><span><strong>{p.displayName.split(' · ')[0]}</strong>
           <span className="muted">{p.displayName.split(' · ')[1] ?? ''}{p.id === patient.ownerProviderId ? ' · Primary' : ''}</span></span></li>)}</ul></section>
@@ -549,7 +551,7 @@ function ResultCard({ patientId, result, canWrite, open, toggle, onChange }: {
   return <section className="card result-card">
     <button className="result-head" onClick={toggle} aria-expanded={open}>
       <span className="grow"><strong>{result.name}</strong>
-        <span className="muted">Collected {shortDate(result.collectedAt)} at {time(result.collectedAt)} · {result.orderedBy}</span></span>
+        <span className="muted">Collected {shortDate(result.collectedAt)} at {time(result.collectedAt)} · {result.orderedBy}</span><SourceTag source={result.source} /></span>
       <span className="row-end">
         {flagged.length > 0 && <span className="badge warn">{flagged.length} flagged</span>}
         {result.status === 'PRELIMINARY' && <span className="badge">Preliminary</span>}
@@ -928,9 +930,9 @@ function HealthRecord({ patientId, canWrite, notify }: { patientId: string; canW
     <div className="summary-grid">
       <section className="card"><h2>Allergies</h2>
         {data.allergies.length === 0 ? <p className="muted">No known allergies.</p> : <ul className="rows">{data.allergies.map((a) => <li key={a.id}>
-          <span><strong>{a.substance}</strong><span className="muted">{a.reaction ?? 'Reaction not recorded'}</span></span>
+          <span><strong>{a.substance}</strong><SourceTag source={a.source} /><span className="muted">{a.reaction ?? 'Reaction not recorded'}</span></span>
           <span className="row-end"><span className={`badge ${a.severity === 'SEVERE' ? 'danger' : 'warn'}`}>{title(a.severity)}</span>
-            {canWrite && <ConfirmButton className="button small" disabled={busy} label="Remove" question="Entered in error? It leaves the record but stays in its history."
+            {canWrite && !a.source && <ConfirmButton className="button small" disabled={busy} label="Remove" question="Entered in error? It leaves the record but stays in its history."
               confirmLabel="Remove" onConfirm={() => mark('allergies', a.id, 'ENTERED_IN_ERROR', 'Allergy removed.')} />}</span></li>)}</ul>}
         {canWrite && <form className="form" onSubmit={(event) => { event.preventDefault(); const el = event.currentTarget; const f = new FormData(el);
           void run(() => portalApi.recordAllergy(patientId, { substance: String(f.get('substance')).trim(), reaction: String(f.get('reaction')).trim(),
@@ -943,12 +945,12 @@ function HealthRecord({ patientId, canWrite, notify }: { patientId: string; canW
 
       <section className="card"><h2>Health issues</h2>
         {data.conditions.length === 0 ? <p className="muted">No health issues recorded.</p> : <ul className="rows">{data.conditions.map((c) => <li key={c.id}>
-          <span><strong>{c.name}</strong><span className="muted">{c.icd10Code ? `${c.icd10Code} · ` : ''}Since {dateOnly(c.since)}</span></span>
+          <span><strong>{c.name}</strong><SourceTag source={c.source} /><span className="muted">{c.icd10Code ? `${c.icd10Code} · ` : ''}Since {dateOnly(c.since)}</span></span>
           <span className="row-end">{c.status === 'RESOLVED' && <span className="badge ok">Resolved</span>}
-            {canWrite && (c.status === 'RESOLVED'
+            {canWrite && !c.source && (c.status === 'RESOLVED'
               ? <button className="button small" disabled={busy} onClick={() => mark('conditions', c.id, 'ACTIVE', 'Marked active again.')}>Reactivate</button>
               : <button className="button small" disabled={busy} onClick={() => mark('conditions', c.id, 'RESOLVED', 'Marked resolved.')}>Resolve</button>)}
-            {canWrite && <ConfirmButton disabled={busy} label="Error" question="Entered in error? It leaves the record but stays in its history."
+            {canWrite && !c.source && <ConfirmButton disabled={busy} label="Error" question="Entered in error? It leaves the record but stays in its history."
               confirmLabel="Mark in error" onConfirm={() => mark('conditions', c.id, 'ENTERED_IN_ERROR', 'Entry removed.')} />}</span></li>)}</ul>}
         {canWrite && <form className="form" onSubmit={(event) => { event.preventDefault(); const el = event.currentTarget; const f = new FormData(el);
           void run(() => portalApi.recordCondition(patientId, { name: String(f.get('name')).trim(), icd10Code: String(f.get('icd')).trim(),
@@ -961,11 +963,11 @@ function HealthRecord({ patientId, canWrite, notify }: { patientId: string; canW
 
       <section className="card wide-card"><h2>Current medications</h2>
         {data.medications.length === 0 ? <p className="muted">No current medications.</p> : <ul className="rows">{data.medications.map((m) => <li key={m.id}>
-          <span><strong>{m.name} {m.dose}</strong><span className="muted">{m.instructions}</span>
+          <span><strong>{m.name} {m.dose}</strong><SourceTag source={m.source} /><span className="muted">{m.instructions}</span>
             <span className="muted">{m.prescribedBy} · since {dateOnly(m.startedOn)} · {m.refillsLeft} refill{m.refillsLeft === 1 ? '' : 's'} left</span></span>
           <span className="row-end">{m.refillPending && <span className="badge warn">Refill requested</span>}
-            {canWrite && <button className="button small" disabled={busy} onClick={() => mark('medications', m.id, 'STOPPED', 'Medication stopped.')}>Stop</button>}
-            {canWrite && <ConfirmButton disabled={busy} label="Error" question="Entered in error? It leaves the record but stays in its history."
+            {canWrite && !m.source && <button className="button small" disabled={busy} onClick={() => mark('medications', m.id, 'STOPPED', 'Medication stopped.')}>Stop</button>}
+            {canWrite && !m.source && <ConfirmButton disabled={busy} label="Error" question="Entered in error? It leaves the record but stays in its history."
               confirmLabel="Mark in error" onConfirm={() => mark('medications', m.id, 'ENTERED_IN_ERROR', 'Entry removed.')} />}</span></li>)}</ul>}
         {canWrite && <form className="form" onSubmit={(event) => { event.preventDefault(); const el = event.currentTarget; const f = new FormData(el);
           void run(() => portalApi.prescribe(patientId, { name: String(f.get('name')).trim(), dose: String(f.get('dose')).trim(),

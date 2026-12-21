@@ -1,0 +1,169 @@
+import { FormEvent, useEffect, useState } from 'react';
+import { AdminProvider, Connection, Facility, FacilityType, IntegrationKey, adminApi } from '../api';
+import { ConfirmButton, EmptyCard, Loading, PageTitle, errorText, shortDate } from './PatientPortal';
+import { Icon } from './icons';
+
+const TYPES: { id: FacilityType; label: string }[] = [
+  { id: 'HOSPITAL', label: 'Hospital' }, { id: 'CLINIC', label: 'Clinic' }, { id: 'HEALTH_CENTER', label: 'Health center' },
+  { id: 'LABORATORY', label: 'Laboratory' }, { id: 'PHARMACY', label: 'Pharmacy' }, { id: 'DIAGNOSTIC_IMAGING', label: 'Diagnostic imaging' },
+];
+const typeLabel = (type: FacilityType) => TYPES.find((t) => t.id === type)?.label ?? type;
+
+/** Administrators register facilities, say how each keeps its records, and connect an EMR with a key. */
+export function AdminFacilities({ notify }: { notify: (text: string) => void }) {
+  const [facilities, setFacilities] = useState<Facility[] | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [version, setVersion] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    adminApi.facilities(controller.signal).then((page) => setFacilities(page.content))
+      .catch((failure: unknown) => { if (!controller.signal.aborted) setError(errorText(failure)); });
+    return () => controller.abort();
+  }, [version]);
+
+  async function create(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const f = new FormData(event.currentTarget);
+    const value = (name: string) => String(f.get(name) ?? '').trim();
+    setBusy(true); setError('');
+    try {
+      const created = await adminApi.createFacility({
+        name: value('name'), type: value('type') as FacilityType, ownership: value('ownership') as Facility['ownership'],
+        region: value('region'), city: value('city'), phone: value('phone'), licenseNumber: value('license'),
+      });
+      notify(`${created.name} added.`); setAdding(false); setOpenId(created.id); setVersion((v) => v + 1);
+    } catch (failure) { setError(errorText(failure)); } finally { setBusy(false); }
+  }
+
+  const open = facilities?.find((f) => f.id === openId);
+  if (open) return <FacilityDetail facility={open} notify={notify} back={() => { setOpenId(null); setVersion((v) => v + 1); }} />;
+
+  return <div>
+    <PageTitle back={false} title="Facilities" icon="home">
+      <button className="button primary" onClick={() => setAdding(!adding)}><Icon name="plus" size={18} />Add a facility</button>
+    </PageTitle>
+    <p className="muted">Hospitals, clinics, labs and pharmacies on MyChart Ethiopia. A facility either charts in MyChart, or keeps its own EMR and sends its records here.</p>
+    {error && <div className="banner error" role="alert">{error}</div>}
+    {adding && <section className="card"><h2>Add a facility</h2>
+      <form className="form" onSubmit={(event) => void create(event)}>
+        <label htmlFor="fa-name">Name</label><input id="fa-name" name="name" required maxLength={160} disabled={busy} placeholder="e.g. St. Paul's Hospital" />
+        <div className="two-col"><div><label htmlFor="fa-type">Type</label>
+          <select id="fa-type" name="type" disabled={busy}>{TYPES.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}</select></div>
+          <div><label htmlFor="fa-own">Ownership</label><select id="fa-own" name="ownership" disabled={busy}>
+            <option value="PUBLIC">Public</option><option value="PRIVATE">Private</option><option value="NGO">NGO</option></select></div></div>
+        <div className="two-col"><div><label htmlFor="fa-region">Region</label><input id="fa-region" name="region" required maxLength={60} defaultValue="Addis Ababa" disabled={busy} /></div>
+          <div><label htmlFor="fa-city">City</label><input id="fa-city" name="city" required maxLength={80} defaultValue="Addis Ababa" disabled={busy} /></div></div>
+        <div className="two-col"><div><label htmlFor="fa-phone">Phone <span className="muted inline">optional</span></label><input id="fa-phone" name="phone" type="tel" maxLength={30} disabled={busy} /></div>
+          <div><label htmlFor="fa-license">License number <span className="muted inline">optional</span></label><input id="fa-license" name="license" maxLength={60} disabled={busy} /></div></div>
+        <div className="actions"><button className="button primary" disabled={busy}>Add facility</button>
+          <button type="button" className="button" onClick={() => setAdding(false)}>Cancel</button></div>
+      </form></section>}
+    {facilities === null ? (!error && <Loading />) : facilities.length === 0 && !adding
+      ? <EmptyCard icon="home" title="No facilities yet" text="Add the first hospital or clinic." />
+      : <ul className="rows card">{facilities.map((f) => <li key={f.id}>
+        <span><strong>{f.name}</strong><span className="muted">{typeLabel(f.type)} · {f.city}</span></span>
+        <span className="row-end">
+          {f.status === 'SUSPENDED' && <span className="badge danger">Suspended</span>}
+          <span className={`badge ${f.recordSystem === 'EXTERNAL' ? 'warn' : 'ok'}`}>{f.recordSystem === 'EXTERNAL' ? `Own EMR${f.externalSystemName ? `: ${f.externalSystemName}` : ''}` : 'Charts in MyChart'}</span>
+          <button className="button small" onClick={() => setOpenId(f.id)}>Manage</button>
+        </span></li>)}</ul>}
+  </div>;
+}
+
+function FacilityDetail({ facility, notify, back }: { facility: Facility; notify: (text: string) => void; back: () => void }) {
+  const [connection, setConnection] = useState<Connection | null>(null);
+  const [keys, setKeys] = useState<IntegrationKey[]>([]);
+  const [doctors, setDoctors] = useState<{ id: string; displayName: string }[]>([]);
+  const [directory, setDirectory] = useState<AdminProvider[]>([]);
+  const [issued, setIssued] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [version, setVersion] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController(); const s = controller.signal;
+    Promise.all([adminApi.connection(facility.id, s), adminApi.keys(facility.id, s), adminApi.facility(facility.id, s), adminApi.providers(s)])
+      .then(([c, k, detail, all]) => { setConnection(c); setKeys(k); setDoctors(detail.providers); setDirectory(all); })
+      .catch((failure: unknown) => { if (!s.aborted) setError(errorText(failure)); });
+    return () => controller.abort();
+  }, [facility.id, version]);
+  const act = async (work: () => Promise<unknown>, done?: string) => {
+    setBusy(true); setError('');
+    try { await work(); if (done) notify(done); setVersion((v) => v + 1); } catch (failure) { setError(errorText(failure)); } finally { setBusy(false); }
+  };
+  if (!connection) return error ? <div className="banner error" role="alert">{error}</div> : <Loading />;
+  const external = connection.recordSystem === 'EXTERNAL';
+  const endpoint = `${window.location.origin}/fhir/r4`;
+
+  return <div>
+    <div className="page-title"><button className="back" onClick={back} aria-label="Back to facilities"><Icon name="back" /></button>
+      <span className="page-icon"><Icon name="home" size={26} /></span><h1>{facility.name}</h1></div>
+    <p className="muted">{typeLabel(facility.type)} · {facility.city}{facility.phone ? ` · ${facility.phone}` : ''}</p>
+    {error && <div className="banner error" role="alert">{error}</div>}
+
+    <section className="card" data-testid="record-system"><h2>Where this facility keeps its records</h2>
+      <form className="form" onSubmit={(event) => {
+        event.preventDefault(); const f = new FormData(event.currentTarget);
+        void act(() => adminApi.saveConnection(facility.id, {
+          recordSystem: String(f.get('system')) as Connection['recordSystem'],
+          externalSystemName: String(f.get('emr') ?? '').trim() || null, autoReleaseResults: f.get('release') === 'on',
+        }), 'Saved.');
+      }}>
+        <label className="check"><input type="radio" name="system" value="MYCHART" defaultChecked={!external} disabled={busy} />
+          <span><strong>Charts in MyChart.</strong> Doctors here use the MyChart clinic workspace.</span></label>
+        <label className="check"><input type="radio" name="system" value="EXTERNAL" defaultChecked={external} disabled={busy} />
+          <span><strong>Uses its own EMR.</strong> The EMR sends records to MyChart, where they are read-only. Patients see them alongside everything else.</span></label>
+        <label htmlFor="emr-name">EMR name <span className="muted inline">e.g. Tena Care, Orbit Health</span></label>
+        <input id="emr-name" name="emr" maxLength={80} defaultValue={connection.externalSystemName ?? ''} disabled={busy} />
+        <label className="check"><input type="checkbox" name="release" defaultChecked={connection.autoReleaseResults} disabled={busy} />
+          Show final lab results to patients as soon as they arrive. Otherwise a doctor releases each one in MyChart.</label>
+        <div className="actions"><button className="button primary" disabled={busy}>Save</button></div>
+      </form>
+    </section>
+
+    {external && <section className="card" data-testid="integration-keys"><h2>EMR connection keys</h2>
+      <p>The EMR (or its integration engine) sends FHIR R4 bundles to <code>{endpoint}</code> with a key in the header
+        <code> Authorization: Bearer …</code>. Give each key to the facility's IT team over a secure channel.</p>
+      {issued && <div className="banner warn" role="status" data-testid="issued-key">
+        <p><strong>Copy this key now.</strong> It will not be shown again.</p>
+        <p><code className="two-step-key">{issued}</code></p>
+        <div className="actions"><button className="button small" onClick={() => void navigator.clipboard?.writeText(issued)}>Copy</button>
+          <button className="button small" onClick={() => setIssued(null)}>I've saved it</button></div></div>}
+      {keys.length === 0 ? <p className="muted">No keys yet.</p> : <ul className="rows">{keys.map((k) => <li key={k.id}>
+        <span><strong>{k.name}</strong><span className="muted"><code>{k.keyPrefix}…</code> · created {shortDate(k.createdAt)}
+          {k.lastUsedAt ? ` · last used ${shortDate(k.lastUsedAt)}` : ' · not used yet'}</span></span>
+        <span className="row-end">{k.revokedAt ? <span className="badge danger">Revoked</span>
+          : <ConfirmButton disabled={busy} label="Revoke" question={`Revoke ${k.name}? The EMR stops sending records until it gets a new key.`}
+            confirmLabel="Revoke" onConfirm={() => void act(() => adminApi.revokeKey(facility.id, k.id), 'Key revoked.')} />}</span></li>)}</ul>}
+      <form className="form inline-form" onSubmit={(event) => {
+        event.preventDefault(); const el = event.currentTarget; const name = String(new FormData(el).get('name')).trim();
+        void act(async () => { const created = await adminApi.issueKey(facility.id, name); setIssued(created.key); el.reset(); });
+      }}>
+        <label htmlFor="key-name">New key for</label>
+        <input id="key-name" name="name" required maxLength={80} placeholder={connection.externalSystemName ?? 'EMR name'} disabled={busy} />
+        <div className="actions"><button className="button primary" disabled={busy}>Create key</button></div>
+      </form>
+    </section>}
+
+    <section className="card"><h2>MyChart doctors who work here</h2>
+      <p className="muted">{external ? 'When the EMR names one of these doctors (by email), they get access to that patient in MyChart.'
+        : 'Doctors listed here appear under this facility for patients.'}</p>
+      {doctors.length === 0 ? <p className="muted">None yet.</p> : <ul className="rows">{doctors.map((d) => <li key={d.id}>
+        <span><strong>{d.displayName}</strong></span>
+        <span className="row-end"><button className="button small" disabled={busy}
+          onClick={() => void act(() => adminApi.unaffiliate(facility.id, d.id), `${d.displayName} removed.`)}>Remove</button></span></li>)}</ul>}
+      {directory.filter((d) => !doctors.some((x) => x.id === d.id)).length > 0 && <form className="form inline-form" onSubmit={(event) => {
+        event.preventDefault(); const id = String(new FormData(event.currentTarget).get('doctor'));
+        const doctor = directory.find((d) => d.id === id);
+        void act(() => adminApi.affiliate(facility.id, id), `${doctor?.displayName ?? 'Doctor'} added.`);
+      }}>
+        <label htmlFor="add-doctor">Add a doctor</label>
+        <select id="add-doctor" name="doctor" disabled={busy}>{directory.filter((d) => !doctors.some((x) => x.id === d.id))
+          .map((d) => <option key={d.id} value={d.id}>{d.displayName} ({d.email})</option>)}</select>
+        <div className="actions"><button className="button primary" disabled={busy}>Add</button></div>
+      </form>}
+    </section>
+  </div>;
+}
