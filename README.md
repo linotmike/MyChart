@@ -86,6 +86,23 @@ Existing local MySQL data is not migrated; recreate synthetic data in PostgreSQL
 
 The default `local` profile binds the server to `127.0.0.1:8080` and runs the selected Liquibase migrations on startup. Hibernate validates the schema; it does not create or update tables. API controllers are active only under the `local` profile. Clinical endpoints are permission-scoped; Swagger remains denied. Non-local profiles deny all HTTP requests. Use synthetic data on a trusted local machine only; do not expose this profile to a network or use it for real patient information.
 
+### Demo clinic (local only)
+
+Start the backend with `MYCHART_DEMO_SEED=true` (local profile) to fill the database with a synthetic demo clinic:
+a doctor with office hours, a staff member, and a patient with conditions, an allergy, medications, lab results
+(two released, one waiting for review), a past visit, an upcoming appointment, two bills, a refill request and a
+message thread. All four accounts use the password `mychart-demo-password`:
+
+| Email | Role |
+| --- | --- |
+| `patient@demo.et` | Patient (Abebe Bekele) |
+| `provider@demo.et` | Doctor (Dr. Hana Tesfaye) |
+| `staff@demo.et` | Clinic staff assigned to the patient |
+| `admin@demo.et` | Platform administrator |
+
+It runs once: if `provider@demo.et` already exists it does nothing, so it is safe to leave the setting on. It never
+runs under the `prod` profile.
+
 ## Local account and session foundation
 
 The agreed onboarding model is:
