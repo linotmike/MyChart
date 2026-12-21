@@ -1,5 +1,6 @@
 package com.MyChart.services;
 
+import com.MyChart.connect.ConnectedRecords;
 import com.MyChart.audit.Audited;
 import com.MyChart.models.AccessAction;
 import com.MyChart.dto.AppointmentResponse;
@@ -125,6 +126,7 @@ public class AppointmentService {
     public AppointmentResponse cancelForPatient(UUID patientId, UUID appointmentId) {
         Appointment appointment = appointmentRepository.findForUpdate(appointmentId, patientId)
                 .orElseThrow(() -> new ResourceNotFoundException("Appointment not found"));
+        ConnectedRecords.requireLocalVisit(appointment.getSourceFacility());
         if (appointment.getStatus() != AppointmentStatus.SCHEDULED) {
             throw new BadRequestException("Only scheduled appointments can be cancelled");
         }
@@ -144,6 +146,7 @@ public class AppointmentService {
                 .orElseThrow(() -> new ResourceNotFoundException("Provider not found"));
         Appointment appointment = appointmentRepository.findForUpdate(appointmentId, patientId)
                 .orElseThrow(() -> new ResourceNotFoundException("Appointment not found"));
+        ConnectedRecords.requireLocalVisit(appointment.getSourceFacility());
         if (appointment.getStatus() != AppointmentStatus.SCHEDULED
                 || !appointment.getStartsAt().isAfter(Instant.now())) {
             throw new BadRequestException("Only future scheduled appointments can be rescheduled");

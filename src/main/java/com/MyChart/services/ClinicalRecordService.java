@@ -1,5 +1,6 @@
 package com.MyChart.services;
 
+import com.MyChart.connect.ConnectedRecords;
 import com.MyChart.audit.Audited;
 import com.MyChart.dto.ClinicalRecordDtos.*;
 import com.MyChart.exceptions.BadRequestException;
@@ -77,6 +78,7 @@ public class ClinicalRecordService {
     public AllergyResponse setAllergyStatus(UUID patientId, UUID allergyId, AllergyStatusRequest request) {
         Allergy allergy = allergies.findByIdAndPatient_Id(allergyId, patientId)
                 .orElseThrow(() -> new ResourceNotFoundException("Allergy not found"));
+        ConnectedRecords.requireLocal(allergy.getSourceFacility());
         if (allergy.getStatus() == AllergyStatus.ENTERED_IN_ERROR) {
             throw new BadRequestException("An entry marked as entered in error cannot be changed");
         }
@@ -112,6 +114,7 @@ public class ClinicalRecordService {
     public ConditionResponse setConditionStatus(UUID patientId, UUID conditionId, ConditionStatusRequest request) {
         Condition condition = conditions.findByIdAndPatient_Id(conditionId, patientId)
                 .orElseThrow(() -> new ResourceNotFoundException("Condition not found"));
+        ConnectedRecords.requireLocal(condition.getSourceFacility());
         if (condition.getStatus() == ConditionStatus.ENTERED_IN_ERROR) {
             throw new BadRequestException("An entry marked as entered in error cannot be changed");
         }
@@ -147,6 +150,7 @@ public class ClinicalRecordService {
     @Audited(value = AccessAction.MEDICATION_UPDATE, patient = "#patientId", resource = "#medicationId")
     public MedicationResponse setMedicationStatus(UUID patientId, UUID medicationId, MedicationStatusRequest request) {
         Medication medication = medication(patientId, medicationId);
+        ConnectedRecords.requireLocal(medication.getSourceFacility());
         if (medication.getStatus() == MedicationStatus.ENTERED_IN_ERROR) {
             throw new BadRequestException("An entry marked as entered in error cannot be changed");
         }
@@ -163,6 +167,9 @@ public class ClinicalRecordService {
         Medication medication = medication(patientId, medicationId);
         if (medication.getStatus() != MedicationStatus.ACTIVE) {
             throw new BadRequestException("Only current medications can be refilled");
+        }
+        if (medication.isImported() && (medication.getPrescribedBy() == null || medication.getPrescribedBy().getAccount() == null)) {
+            throw new BadRequestException("Ask " + medication.getSourceFacility().getName() + " for a refill of this medication.");
         }
         if (refills.existsByMedication_IdAndStatus(medicationId, RefillStatus.PENDING)) {
             throw new ConflictException("A refill for this medication is already waiting for your doctor");

@@ -34,6 +34,13 @@ public class Facility {
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     private FacilityStatus status = FacilityStatus.ACTIVE;
+    @Enumerated(EnumType.STRING)
+    @Column(name = "record_system", nullable = false, length = 20)
+    private RecordSystem recordSystem = RecordSystem.MYCHART;
+    @Column(name = "external_system_name", length = 80)
+    private String externalSystemName;
+    @Column(name = "auto_release_results", nullable = false)
+    private boolean autoReleaseResults;
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
     @Column(name = "updated_at", nullable = false)
@@ -83,4 +90,11 @@ public class Facility {
     public void setStatus(FacilityStatus status) { this.status = status; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
+    public RecordSystem getRecordSystem() { return recordSystem; }
+    public void setRecordSystem(RecordSystem recordSystem) { this.recordSystem = recordSystem; }
+    public String getExternalSystemName() { return externalSystemName; }
+    public void setExternalSystemName(String externalSystemName) { this.externalSystemName = externalSystemName; }
+    public boolean isAutoReleaseResults() { return autoReleaseResults; }
+    public void setAutoReleaseResults(boolean autoReleaseResults) { this.autoReleaseResults = autoReleaseResults; }
+    public boolean isConnected() { return recordSystem == RecordSystem.EXTERNAL; }
 }
