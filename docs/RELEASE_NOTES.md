@@ -1,4 +1,15 @@
-# MyChart Ethiopia 1.0.0: release notes
+# MyChart Ethiopia release notes
+
+## 1.1 (in progress)
+
+- **Two-step sign-in.** After the password, a 6-digit code from an authenticator app (Google Authenticator,
+  Microsoft Authenticator and similar). Required for doctors, staff and administrators in production; patients can
+  turn it on under Personal Information. 10 one-time recovery codes for a lost phone. Wrong codes count towards
+  the same 15-minute lock as wrong passwords, and each code works once. Secrets are encrypted at rest with
+  `MYCHART_TWO_STEP_KEY`.
+- **Demo clinic for local development** (`MYCHART_DEMO_SEED=true`).
+
+# 1.0.0
 
 The first production release: a patient portal and clinic workspace for Ethiopia, connecting patients,
 doctors, clinic staff and labs. Deploy with `deploy/` and [RUNBOOK.md](RUNBOOK.md).
@@ -103,4 +114,3 @@ These need a person, a contract or a real account. The software can't do them.
 - **Clinic screens are English only.** Email is English only.
 - **Lab staff:** lab results are entered by the ordering doctor. There's no lab-staff role, and no automatic
   import from lab machines (HL7/FHIR).
-- **Single-factor sign-in.** A second factor (SMS or authenticator code) is a recommended next step.
