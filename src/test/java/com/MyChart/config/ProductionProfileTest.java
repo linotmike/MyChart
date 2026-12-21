@@ -57,5 +57,7 @@ class ProductionProfileTest {
                     if (body.contains("components") || body.contains("db")) throw new AssertionError("Health shows details: " + body);
                 });
         mvc.perform(get("/actuator/env")).andExpect(status().is4xxClientError());
+        mvc.perform(get("/v3/api-docs")).andExpect(status().is4xxClientError());
+        mvc.perform(get("/swagger-ui/index.html")).andExpect(status().is4xxClientError());
     }
 }
