@@ -56,4 +56,22 @@ public final class BillingDtos {
     public static BigDecimal etb(long santim) {
         return BigDecimal.valueOf(santim, 2);
     }
+
+    public record PaymentEventRecord(com.MyChart.models.PaymentEvent.Kind event, String detail, Instant at) {}
+
+    /** A payment as billing staff see it: what happened, and whether someone must look at it. */
+    public record PaymentRecord(String txRef, UUID billId, String billDescription, BigDecimal amountEtb, String currency,
+                                com.MyChart.models.PaymentMethod method, com.MyChart.models.PaymentStatus status,
+                                Instant createdAt, Instant completedAt, boolean needsReview, String reviewReason,
+                                String refundReference, Instant refundedAt, java.util.List<PaymentEventRecord> events) {
+        public static PaymentRecord from(com.MyChart.models.Payment payment, java.util.List<com.MyChart.models.PaymentEvent> events) {
+            return new PaymentRecord(payment.getTxRef(), payment.getBill().getId(), payment.getBill().getDescription(),
+                    etb(payment.getAmountSantim()), payment.getCurrency(), payment.getMethod(), payment.getStatus(),
+                    payment.getCreatedAt(), payment.getCompletedAt(), payment.isNeedsReview(), payment.getReviewReason(),
+                    payment.getRefundReference(), payment.getRefundedAt(),
+                    events.stream().map(e -> new PaymentEventRecord(e.getEvent(), e.getDetail(), e.getOccurredAt())).toList());
+        }
+    }
+
+    public record RefundRequest(@NotBlank @Size(max = 100) String reference, @Size(max = 200) String note) {}
 }

@@ -48,6 +48,8 @@ mychart:
   payments:
     # sandbox: a test checkout inside MyChart (development only). chapa: real payments through chapa.co.
     provider: ${MYCHART_PAYMENTS_PROVIDER:sandbox}
+    # How long a started checkout is offered again when the patient presses Pay, instead of starting a second one.
+    checkout-valid-minutes: ${MYCHART_CHECKOUT_VALID_MINUTES:30}
     chapa:
       base-url: ${CHAPA_BASE_URL:https://api.chapa.co/v1}
       secret-key: ${CHAPA_SECRET_KEY:}
