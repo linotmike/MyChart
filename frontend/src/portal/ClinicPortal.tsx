@@ -1,7 +1,7 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ApiError, Appointment, AvailabilityWindow, Encounter, Provider, ProviderApplication, Session, Slot, Staff,
-  ApplicationStatus, careApi, onboardingApi, api,
+  ApplicationStatus, careApi, csrfToken, onboardingApi, api,
 } from '../api';
 import { TwoStepSettings } from './TwoStep';
 import { SourceTag } from './SourceTag';
@@ -36,7 +36,7 @@ const DAYS = ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'
 const title = (value: string) => value.charAt(0) + value.slice(1).toLowerCase();
 
 async function csrfSend(path: string, body: unknown): Promise<Response> {
-  const token = await (await fetch('/api/v1/auth/csrf', { credentials: 'same-origin' })).json() as { headerName: string; token: string };
+  const token = await csrfToken();
   return fetch(path, { method: 'POST', credentials: 'same-origin',
     headers: { [token.headerName]: token.token, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 }
@@ -396,6 +396,7 @@ function Chart({ patient, me, directory, isProvider, notify, back }: {
   const [error, setError] = useState('');
   const owner = isProvider && me?.id === patient.ownerProviderId;
   const [inviting, setInviting] = useState(false);
+  const [activation, setActivation] = useState<{ code: string; expiresAt: string } | null>(null);
   useEffect(() => {
     const controller = new AbortController(); const s = controller.signal;
     Promise.all([careApi.appointments(patient.id, s), careApi.encounters(patient.id, 0, s), careApi.patientProviders(patient.id, s),
@@ -429,7 +430,17 @@ function Chart({ patient, me, directory, isProvider, notify, back }: {
             <button type="button" className="button on-dark" onClick={() => setInviting(false)} disabled={busy}>Cancel</button>
           </form>
         : <button className="button on-dark" disabled={busy} onClick={() => setInviting(true)}>Invite to portal</button>)}
+      {!patient.accountLinked && isProvider && !inviting && <button className="button on-dark" disabled={busy}
+        onClick={() => void run(async () => setActivation(await portalApi.activationCode(patient.id)), 'Activation code ready.')}>Activation code</button>}
     </section>
+    {activation && <section className="card activation-slip" data-testid="activation-slip">
+      <h2>MyChart Ethiopia activation code for {patient.givenName}</h2>
+      <p className="activation-code">{activation.code}</p>
+      <p>Go to MyChart Ethiopia, choose <strong>Sign up with an activation code</strong>, and enter this code with your date of birth.
+        It works once, until {dateOnly(activation.expiresAt.slice(0, 10))}.</p>
+      <div className="actions no-print"><button className="button primary" onClick={() => window.print()}>Print</button>
+        <button className="button" onClick={() => setActivation(null)}>Done</button></div>
+    </section>}
     <div className="tabs" role="tablist">
       {([['overview', 'Overview'], ['record', 'Health record'], ['results', 'Results'], ['visits', 'Visits'], ['book', 'Book appointment'], ['billing', 'Billing'], ['sharing', 'Care team']] as const).map(([id, label]) =>
         <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>{label}</button>)}

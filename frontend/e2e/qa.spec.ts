@@ -756,6 +756,40 @@ test.describe('QA: screens', () => {
     await expect(page.locator('li', { hasText: 'Salbutamol inhaler' })).toContainText(`From ${hospital}`);
   });
 
+  test('U18 a patient joins with the activation code the doctor printed', async ({ page }) => {
+    const doctor = await Session.login(DR_A.email);
+    const created = await doctor.json<{ id: string }>(doctor.post('/api/v1/patients',
+      { givenName: 'Tigist', familyName: `Activation${RUN}`, dateOfBirth: '1999-09-09' }), 201);
+    await doctor.dispose();
+    await signIn(page, DR_A.email);
+    await page.locator('.shortcut-inner').getByText('Patients').click();
+    await page.locator('.search input').fill(`Activation${RUN}`);
+    await page.getByText(`Tigist Activation${RUN}`).click();
+    await page.getByRole('button', { name: 'Activation code' }).click();
+    const slip = page.getByTestId('activation-slip');
+    await expect(slip).toContainText('works once');
+    const code = (await slip.locator('.activation-code').innerText()).trim();
+    expect(code).toMatch(/^[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+    await page.getByRole('button', { name: /log out/i }).first().click();
+
+    const mail = email('tigist');
+    await page.getByRole('button', { name: 'Sign up with an activation code' }).click();
+    await page.locator('#activate-code').fill(code);
+    await page.locator('#activate-dob').fill('1999-09-10');
+    await page.locator('#activate-email').fill(mail);
+    await page.locator('#activate-password').fill(PASSWORD);
+    await page.locator('#activate-confirm').fill(PASSWORD);
+    await page.getByRole('button', { name: 'Sign up', exact: true }).click();
+    await expect(page.getByRole('alert')).toContainText("don't match");
+    await page.locator('#activate-dob').fill('1999-09-09');
+    await page.getByRole('button', { name: 'Sign up', exact: true }).click();
+    await expect(page.locator('.portal-header')).toBeVisible();
+    await expect(page.locator('.portal-main')).toContainText('Tigist');
+    const patient = await Session.login(mail);
+    expect((await patient.json<{ content: { id: string }[] }>(patient.get('/api/v1/patients'))).content[0].id).toBe(created.id);
+    await patient.dispose();
+  });
+
   test('U8 the portal fits a phone screen', async ({ browser }) => {
     const context = await browser.newContext({ viewport: { width: 360, height: 780 }, timezoneId: 'Africa/Addis_Ababa' });
     const page = await context.newPage();

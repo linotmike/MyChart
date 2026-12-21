@@ -109,7 +109,7 @@ let csrfInFlight: Promise<{ headerName: string; token: string }> | null = null;
  * The CSRF token, shared by requests that start together. Right after sign-in the server has no token yet; two
  * separate fetches would each make one, the second would replace the first, and one request would be refused.
  */
-function csrfToken(): Promise<{ headerName: string; token: string }> {
+export function csrfToken(): Promise<{ headerName: string; token: string }> {
   csrfInFlight ??= read<{ headerName: string; token: string }>('/api/v1/auth/csrf').finally(() => { csrfInFlight = null; });
   return csrfInFlight;
 }
@@ -197,6 +197,10 @@ export const onboardingApi = {
       'application/x-www-form-urlencoded');
   },
   logout: async (): Promise<void> => { await mutate('/api/v1/auth/logout'); },
+  /** Join with the activation code from a visit summary. */
+  activate: async (code: string, dateOfBirth: string, email: string, password: string): Promise<void> => {
+    await mutate('/api/v1/activation', JSON.stringify({ code, dateOfBirth, email, password }), 'application/json');
+  },
   requestPasswordReset: async (email: string): Promise<void> => {
     await mutate('/api/v1/auth/password-reset/request', JSON.stringify({ email }), 'application/json');
   },

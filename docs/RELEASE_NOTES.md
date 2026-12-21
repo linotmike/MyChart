@@ -12,6 +12,11 @@
   next to everything else, marked with where they came from; in MyChart they are read-only. One record per person
   across facilities, matched by the EMR's own id, the facility's record number, or the Fayda number. See
   [CONNECTING.md](CONNECTING.md).
+- **Requests back to connected hospitals.** Patients ask a connected hospital for a refill of a medicine it
+  prescribed, a new visit, or to cancel a visit it booked. The hospital's EMR collects these as FHIR Tasks and
+  answers there; the patient sees the answer in MyChart.
+- **Activation codes.** A doctor prints a code from the chart, or a connected EMR asks for one to print on the visit
+  summary. The patient signs up with the code and their date of birth, without an email invitation.
 - **Facilities screen for administrators:** add facilities, choose how each keeps its records, issue and revoke EMR
   keys, and list the MyChart doctors who work there.
 - **Demo clinic for local development** (`MYCHART_DEMO_SEED=true`).

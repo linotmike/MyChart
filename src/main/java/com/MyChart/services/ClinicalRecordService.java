@@ -27,6 +27,7 @@ import java.util.UUID;
 @Service
 @Transactional
 public class ClinicalRecordService {
+    private final com.MyChart.connect.FacilityRequestService facilityRequests;
     private final PatientRepository patients;
     private final AllergyRepository allergies;
     private final ConditionRepository conditions;
@@ -37,7 +38,9 @@ public class ClinicalRecordService {
 
     public ClinicalRecordService(PatientRepository patients, AllergyRepository allergies, ConditionRepository conditions,
                                  MedicationRepository medications, RefillRequestRepository refills, ClinicalAccess access,
-                                 Notifier notifier) {
+                                 Notifier notifier,
+                                 com.MyChart.connect.FacilityRequestService facilityRequests) {
+        this.facilityRequests = facilityRequests;
         this.patients = patients;
         this.allergies = allergies;
         this.conditions = conditions;
@@ -168,13 +171,15 @@ public class ClinicalRecordService {
         if (medication.getStatus() != MedicationStatus.ACTIVE) {
             throw new BadRequestException("Only current medications can be refilled");
         }
-        if (medication.isImported() && (medication.getPrescribedBy() == null || medication.getPrescribedBy().getAccount() == null)) {
-            throw new BadRequestException("Ask " + medication.getSourceFacility().getName() + " for a refill of this medication.");
-        }
+
         if (refills.existsByMedication_IdAndStatus(medicationId, RefillStatus.PENDING)) {
             throw new ConflictException("A refill for this medication is already waiting for your doctor");
         }
-        return RefillRequestResponse.from(refills.save(new RefillRequest(medication, access.currentAccount().getId())));
+        UUID accountId = access.currentAccount().getId();
+        RefillRequest refill = refills.save(new RefillRequest(medication, accountId));
+        // A medicine prescribed in a connected facility's EMR is refilled there: the request goes to that EMR.
+        if (medication.isImported()) facilityRequests.refill(medication, refill, accountId);
+        return RefillRequestResponse.from(refill);
     }
 
     @Transactional(readOnly = true)
@@ -194,6 +199,9 @@ public class ClinicalRecordService {
         RefillRequest refill = refills.findByIdAndPatientId(refillId, patientId)
                 .orElseThrow(() -> new ResourceNotFoundException("Refill request not found"));
         if (refill.getStatus() != RefillStatus.PENDING) throw new ConflictException("This refill request was already answered");
+        if (refill.getMedication().isImported()) {
+            throw new BadRequestException(refill.getMedication().getSourceFacility().getName() + " answers this request in its own system.");
+        }
         String note = optional(request.note());
         Medication medication = refill.getMedication();
         switch (request.decision()) {

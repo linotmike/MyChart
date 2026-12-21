@@ -90,6 +90,10 @@ export function Onboarding() {
     try {
       if (action === 'login') {
         await signIn(email, String(fields.get('password')));
+      } else if (action === 'activate') {
+        const password = String(fields.get('password'));
+        await onboardingApi.activate(String(fields.get('code')).trim(), String(fields.get('dateOfBirth')), email, password);
+        await signIn(email, password);
       } else if (action === 'apply') {
         await onboardingApi.apply(email, String(fields.get('password')), String(fields.get('displayName')).trim());
         setNotice('Application submitted. You can log in once an administrator approves it.');

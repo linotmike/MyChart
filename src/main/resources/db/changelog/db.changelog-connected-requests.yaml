@@ -1,0 +1,55 @@
+databaseChangeLog:
+  - changeSet:
+      id: 38-facility-requests
+      author: mychart
+      comment: >
+        Requests a patient makes of a connected facility (refills, visits, cancellations). The facility's EMR
+        collects them as FHIR Tasks and answers by updating the Task.
+      changes:
+        - createTable:
+            tableName: facility_requests
+            columns:
+              - column: { name: id, type: UUID, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: facility_id, type: UUID, constraints: { nullable: false, foreignKeyName: fk_request_facility, references: facilities(id) } }
+              - column: { name: patient_id, type: UUID, constraints: { nullable: false, foreignKeyName: fk_request_patient, references: patients(id) } }
+              - column: { name: kind, type: VARCHAR(30), constraints: { nullable: false } }
+              - column: { name: status, type: VARCHAR(20), constraints: { nullable: false } }
+              - column: { name: medication_id, type: UUID, constraints: { foreignKeyName: fk_request_medication, references: medications(id) } }
+              - column: { name: refill_request_id, type: UUID, constraints: { foreignKeyName: fk_request_refill, references: refill_requests(id) } }
+              - column: { name: appointment_id, type: UUID, constraints: { foreignKeyName: fk_request_appointment, references: appointments(id) } }
+              - column: { name: details, type: VARCHAR(1000) }
+              - column: { name: response_note, type: VARCHAR(1000) }
+              - column: { name: requested_by_account_id, type: UUID, constraints: { nullable: false } }
+              - column: { name: created_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+              - column: { name: updated_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+        - createIndex:
+            tableName: facility_requests
+            indexName: idx_request_facility_status
+            columns:
+              - column: { name: facility_id }
+              - column: { name: status }
+        - createIndex:
+            tableName: facility_requests
+            indexName: idx_request_patient
+            columns:
+              - column: { name: patient_id }
+  - changeSet:
+      id: 39-activation-codes
+      author: mychart
+      comment: One-time codes printed for a patient so they can join MyChart without an email invitation. Only a hash is kept.
+      changes:
+        - createTable:
+            tableName: activation_codes
+            columns:
+              - column: { name: id, type: UUID, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: patient_id, type: UUID, constraints: { nullable: false, foreignKeyName: fk_activation_patient, references: patients(id) } }
+              - column: { name: code_hash, type: VARCHAR(64), constraints: { nullable: false, unique: true, uniqueConstraintName: uk_activation_code } }
+              - column: { name: issued_by, type: VARCHAR(200), constraints: { nullable: false } }
+              - column: { name: created_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+              - column: { name: expires_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+              - column: { name: used_at, type: TIMESTAMP WITH TIME ZONE }
+        - createIndex:
+            tableName: activation_codes
+            indexName: idx_activation_patient
+            columns:
+              - column: { name: patient_id }

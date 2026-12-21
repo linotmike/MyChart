@@ -121,9 +121,46 @@ curl -s http://127.0.0.1:8080/fhir/r4 -H "Authorization: Bearer $KEY" \
   -H "Content-Type: application/fhir+json" --data @bundle.json
 ```
 
-## Coming next
+## 8. Patients' requests: FHIR Tasks
 
-- **Back to your EMR:** appointment requests, refill requests and patient messages, as FHIR resources your EMR
-  collects.
-- **Patient activation codes** printed on your after-visit summary, so patients can join MyChart without an email
-  invitation.
+When a patient asks your facility for something in MyChart, it waits for your EMR as a **Task**:
+
+| `Task.code.coding.code` (system `https://mychart.et/fhir/CodeSystem/request-kind`) | Meaning | `Task.focus` |
+|---|---|---|
+| `refill` | Refill of a medicine your EMR sent | `MedicationRequest/<your id>` |
+| `appointment` | A new visit. `Task.description` says what for and when suits them | none |
+| `appointment-cancel` | Cancel a visit your EMR sent | `Appointment/<your id>` |
+
+`Task.for` is `Patient/<your id>`.
+
+```
+GET https://<mychart-domain>/fhir/r4/Task                      # open requests (requested, accepted, in-progress), oldest first, up to 100
+GET https://<mychart-domain>/fhir/r4/Task?status=completed,rejected
+GET https://<mychart-domain>/fhir/r4/Task/<id>
+PUT https://<mychart-domain>/fhir/r4/Task/<id>                 # your answer
+```
+
+Answer by sending the Task back with a new `status` and, for the patient, a short `note[0].text` (or
+`statusReason.text`):
+
+- `accepted` or `in-progress`: you have it. The patient sees that.
+- `completed`: done. For a refill this approves it and uses one refill. For a visit, also send the `Appointment` you
+  booked (or cancelled) in a bundle, as in section 2, so the patient sees it.
+- `rejected` or `cancelled`: not done; tell the patient why in the note.
+
+A closed Task cannot be reopened (`409`). The patient is told by email or text when you answer, never with the
+content. Poll every few minutes; Tasks are never removed.
+
+## 9. Activation codes
+
+MyChart patients usually join with an **activation code** printed on their visit summary. Your EMR can ask for one:
+
+```
+POST https://<mychart-domain>/fhir/r4/Patient/<your id>/$activation-code
+```
+
+The answer is a FHIR `Parameters` with `code` (like `K7QM-2XPA-9RTD`) and `expires` (30 days). Print the code with
+the instruction: *Go to MyChart Ethiopia, choose "Sign up with an activation code", and enter it with your date of
+birth.* A new code replaces the previous one. A patient who already has MyChart gets `409`.
+
+MyChart doctors can also print a code from the patient's chart (**Activation code**).
