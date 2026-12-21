@@ -1,6 +1,9 @@
 package com.MyChart.config;
 
+import com.MyChart.repositories.AccountRepository;
 import com.MyChart.services.LoginAttemptService;
+import com.MyChart.twostep.TwoStepService;
+import com.MyChart.twostep.TwoStepSessions;
 import com.MyChart.utils.PasswordHasher;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.DispatcherType;
@@ -46,7 +49,8 @@ public class SecurityConfig {
 
     @Bean
     public SecurityFilterChain securityFilterChain(
-            HttpSecurity http, ObjectMapper mapper, Environment environment, LoginAttemptService attempts
+            HttpSecurity http, ObjectMapper mapper, Environment environment, LoginAttemptService attempts,
+            TwoStepService twoStep, AccountRepository accounts
     ) throws Exception {
         http.headers(headers -> headers
                         // The web app loads nothing from other sites. Inline styles are allowed for React style props.
@@ -110,6 +114,16 @@ public class SecurityConfig {
                             .requestMatchers("/api/v1/admin/**").hasRole("PLATFORM_ADMIN")
                             .requestMatchers("/api/v1/messages/**").hasAnyRole("PROVIDER", "PATIENT")
                             .requestMatchers("/api/v1/inbox/**").hasRole("PROVIDER")
+                            // Two-step sign-in. Between the password and the code a session can reach only these.
+                            .requestMatchers(HttpMethod.POST, "/api/v1/auth/two-step/verify")
+                                .hasRole(TwoStepSessions.PENDING)
+                            .requestMatchers(HttpMethod.GET, "/api/v1/auth/two-step")
+                                .hasAnyRole(TwoStepSessions.SETUP, "PATIENT", "PROVIDER", "STAFF", "PLATFORM_ADMIN")
+                            .requestMatchers(HttpMethod.POST, "/api/v1/auth/two-step/setup", "/api/v1/auth/two-step/enable")
+                                .hasAnyRole(TwoStepSessions.SETUP, "PATIENT", "PROVIDER", "STAFF", "PLATFORM_ADMIN")
+                            .requestMatchers(HttpMethod.POST, "/api/v1/auth/two-step/disable",
+                                    "/api/v1/auth/two-step/recovery-codes")
+                                .hasAnyRole("PATIENT", "PROVIDER", "STAFF", "PLATFORM_ADMIN")
                             .requestMatchers("/api/v1/auth/me").authenticated()
                             .anyRequest().denyAll())
                     // The payment provider cannot send our CSRF token. The webhook changes nothing on its own:
@@ -119,7 +133,17 @@ public class SecurityConfig {
                             .loginProcessingUrl("/api/v1/auth/login")
                             .usernameParameter("email")
                             .successHandler((request, response, authentication) -> {
-                                attempts.recordSuccess(authentication.getName());
+                                // The password was right. With two-step sign-in on, the session can only ask for
+                                // the code; the failure count is cleared only once the code is right too.
+                                var account = accounts.findByEmail(authentication.getName()).orElseThrow();
+                                switch (twoStep.afterPassword(account)) {
+                                    case SIGNED_IN -> attempts.recordSuccess(authentication.getName());
+                                    case CODE_NEEDED -> TwoStepSessions.hold(authentication, TwoStepSessions.PENDING, request, response);
+                                    case SETUP_NEEDED -> {
+                                        attempts.recordSuccess(authentication.getName());
+                                        TwoStepSessions.hold(authentication, TwoStepSessions.SETUP, request, response);
+                                    }
+                                }
                                 response.setStatus(HttpServletResponse.SC_NO_CONTENT);
                             })
                             .failureHandler((request, response, exception) -> {

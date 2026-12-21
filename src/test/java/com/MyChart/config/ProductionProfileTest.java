@@ -24,7 +24,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "spring.mail.host=smtp.example.test", "mychart.mail.from=sender@example.test",
         "mychart.frontend-url=https://mychart.example.test",
         "mychart.payments.provider=chapa", "mychart.payments.chapa.secret-key=CHASECK_TEST-synthetic",
-        "mychart.payments.chapa.webhook-secret=synthetic-webhook-secret", "mychart.jobs.enabled=false"
+        "mychart.payments.chapa.webhook-secret=synthetic-webhook-secret", "mychart.jobs.enabled=false",
+        "mychart.two-step.key=c3ludGhldGljLXR3by1zdGVwLWtleS0zMi1ieXRlcyE="
 })
 @AutoConfigureMockMvc
 @ActiveProfiles("prod")

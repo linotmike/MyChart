@@ -29,3 +29,5 @@ databaseChangeLog:
       file: db/changelog/db.changelog-family-access.yaml
   - include:
       file: db/changelog/db.changelog-language.yaml
+  - include:
+      file: db/changelog/db.changelog-two-step.yaml

@@ -57,6 +57,8 @@ All settings are environment variables in `deploy/.env`.
 | `CHAPA_SECRET_KEY`, `CHAPA_WEBHOOK_SECRET` | yes | From the Chapa dashboard. A `CHASECK_TEST-` key works for a staging server |
 | `MYCHART_SMS_PROVIDER` | yes | `afromessage`, or `log` to record texts without sending them |
 | `AFROMESSAGE_TOKEN`, `AFROMESSAGE_IDENTIFIER_ID`, `AFROMESSAGE_SENDER` | with AfroMessage | From the AfroMessage account. Check the adapter against the account before launch |
+| `MYCHART_TWO_STEP_KEY` | yes | 32 random bytes, Base64 (`openssl rand -base64 32`). Encrypts two-step sign-in secrets. Back it up separately from the database: losing it means everyone sets up two-step sign-in again |
+| `MYCHART_TWO_STEP_REQUIRED_ROLES` | no (`PROVIDER,STAFF,PLATFORM_ADMIN`) | Roles that must use two-step sign-in. Patients can turn it on themselves |
 | `MYCHART_JOBS_ENABLED` | no (true) | Background jobs. True on exactly one instance |
 | `MYCHART_BOOTSTRAP_EMAIL`, `MYCHART_BOOTSTRAP_PASSWORD` | first start only | Creates the first administrator if none exists |
 | `BACKUP_KEEP_DAYS` | no (14) | Nightly backups kept on the server |
