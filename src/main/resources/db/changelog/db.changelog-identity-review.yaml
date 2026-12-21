@@ -1,0 +1,49 @@
+databaseChangeLog:
+  - changeSet:
+      id: 42-identity-review
+      author: mychart
+      comment: >
+        Possible duplicates are never linked automatically. A matching Fayda number, or the same name and date of
+        birth, only opens a match for a person to review. Linking moves one record's entries into the other and
+        can be undone from the recorded history.
+      changes:
+        - addColumn:
+            tableName: patients
+            columns:
+              - column: { name: merged_into_id, type: UUID, constraints: { foreignKeyName: fk_patient_merged_into, references: patients(id) } }
+        - createTable:
+            tableName: patient_identity_matches
+            columns:
+              - column: { name: id, type: UUID, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: patient_id, type: UUID, constraints: { nullable: false, foreignKeyName: fk_match_patient, references: patients(id) } }
+              - column: { name: candidate_id, type: UUID, constraints: { nullable: false, foreignKeyName: fk_match_candidate, references: patients(id) } }
+              - column: { name: facility_id, type: UUID, constraints: { foreignKeyName: fk_match_facility, references: facilities(id) } }
+              - column: { name: reason, type: VARCHAR(200), constraints: { nullable: false } }
+              - column: { name: claimed_national_id, type: VARCHAR(32) }
+              - column: { name: status, type: VARCHAR(20), constraints: { nullable: false } }
+              - column: { name: created_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+              - column: { name: decided_at, type: TIMESTAMP WITH TIME ZONE }
+              - column: { name: decided_by_account_id, type: UUID }
+              - column: { name: decision_note, type: VARCHAR(300) }
+        - addUniqueConstraint:
+            tableName: patient_identity_matches
+            columnNames: patient_id, candidate_id
+            constraintName: uk_identity_match_pair
+        - createIndex:
+            tableName: patient_identity_matches
+            indexName: idx_identity_match_status
+            columns:
+              - column: { name: status }
+              - column: { name: created_at }
+        - createTable:
+            tableName: patient_merges
+            columns:
+              - column: { name: id, type: UUID, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: match_id, type: UUID, constraints: { nullable: false, foreignKeyName: fk_merge_match, references: patient_identity_matches(id) } }
+              - column: { name: source_id, type: UUID, constraints: { nullable: false, foreignKeyName: fk_merge_source, references: patients(id) } }
+              - column: { name: target_id, type: UUID, constraints: { nullable: false, foreignKeyName: fk_merge_target, references: patients(id) } }
+              - column: { name: moved, type: TEXT, constraints: { nullable: false } }
+              - column: { name: merged_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+              - column: { name: merged_by_account_id, type: UUID, constraints: { nullable: false } }
+              - column: { name: unmerged_at, type: TIMESTAMP WITH TIME ZONE }
+              - column: { name: unmerged_by_account_id, type: UUID }

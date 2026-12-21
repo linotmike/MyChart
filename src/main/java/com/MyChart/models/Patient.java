@@ -48,6 +48,9 @@ public class Patient {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "owner_provider_id")
     private Provider owner;
+    /** Set when this record was linked into another one; it then stays only so the link can be undone. */
+    @Column(name = "merged_into_id")
+    private java.util.UUID mergedIntoId;
 
     /** The patient agreed to text messages at {@link #smsOptInAt}. Reset when the phone number changes. */
     @Column(name = "sms_opt_in", nullable = false)
@@ -163,4 +166,7 @@ public class Patient {
     public boolean textable() {
         return smsOptIn && phoneNumber != null;
     }
+
+    public java.util.UUID getMergedIntoId() { return mergedIntoId; }
+    public void setMergedIntoId(java.util.UUID mergedIntoId) { this.mergedIntoId = mergedIntoId; }
 }

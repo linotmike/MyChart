@@ -17,6 +17,13 @@
   answers there; the patient sees the answer in MyChart.
 - **Activation codes.** A doctor prints a code from the chart, or a connected EMR asks for one to print on the visit
   summary. The patient signs up with the code and their date of birth, without an email invitation.
+- **Possible duplicates are reviewed, not linked automatically.** A connected facility's patient with a Fayda
+  number or name and birth date already in MyChart becomes a separate record plus a review item for administrators
+  (**Duplicates**). Linking moves the entries into one record and can be undone exactly.
+- **Payments cannot be taken twice by accident.** Pressing Pay again offers the same open checkout. A checkout
+  replaced after 30 minutes is still checked with Chapa for a week; if it was paid after the bill was settled, the
+  payment is flagged for billing staff, who record the refund. Unsettled payments are checked in the background.
+  Every payment event is kept in an append-only history.
 - **Facilities screen for administrators:** add facilities, choose how each keeps its records, issue and revoke EMR
   keys, and list the MyChart doctors who work there.
 - **Demo clinic for local development** (`MYCHART_DEMO_SEED=true`).

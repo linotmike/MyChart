@@ -180,6 +180,23 @@ export const adminApi = {
   },
 };
 
+export interface IdentitySide {
+  id: string; givenName: string; familyName: string; dateOfBirth: string; nationalIdLast4: string | null; phoneLast4: string | null;
+  hasAccount: boolean; registeredAt: string[]; entries: Record<string, number>;
+}
+export interface IdentityMatch {
+  id: string; reason: string; status: 'PENDING' | 'LINKED' | 'DISMISSED' | 'UNLINKED'; createdAt: string; decidedAt: string | null;
+  decisionNote: string | null; faydaMatches: boolean; newer: IdentitySide; existing: IdentitySide;
+}
+
+/** Possible duplicate patients, for platform administrators to decide. */
+export const identityApi = {
+  pending: (signal: AbortSignal) => read<IdentityMatch[]>('/api/v1/admin/identity-matches', signal),
+  decided: (signal: AbortSignal) => read<IdentityMatch[]>('/api/v1/admin/identity-matches/decided', signal),
+  decide: async (id: string, action: 'link' | 'dismiss' | 'unlink', note: string): Promise<IdentityMatch> =>
+    (await mutate(`/api/v1/admin/identity-matches/${id}/${action}`, json({ note }), 'application/json')).json() as Promise<IdentityMatch>,
+};
+
 export const TWO_STEP_PENDING = 'ROLE_TWO_STEP_PENDING';
 export const TWO_STEP_SETUP = 'ROLE_TWO_STEP_SETUP';
 

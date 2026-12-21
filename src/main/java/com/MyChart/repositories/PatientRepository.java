@@ -59,4 +59,11 @@ public interface PatientRepository extends JpaRepository<Patient, UUID> {
     boolean existsByNationalIdAndIdNot(String nationalId, UUID id);
 
     boolean existsByPhoneNumberAndDateOfBirth(String phoneNumber, java.time.LocalDate dateOfBirth);
+
+    /** Records with the same name and date of birth: possible duplicates to review, never proof. */
+    @Query("""
+            select p from Patient p where p.mergedIntoId is null and p.dateOfBirth = :dateOfBirth
+              and lower(p.givenName) = lower(:givenName) and lower(p.familyName) = lower(:familyName)""")
+    java.util.List<Patient> sameNameAndBirth(@Param("givenName") String givenName, @Param("familyName") String familyName,
+                                             @Param("dateOfBirth") java.time.LocalDate dateOfBirth);
 }
