@@ -26,7 +26,7 @@ public class PatientIdentifier {
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "facility_id", nullable = false, updatable = false)
     private Facility facility;
-    @Column(nullable = false, length = 200, updatable = false)
+    @Column(name = "identifier_system", nullable = false, length = 200, updatable = false)
     private String system;
     @Column(name = "identifier_value", nullable = false, length = 120, updatable = false)
     private String value;
