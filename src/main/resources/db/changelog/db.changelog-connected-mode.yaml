@@ -29,12 +29,12 @@ databaseChangeLog:
               - column: { name: id, type: UUID, constraints: { primaryKey: true, nullable: false } }
               - column: { name: patient_id, type: UUID, constraints: { nullable: false, foreignKeyName: fk_identifier_patient, references: patients(id) } }
               - column: { name: facility_id, type: UUID, constraints: { nullable: false, foreignKeyName: fk_identifier_facility, references: facilities(id) } }
-              - column: { name: system, type: VARCHAR(200), constraints: { nullable: false } }
+              - column: { name: identifier_system, type: VARCHAR(200), constraints: { nullable: false } }
               - column: { name: identifier_value, type: VARCHAR(120), constraints: { nullable: false } }
               - column: { name: created_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
         - addUniqueConstraint:
             tableName: patient_identifiers
-            columnNames: facility_id, system, identifier_value
+            columnNames: facility_id, identifier_system, identifier_value
             constraintName: uk_patient_identifier
         - createIndex:
             tableName: patient_identifiers
