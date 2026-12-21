@@ -91,22 +91,25 @@ class BillingIntegrationTest {
 
         call(post("/api/v1/payments/sandbox/" + txRef), STRANGER, "PROVIDER", Map.of("success", true)).andExpect(status().isForbidden());
         clearInvocations(mail);
-        call(post("/api/v1/payments/sandbox/" + txRef), PATIENT, "PATIENT", Map.of("success", true)).andExpect(status().isOk())
+        // Receipt numbers are shared by every bill in the database, so other tests may have used some already.
+        String receipt = json(call(post("/api/v1/payments/sandbox/" + txRef), PATIENT, "PATIENT", Map.of("success", true))
+                .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("SUCCEEDED"))
-                .andExpect(jsonPath("$.bill.status").value("PAID"))
-                .andExpect(jsonPath("$.bill.receipt").value("MC-" + Year.now().getValue() + "-000001"));
+                .andExpect(jsonPath("$.bill.status").value("PAID")), "bill", "receipt");
+        assertTrue(receipt.matches("MC-" + Year.now().getValue() + "-\\d{6}"), receipt);
+        int number = Integer.parseInt(receipt.substring(receipt.length() - 6));
         call(post("/api/v1/payments/" + txRef + "/check"), PATIENT, "PATIENT", null).andExpect(jsonPath("$.bill.status").value("PAID"));
         call(post(base + "/" + id + "/payments"), PATIENT, "PATIENT", Map.of()).andExpect(status().isConflict());
 
         ArgumentCaptor<SimpleMailMessage> sent = ArgumentCaptor.forClass(SimpleMailMessage.class);
         verify(mail).send(sent.capture());
-        assertTrue(sent.getValue().getSubject().contains("000001"));
+        assertTrue(sent.getValue().getSubject().contains(receipt));
         assertTrue(sent.getValue().getText().contains("ETB 600.00"));
 
         String second = bill("75");
         String secondRef = json(call(post(base + "/" + second + "/payments"), PATIENT, "PATIENT", null).andExpect(status().isCreated()), "txRef");
         call(post("/api/v1/payments/sandbox/" + secondRef), PATIENT, "PATIENT", Map.of("success", true))
-                .andExpect(jsonPath("$.bill.receipt").value("MC-" + Year.now().getValue() + "-000002"));
+                .andExpect(jsonPath("$.bill.receipt").value(String.format("MC-%d-%06d", Year.now().getValue(), number + 1)));
     }
 
     @Test
@@ -154,7 +157,7 @@ class BillingIntegrationTest {
         call(get(payments), STRANGER, "PROVIDER", null).andExpect(status().isForbidden());
         call(get(payments), OWNER, "PROVIDER", null).andExpect(status().isOk())
                 .andExpect(jsonPath("$[?(@.txRef == '" + old + "')].needsReview").value(true))
-                .andExpect(jsonPath("$[?(@.txRef == '" + old + "')].reviewReason").value(org.hamcrest.Matchers.containsString("Paid twice")))
+                .andExpect(jsonPath("$[?(@.txRef == '" + old + "')].reviewReason").value(org.hamcrest.Matchers.hasItem(org.hamcrest.Matchers.containsString("Paid twice"))))
                 .andExpect(jsonPath("$[?(@.txRef == '" + fresh + "')].needsReview").value(false));
         call(post(payments + "/" + fresh + "/refund"), OWNER, "PROVIDER", Map.of("reference", "RF-1")).andExpect(status().isBadRequest());
         call(post(payments + "/" + old + "/refund"), OWNER, "PROVIDER", Map.of("reference", " ")).andExpect(status().isBadRequest());
@@ -232,6 +235,10 @@ class BillingIntegrationTest {
 
     private String json(ResultActions result, String field) throws Exception {
         return mapper.readTree(result.andReturn().getResponse().getContentAsString()).get(field).asText();
+    }
+
+    private String json(ResultActions result, String field, String inner) throws Exception {
+        return mapper.readTree(result.andReturn().getResponse().getContentAsString()).get(field).get(inner).asText();
     }
 
     private void provider(String email, String displayName) {
