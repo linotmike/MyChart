@@ -157,6 +157,9 @@ class TwoStepIntegrationTest {
                 .andExpect(status().isOk()));
         String secret = setup.get("secret").asText();
         assertTrue(setup.get("uri").asText().startsWith("otpauth://totp/MyChart%20Ethiopia:"));
+        JsonNode again = json(mvc.perform(post("/api/v1/auth/two-step/setup").session(session).with(csrf()))
+                .andExpect(status().isOk()));
+        assertEquals(secret, again.get("secret").asText(), "asking twice shows the same secret");
         send(session, "/api/v1/auth/two-step/enable", Map.of("code", "000000")).andExpect(status().isBadRequest());
         JsonNode enabled = json(send(session, "/api/v1/auth/two-step/enable",
                 Map.of("code", Totp.code(secret, Totp.step(Instant.now())))).andExpect(status().isOk()));
