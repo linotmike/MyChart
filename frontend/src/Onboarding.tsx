@@ -118,6 +118,13 @@ export function Onboarding() {
     }
   }
 
+  // Sign out without leaving the invitation screen, so the link can still be accepted.
+  async function signOutForInvitation() {
+    setBusy(true); clearMessages();
+    try { await onboardingApi.logout(); } catch { /* the session may already be gone */ }
+    finally { setSession(null); setBusy(false); }
+  }
+
   async function accept(email: string, password: string) {
     setBusy(true); clearMessages();
     try {
@@ -157,11 +164,13 @@ export function Onboarding() {
   if (loading) return <div className="portal signin-page"><Loading /></div>;
   if (invite !== null) {
     return <AcceptInvitation busy={busy} error={error} onAccept={(email, password) => void accept(email, password)}
-      onCancel={() => { setInvite(null); clearMessages(); }} />;
+      onCancel={() => { setInvite(null); clearMessages(); }}
+      signedInAs={session?.email} onSignOut={() => void signOutForInvitation()} />;
   }
   if (proxy !== null) {
     return <AcceptInvitation busy={busy} error={error} onAccept={(email, password) => void acceptFamilyAccess(email, password)}
       onCancel={() => { setProxy(null); clearMessages(); }} title={t('Accept family access')}
+      signedInAs={session?.email} onSignOut={() => void signOutForInvitation()}
       intro="You've been invited to help manage a family member's health record. Enter the email address the invitation was sent to and choose a password. If you already have a MyChart account, enter its password." />;
   }
   if (reset !== null) {

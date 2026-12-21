@@ -37,9 +37,11 @@ const passwordProblem = (password: string, confirm: string) => {
   return '';
 };
 
-export function AcceptInvitation({ busy, error, onAccept, onCancel, title = 'Set up your account', intro }: {
+export function AcceptInvitation({ busy, error, onAccept, onCancel, title = 'Set up your account', intro, signedInAs, onSignOut }: {
   busy: boolean; error: string; onAccept: (email: string, password: string) => void; onCancel: () => void;
   title?: string; intro?: string;
+  /** Someone is already signed in on this browser. An invitation can't be accepted into another person's session. */
+  signedInAs?: string; onSignOut?: () => void;
 }) {
   const [problem, setProblem] = useState('');
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -54,7 +56,11 @@ export function AcceptInvitation({ busy, error, onAccept, onCancel, title = 'Set
     {t('I already have an account')}<Icon name="chevron" size={18} /></button>}>
     <p className="muted">{intro ?? 'Your clinic invited you to MyChart Ethiopia. Enter the email address the invitation was sent to and choose a password. If you already have an account, enter its current password.'}</p>
     <Messages error={problem || error} notice="" />
-    <form className="form" onSubmit={submit}>
+    {signedInAs ? <div className="form" data-testid="invite-signed-in">
+      <p>{t("You're signed in as {email}. Sign out to accept this invitation.", { email: signedInAs })}</p>
+      <p className="hint">{t('If this invitation is for someone else, ask them to open the link on their own device.')}</p>
+      <button className="button primary signin-submit" disabled={busy} onClick={onSignOut}>{t('Sign out')}</button>
+    </div> : <form className="form" onSubmit={submit}>
       <label htmlFor="invite-email">{t('Email')}</label>
       <input id="invite-email" name="email" type="email" autoComplete="email" maxLength={254} required disabled={busy} />
       <label htmlFor="invite-password">{t('Password')}</label>
@@ -63,7 +69,7 @@ export function AcceptInvitation({ busy, error, onAccept, onCancel, title = 'Set
       <input id="invite-confirm" name="confirm" type="password" autoComplete="new-password" minLength={12} maxLength={72} required disabled={busy} />
       <p className="hint">{t('At least 12 characters. A short sentence is easy to remember and hard to guess.')}</p>
       <button className="button primary signin-submit" disabled={busy}>{busy ? 'Setting up…' : 'Accept invitation'}</button>
-    </form>
+    </form>}
   </AccountFrame>;
 }
 

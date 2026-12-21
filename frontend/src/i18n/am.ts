@@ -55,6 +55,8 @@ export const am: Record<string, string> = {
   'Enter your email address. If it belongs to an account, we\'ll send a link to choose a new password.': 'የኢሜይል አድራሻዎን ያስገቡ። የአንድ መለያ ከሆነ፣ አዲስ የይለፍ ቃል የሚመርጡበት ማስፈንጠሪያ እንልካለን።',
   'Forgot your password?': 'የይለፍ ቃልዎን ረሱት?',
   'I already have an account': 'መለያ አለኝ',
+  "You're signed in as {email}. Sign out to accept this invitation.": 'እንደ {email} ገብተዋል። ይህን ግብዣ ለመቀበል ይውጡ።',
+  'If this invitation is for someone else, ask them to open the link on their own device.': 'ይህ ግብዣ ለሌላ ሰው ከሆነ፣ ማስፈንጠሪያውን በራሳቸው መሣሪያ እንዲከፍቱ ይጠይቋቸው።',
   'Logging in…': 'በመግባት ላይ…',
   'Name shown to patients': 'ለታካሚዎች የሚታይ ስም',
   'New password': 'አዲስ የይለፍ ቃል',
