@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import { TwoStepSetup, TwoStepStatus, twoStepApi } from '../api';
 import { t } from '../i18n';
@@ -58,9 +58,12 @@ function Enroll({ onEnabled, onCancel }: { onEnabled: (codes: string[]) => void;
   const [qr, setQr] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  // One setup request per screen, even when React runs this effect twice in development.
+  const request = useRef<Promise<TwoStepSetup> | null>(null);
   useEffect(() => {
     let live = true;
-    twoStepApi.setup().then(async (next) => {
+    request.current ??= twoStepApi.setup();
+    request.current.then(async (next) => {
       if (!live) return;
       setSetup(next);
       setQr(await QRCode.toDataURL(next.uri, { margin: 1, width: 200, errorCorrectionLevel: 'M' }));

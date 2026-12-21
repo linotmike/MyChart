@@ -87,9 +87,13 @@ public class TwoStepService {
     @Transactional(readOnly = true)
     public Setup begin(Account account, HttpSession session) {
         if (twoSteps.existsById(account.getId())) throw new ConflictException("Two-step sign-in is already on");
-        // Asking twice (a double click, or two tabs) shows the same secret, so the app matches what is enabled.
-        String secret = session.getAttribute(PENDING_SECRET) instanceof String pending ? pending : Totp.newSecret();
-        session.setAttribute(PENDING_SECRET, secret);
+        // Asking twice, even at the same moment (a double click, or two tabs), shows the same secret, so the code
+        // the person types matches the secret that is enabled.
+        String secret;
+        synchronized (("mychart-two-step-setup:" + account.getId()).intern()) {
+            secret = session.getAttribute(PENDING_SECRET) instanceof String pending ? pending : Totp.newSecret();
+            session.setAttribute(PENDING_SECRET, secret);
+        }
         return new Setup(secret, Totp.uri(ISSUER, account.getEmail(), secret));
     }
 
