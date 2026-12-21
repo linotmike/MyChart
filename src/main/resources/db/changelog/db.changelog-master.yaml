@@ -27,3 +27,5 @@ databaseChangeLog:
       file: db/changelog/db.changelog-sms.yaml
   - include:
       file: db/changelog/db.changelog-family-access.yaml
+  - include:
+      file: db/changelog/db.changelog-language.yaml

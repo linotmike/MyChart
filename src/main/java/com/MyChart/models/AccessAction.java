@@ -50,5 +50,6 @@ public enum AccessAction {
     SMS_LIST,
     PROXY_LIST,
     PROXY_INVITE,
-    PROXY_REVOKE
+    PROXY_REVOKE,
+    LANGUAGE_UPDATE
 }

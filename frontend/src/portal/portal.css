@@ -402,3 +402,12 @@
 .portal .switch:disabled { opacity: .5; cursor: not-allowed; }
 .portal .switch:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 .portal h3.sub { font-size: 16px; margin: 20px 0 4px; }
+
+/* Language switch */
+.portal .language-switch { background: transparent; border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px; font-weight: 600; color: var(--brand); min-height: 36px; cursor: pointer; font-family: "Noto Sans Ethiopic", inherit; }
+.portal .language-switch.on-dark { border-color: rgba(255,255,255,.55); color: #fff; }
+.portal .language-switch:hover { background: rgba(255,255,255,.12); }
+.portal .signin-hero { position: relative; }
+.portal .language-switch.corner { position: absolute; top: 16px; right: 16px; }
+.portal:lang(am), html[lang="am"] .portal { font-family: "Noto Sans Ethiopic", "Nyala", "Abyssinica SIL", "Segoe UI", system-ui, sans-serif; }
+.portal .inline-language { margin-top: 12px; max-width: 280px; }

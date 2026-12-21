@@ -56,6 +56,10 @@ public class Patient {
     @Column(name = "sms_opt_in_at")
     private java.time.Instant smsOptInAt;
 
+    /** Language of text messages: "en" or "am". */
+    @Column(name = "preferred_language", nullable = false, length = 2)
+    private String preferredLanguage = "en";
+
     @OneToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "account_id", unique = true)
     private Account account;
@@ -145,6 +149,14 @@ public class Patient {
     public void setSmsOptIn(boolean optIn, java.time.Instant at) {
         this.smsOptIn = optIn;
         this.smsOptInAt = optIn ? at : null;
+    }
+
+    public String getPreferredLanguage() {
+        return preferredLanguage;
+    }
+
+    public void setPreferredLanguage(String preferredLanguage) {
+        this.preferredLanguage = preferredLanguage;
     }
 
     /** True if texts may go to this patient now. */

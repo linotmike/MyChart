@@ -54,7 +54,7 @@ export type PaymentMethod = 'TELEBIRR' | 'CBE_BIRR' | 'CARD' | 'BANK' | 'OTHER';
 export interface PaymentStarted { txRef: string; checkoutUrl: string; sandbox: boolean }
 export interface PaymentState { txRef: string; status: 'PENDING' | 'SUCCEEDED' | 'FAILED'; failureReason: string | null; bill: Bill }
 export interface PatientSummary { id: string; givenName: string; familyName: string; dateOfBirth: string;
-  nationalId: string | null; phoneNumber: string | null; smsOptIn?: boolean; ownerProviderId?: string | null }
+  nationalId: string | null; phoneNumber: string | null; smsOptIn?: boolean; ownerProviderId?: string | null; preferredLanguage?: 'en' | 'am' }
 
 async function call(path: string, init: RequestInit = {}): Promise<Response> {
   let response: Response;
@@ -109,6 +109,8 @@ export const portalApi = {
     (await send(`${base(patient)}/proxies`, 'POST', { email, relationship })).json() as Promise<Proxy>,
   revokeProxy: async (patient: string, proxy: string) =>
     (await send(`${base(patient)}/proxies/${proxy}`, 'DELETE')).json() as Promise<Proxy>,
+  setTextLanguage: async (patient: string, language: 'en' | 'am') =>
+    (await send(`${base(patient)}/language`, 'PUT', { language })).json() as Promise<PatientSummary>,
   setSmsPreference: async (patient: string, optIn: boolean) =>
     (await send(`${base(patient)}/sms-preference`, 'PUT', { optIn })).json() as Promise<PatientSummary>,
   texts: (patient: string, signal: AbortSignal) => read<TextMessage[]>(`${base(patient)}/texts`, signal),

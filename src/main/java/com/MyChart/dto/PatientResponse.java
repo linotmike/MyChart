@@ -15,7 +15,8 @@ public record PatientResponse(
         OffsetDateTime createdAt,
         UUID ownerProviderId,
         boolean accountLinked,
-        boolean smsOptIn
+        boolean smsOptIn,
+        String preferredLanguage
 ) {
     public static PatientResponse from(Patient patient) {
         return new PatientResponse(
@@ -28,7 +29,8 @@ public record PatientResponse(
                 patient.getCreatedAt(),
                 patient.getOwner() == null ? null : patient.getOwner().getId(),
                 patient.getAccount() != null,
-                patient.isSmsOptIn()
+                patient.isSmsOptIn(),
+                patient.getPreferredLanguage()
         );
     }
 }
