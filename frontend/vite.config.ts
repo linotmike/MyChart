@@ -7,6 +7,8 @@ export default defineConfig({
     host: '127.0.0.1',
     proxy: {
       '/api': 'http://127.0.0.1:8080',
+      // Connected EMRs' FHIR endpoint, so it can be tried against a local backend too.
+      '/fhir': 'http://127.0.0.1:8080',
     },
   },
 });

@@ -7,6 +7,13 @@
   turn it on under Personal Information. 10 one-time recovery codes for a lost phone. Wrong codes count towards
   the same 15-minute lock as wrong passwords, and each code works once. Secrets are encrypted at rest with
   `MYCHART_TWO_STEP_KEY`.
+- **Connected mode.** A facility that keeps its own EMR (Tena Care, Orbit Health and others) sends its records to
+  MyChart as FHIR R4 bundles, with a key an administrator issues under **Facilities**. Patients see those records
+  next to everything else, marked with where they came from; in MyChart they are read-only. One record per person
+  across facilities, matched by the EMR's own id, the facility's record number, or the Fayda number. See
+  [CONNECTING.md](CONNECTING.md).
+- **Facilities screen for administrators:** add facilities, choose how each keeps its records, issue and revoke EMR
+  keys, and list the MyChart doctors who work there.
 - **Demo clinic for local development** (`MYCHART_DEMO_SEED=true`).
 
 # 1.0.0
