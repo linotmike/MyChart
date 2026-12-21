@@ -1,8 +1,11 @@
+# Production. Every setting without a default must come from the environment; see docs/RUNBOOK.md.
 spring:
   datasource:
     url: ${MYCHART_DB_URL}
     username: ${MYCHART_DB_USER}
     password: ${MYCHART_DB_PASSWORD}
+    hikari:
+      maximum-pool-size: ${MYCHART_DB_POOL_SIZE:10}
 
   jpa:
     hibernate:
@@ -15,10 +18,16 @@ spring:
 
 server:
   port: 8080
+  # Behind a TLS proxy (Caddy, nginx or a load balancer): trust its X-Forwarded-* headers for the client address
+  # and https scheme. Only private-network proxies are trusted.
+  forward-headers-strategy: native
+  shutdown: graceful
 
 logging:
   level:
     root: WARN
+    com.MyChart: INFO
+    org.springframework.boot.web.embedded.tomcat: INFO
 
 springdoc:
   api-docs:

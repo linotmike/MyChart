@@ -17,7 +17,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.io.IOException;
 
 @RestController
-@Profile("local")
+@Profile({"local", "prod"})
 @RequestMapping("/api/v1/payments")
 public class PaymentController {
     private static final String TX_REF = "MC-[A-Z0-9]{20}";

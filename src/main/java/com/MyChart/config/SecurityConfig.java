@@ -19,6 +19,8 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.header.writers.StaticHeadersWriter;
+import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
 import java.io.IOException;
@@ -46,7 +48,16 @@ public class SecurityConfig {
     public SecurityFilterChain securityFilterChain(
             HttpSecurity http, ObjectMapper mapper, Environment environment, LoginAttemptService attempts
     ) throws Exception {
-        http.requestCache(cache -> cache.disable())
+        http.headers(headers -> headers
+                        // The web app loads nothing from other sites. Inline styles are allowed for React style props.
+                        .contentSecurityPolicy(csp -> csp.policyDirectives("default-src 'self'; script-src 'self'; "
+                                + "style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; "
+                                + "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"))
+                        .frameOptions(frame -> frame.deny())
+                        .referrerPolicy(referrer -> referrer.policy(ReferrerPolicyHeaderWriter.ReferrerPolicy.NO_REFERRER))
+                        .httpStrictTransportSecurity(hsts -> hsts.includeSubDomains(true).maxAgeInSeconds(31_536_000))
+                        .addHeaderWriter(new StaticHeadersWriter("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()")))
+                .requestCache(cache -> cache.disable())
                 .httpBasic(basic -> basic.disable())
                 .exceptionHandling(errors -> errors
                         .authenticationEntryPoint((request, response, exception) ->
@@ -54,13 +65,18 @@ public class SecurityConfig {
                         .accessDeniedHandler((request, response, exception) ->
                                 writeProblem(response, mapper, HttpStatus.FORBIDDEN, "Access denied")));
 
-        if (environment.acceptsProfiles(Profiles.of("local"))) {
+        if (environment.acceptsProfiles(Profiles.of("local | prod"))) {
             http.authorizeHttpRequests(access -> access
                             // Let Spring's internal error dispatch through, so a missing endpoint answers 404
                             // (and other errors keep their status) instead of every error becoming 403.
                             // The original request was already authorized; this exposes no data.
                             .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                             .requestMatchers(HttpMethod.GET, "/api/v1/auth/csrf").permitAll()
+                            // The web app itself (built into the server's static files in production) and health checks.
+                            .requestMatchers(HttpMethod.GET, "/", "/index.html", "/assets/**", "/favicon.svg", "/favicon.ico",
+                                    "/robots.txt").permitAll()
+                            .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/liveness",
+                                    "/actuator/health/readiness").permitAll()
                             .requestMatchers(HttpMethod.POST, "/api/v1/auth/password-reset/request",
                                     "/api/v1/auth/password-reset/confirm").permitAll()
                             .requestMatchers(HttpMethod.POST, "/api/v1/auth/login").permitAll()

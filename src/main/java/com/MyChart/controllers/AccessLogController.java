@@ -15,7 +15,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.UUID;
 
 @RestController
-@Profile("local")
+@Profile({"local", "prod"})
 @Validated
 public class AccessLogController {
     private final AccessLogService service;

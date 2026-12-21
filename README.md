@@ -392,6 +392,19 @@ Set the Chapa webhook URL to `https://<your API host>/api/v1/payments/webhook`.
   (`PUT`/`DELETE /api/v1/access/patients/{id}/providers/{providerId}`), as the primary doctor
   can. The primary doctor can't be removed.
 
+## Production
+
+- `docker build -t mychart .` builds one image with the API and the web app, served from the same origin.
+  The `prod` profile turns on the API with security headers (CSP, HSTS, frame denial, no referrer) and health
+  probes (`/actuator/health/liveness` and `/readiness`, no details).
+- `deploy/` has a single-server stack: PostgreSQL, the app, Caddy (automatic HTTPS) and nightly backups.
+  Copy `deploy/.env.example` to `deploy/.env`, fill it in, and run `docker compose up -d --build`.
+- The app **refuses to start in production** with development settings: the payment sandbox, a non-https
+  address, missing email, or Chapa without a webhook secret.
+- **Read [docs/RUNBOOK.md](docs/RUNBOOK.md) before going live.** It covers first deployment, settings, upgrades
+  and rollback, backups and the restore drill, monitoring, incidents, and data protection (including Ethiopia's
+  data-localization rule).
+
 ## Access log
 
 Every read or change of patient data through the service layer is written to the

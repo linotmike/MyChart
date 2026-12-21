@@ -1,0 +1,71 @@
+# Production stack for one server: PostgreSQL, MyChart, Caddy (automatic HTTPS) and nightly backups.
+# Usage: copy .env.example to .env, fill it in, then: docker compose up -d --build
+# See docs/RUNBOOK.md.
+
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: mychart
+      POSTGRES_USER: ${MYCHART_DB_USER}
+      POSTGRES_PASSWORD: ${MYCHART_DB_PASSWORD}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${MYCHART_DB_USER} -d mychart"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build:
+      context: ..
+    image: mychart:latest
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file: .env
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      MYCHART_DB_URL: jdbc:postgresql://db:5432/mychart
+    expose:
+      - "8080"
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      - app
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      MYCHART_DOMAIN: ${MYCHART_DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+  backup:
+    image: postgres:16
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGHOST: db
+      PGDATABASE: mychart
+      PGUSER: ${MYCHART_DB_USER}
+      PGPASSWORD: ${MYCHART_DB_PASSWORD}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+    volumes:
+      - ./backup.sh:/backup.sh:ro
+      - ./backups:/backups
+    entrypoint: ["/bin/bash", "/backup.sh"]
+
+volumes:
+  db-data:
+  caddy-data:
+  caddy-config:

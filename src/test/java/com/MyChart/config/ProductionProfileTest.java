@@ -1,0 +1,61 @@
+package com.MyChart.config;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+
+import static org.hamcrest.Matchers.containsString;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/** The production profile serves the API with security headers and health probes. */
+@SpringBootTest(properties = {
+        "spring.datasource.url=jdbc:h2:mem:prod-profile-test;MODE=PostgreSQL;DB_CLOSE_DELAY=-1",
+        "spring.datasource.username=sa", "spring.datasource.password=",
+        "MYCHART_BOOTSTRAP_EMAIL=", "MYCHART_BOOTSTRAP_PASSWORD=",
+        "spring.mail.host=smtp.example.test", "mychart.mail.from=sender@example.test",
+        "mychart.frontend-url=https://mychart.example.test",
+        "mychart.payments.provider=chapa", "mychart.payments.chapa.secret-key=CHASECK_TEST-synthetic",
+        "mychart.payments.chapa.webhook-secret=synthetic-webhook-secret", "mychart.jobs.enabled=false"
+})
+@AutoConfigureMockMvc
+@ActiveProfiles("prod")
+class ProductionProfileTest {
+    @Autowired private MockMvc mvc;
+    @MockitoBean private JavaMailSender mail;
+
+    @Test
+    void theApiAnswersWithSecurityHeaders() throws Exception {
+        mvc.perform(get("/api/v1/auth/csrf").secure(true)).andExpect(status().isOk())
+                .andExpect(header().string("Content-Security-Policy", containsString("default-src 'self'")))
+                .andExpect(header().string("Content-Security-Policy", containsString("frame-ancestors 'none'")))
+                .andExpect(header().string("X-Frame-Options", "DENY"))
+                .andExpect(header().string("X-Content-Type-Options", "nosniff"))
+                .andExpect(header().string("Referrer-Policy", "no-referrer"))
+                .andExpect(header().string("Strict-Transport-Security", containsString("max-age=31536000")))
+                .andExpect(header().string("Permissions-Policy", containsString("camera=()")));
+        mvc.perform(post("/api/v1/auth/login").secure(true).with(csrf()).param("email", "nobody@example.test")
+                .param("password", "synthetic wrong password")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/v1/patients").secure(true)).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void healthProbesAreOpenAndRevealNoDetails() throws Exception {
+        mvc.perform(get("/actuator/health/readiness")).andExpect(status().isOk());
+        mvc.perform(get("/actuator/health/liveness")).andExpect(status().isOk());
+        mvc.perform(get("/actuator/health")).andExpect(status().isOk())
+                .andExpect(content -> {
+                    String body = content.getResponse().getContentAsString();
+                    if (body.contains("components") || body.contains("db")) throw new AssertionError("Health shows details: " + body);
+                });
+        mvc.perform(get("/actuator/env")).andExpect(status().is4xxClientError());
+    }
+}
