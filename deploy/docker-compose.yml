@@ -8,12 +8,18 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_DB: mychart
-      POSTGRES_USER: ${MYCHART_DB_USER}
-      POSTGRES_PASSWORD: ${MYCHART_DB_PASSWORD}
+      # The superuser: used only to create the database and MyChart's two accounts on first start (db-init/).
+      POSTGRES_USER: ${MYCHART_DB_SUPERUSER:-postgres}
+      POSTGRES_PASSWORD: ${MYCHART_DB_SUPERUSER_PASSWORD}
+      MYCHART_DB_OWNER_USER: ${MYCHART_DB_OWNER_USER}
+      MYCHART_DB_OWNER_PASSWORD: ${MYCHART_DB_OWNER_PASSWORD}
+      MYCHART_DB_APP_USER: ${MYCHART_DB_APP_USER}
+      MYCHART_DB_APP_PASSWORD: ${MYCHART_DB_APP_PASSWORD}
     volumes:
       - db-data:/var/lib/postgresql/data
+      - ./db-init:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${MYCHART_DB_USER} -d mychart"]
+      test: ["CMD-SHELL", "pg_isready -U ${MYCHART_DB_SUPERUSER:-postgres} -d mychart"]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -31,6 +37,11 @@ services:
       # prod, or staging for a production-like test server with synthetic data
       SPRING_PROFILES_ACTIVE: ${MYCHART_PROFILE:-prod}
       MYCHART_DB_URL: jdbc:postgresql://db:5432/mychart
+      # The running app reads and writes rows only; migrations run as the schema owner.
+      MYCHART_DB_USER: ${MYCHART_DB_APP_USER}
+      MYCHART_DB_PASSWORD: ${MYCHART_DB_APP_PASSWORD}
+      MYCHART_DB_MIGRATION_USER: ${MYCHART_DB_OWNER_USER}
+      MYCHART_DB_MIGRATION_PASSWORD: ${MYCHART_DB_OWNER_PASSWORD}
     expose:
       - "8080"
 
@@ -58,8 +69,8 @@ services:
     environment:
       PGHOST: db
       PGDATABASE: mychart
-      PGUSER: ${MYCHART_DB_USER}
-      PGPASSWORD: ${MYCHART_DB_PASSWORD}
+      PGUSER: ${MYCHART_DB_OWNER_USER}
+      PGPASSWORD: ${MYCHART_DB_OWNER_PASSWORD}
       BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
     volumes:
       - ./backup.sh:/backup.sh:ro

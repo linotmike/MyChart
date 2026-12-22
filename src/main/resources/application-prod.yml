@@ -6,6 +6,10 @@ spring:
     password: ${MYCHART_DB_PASSWORD}
     hikari:
       maximum-pool-size: ${MYCHART_DB_POOL_SIZE:10}
+  liquibase:
+    # Migrations run as the schema owner; the app itself connects with an account that can only read and write rows.
+    user: ${MYCHART_DB_MIGRATION_USER:${spring.datasource.username}}
+    password: ${MYCHART_DB_MIGRATION_PASSWORD:${spring.datasource.password}}
 
   jpa:
     hibernate:

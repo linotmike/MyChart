@@ -71,6 +71,11 @@ public class ProductionReadiness implements BeanFactoryPostProcessor, Environmen
                 warnings.add("CHAPA_SECRET_KEY is a Chapa test key: no real money will move.");
             }
         }
+        String migrationUser = value(settings, "spring.liquibase.user");
+        if (!migrationUser.isBlank() && migrationUser.equals(value(settings, "spring.datasource.username"))) {
+            warnings.add("Migrations and the app use the same database account. Give the app its own account that can only "
+                    + "read and write rows (deploy/db-separate-roles.sql).");
+        }
         if (value(settings, "mychart.demo.seed").equalsIgnoreCase("true")) {
             if (staging) warnings.add("MYCHART_DEMO_SEED is on: the synthetic demo clinic is loaded.");
             else problems.add("Turn off MYCHART_DEMO_SEED. The demo clinic has published passwords.");
