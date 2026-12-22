@@ -17,6 +17,8 @@ public record FacilityRequest(
         @Size(max = 80) String subCity,
         @Size(max = 200) String addressLine,
         @Pattern(regexp = "^$|^\\+?[0-9 ()-]{7,30}$") String phone,
-        @Size(max = 60) String licenseNumber
+        @Size(max = 60) String licenseNumber,
+        /** Optional on create: the organization that runs it. Without one, a new organization of the same name is made. Ignored on update. */
+        java.util.UUID organizationId
 ) {
 }

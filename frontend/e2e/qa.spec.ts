@@ -790,6 +790,44 @@ test.describe('QA: screens', () => {
     await patient.dispose();
   });
 
+  test('U19 an organization gets its own administrator, who manages its members', async ({ page }) => {
+    const group = `QA Health Group ${RUN}`;
+    await signIn(page, ADMIN.email, ADMIN.password);
+    await page.locator('.shortcut-inner').getByText('Organizations').click();
+    await page.getByRole('button', { name: 'Add an organization' }).click();
+    await page.locator('#org-name').fill(group);
+    await page.locator('#org-kind').selectOption('HEALTH_SYSTEM');
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
+    await expect(page.getByRole('heading', { name: group })).toBeVisible();
+    await page.locator('#mem-email').fill(DR_A.email);
+    await expect(page.locator('#mem-role')).toHaveValue('ADMIN');
+    await page.getByRole('button', { name: 'Add member' }).click();
+    await expect(page.getByTestId('organization-member')).toContainText(DR_A.email);
+    await page.getByRole('button', { name: /log out/i }).first().click();
+
+    await signIn(page, DR_A.email);
+    await page.locator('.shortcut-inner').getByText('Organization', { exact: true }).click();
+    await expect(page.getByRole('heading', { name: group })).toBeVisible();
+    await page.locator('#mem-email').fill(DR_B.email);
+    await page.locator('#mem-role').selectOption('CLINICIAN');
+    await page.getByRole('button', { name: 'Add member' }).click();
+    const doctorB = page.getByTestId('organization-member').filter({ hasText: DR_B.email });
+    await expect(doctorB).toBeVisible();
+    // The only administrator cannot step down.
+    const self = page.getByTestId('organization-member').filter({ hasText: DR_A.email });
+    await self.locator('select').selectOption('BILLING');
+    await expect(page.getByRole('alert')).toContainText('at least one administrator');
+    await doctorB.getByRole('button', { name: 'Remove' }).click();
+    await doctorB.getByRole('button', { name: 'Remove' }).click();
+    await expect(page.getByTestId('organization-member').filter({ hasText: DR_B.email })).toHaveCount(0);
+    await page.getByRole('button', { name: /log out/i }).first().click();
+
+    // A doctor who administers nothing has no Organization section.
+    await signIn(page, DR_B.email);
+    await expect(page.locator('.shortcut-inner')).toContainText('Patients');
+    await expect(page.locator('.shortcut-inner').getByText('Organization', { exact: true })).toHaveCount(0);
+  });
+
   test('U8 the portal fits a phone screen', async ({ browser }) => {
     const context = await browser.newContext({ viewport: { width: 360, height: 780 }, timezoneId: 'Africa/Addis_Ababa' });
     const page = await context.newPage();

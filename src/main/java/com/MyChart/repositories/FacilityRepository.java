@@ -10,4 +10,8 @@ public interface FacilityRepository extends JpaRepository<Facility, UUID>, JpaSp
     boolean existsByLicenseNumberIgnoreCase(String licenseNumber);
 
     boolean existsByLicenseNumberIgnoreCaseAndIdNot(String licenseNumber, UUID id);
+
+    java.util.List<Facility> findByOrganization_IdOrderByNameAsc(UUID organizationId);
+
+    long countByOrganization_Id(UUID organizationId);
 }

@@ -39,6 +39,9 @@ public class Facility {
     private RecordSystem recordSystem = RecordSystem.MYCHART;
     @Column(name = "external_system_name", length = 80)
     private String externalSystemName;
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "organization_id")
+    private com.MyChart.organizations.Organization organization;
     @Column(name = "auto_release_results", nullable = false)
     private boolean autoReleaseResults;
     @Column(name = "created_at", nullable = false, updatable = false)
@@ -96,5 +99,8 @@ public class Facility {
     public void setExternalSystemName(String externalSystemName) { this.externalSystemName = externalSystemName; }
     public boolean isAutoReleaseResults() { return autoReleaseResults; }
     public void setAutoReleaseResults(boolean autoReleaseResults) { this.autoReleaseResults = autoReleaseResults; }
+    public com.MyChart.organizations.Organization getOrganization() { return organization; }
+    public void setOrganization(com.MyChart.organizations.Organization organization) { this.organization = organization; }
+    public java.util.UUID getOrganizationId() { return organization == null ? null : organization.getId(); }
     public boolean isConnected() { return recordSystem == RecordSystem.EXTERNAL; }
 }

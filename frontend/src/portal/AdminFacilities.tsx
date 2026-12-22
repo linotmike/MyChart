@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from 'react';
-import { AdminProvider, Connection, Facility, FacilityType, IntegrationKey, adminApi } from '../api';
+import { AdminProvider, Connection, Facility, FacilityType, IntegrationKey, OrganizationSummary, adminApi, organizationApi } from '../api';
 import { ConfirmButton, EmptyCard, Loading, PageTitle, errorText, shortDate } from './PatientPortal';
 import { Icon } from './icons';
 
@@ -17,10 +17,12 @@ export function AdminFacilities({ notify }: { notify: (text: string) => void }) 
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [version, setVersion] = useState(0);
+  const [organizations, setOrganizations] = useState<OrganizationSummary[]>([]);
   useEffect(() => {
     const controller = new AbortController();
     adminApi.facilities(controller.signal).then((page) => setFacilities(page.content))
       .catch((failure: unknown) => { if (!controller.signal.aborted) setError(errorText(failure)); });
+    organizationApi.list(controller.signal).then(setOrganizations).catch(() => setOrganizations([]));
     return () => controller.abort();
   }, [version]);
 
@@ -33,6 +35,7 @@ export function AdminFacilities({ notify }: { notify: (text: string) => void }) 
       const created = await adminApi.createFacility({
         name: value('name'), type: value('type') as FacilityType, ownership: value('ownership') as Facility['ownership'],
         region: value('region'), city: value('city'), phone: value('phone'), licenseNumber: value('license'),
+        organizationId: value('organization') || null,
       });
       notify(`${created.name} added.`); setAdding(false); setOpenId(created.id); setVersion((v) => v + 1);
     } catch (failure) { setError(errorText(failure)); } finally { setBusy(false); }
@@ -58,6 +61,10 @@ export function AdminFacilities({ notify }: { notify: (text: string) => void }) 
           <div><label htmlFor="fa-city">City</label><input id="fa-city" name="city" required maxLength={80} defaultValue="Addis Ababa" disabled={busy} /></div></div>
         <div className="two-col"><div><label htmlFor="fa-phone">Phone <span className="muted inline">optional</span></label><input id="fa-phone" name="phone" type="tel" maxLength={30} disabled={busy} /></div>
           <div><label htmlFor="fa-license">License number <span className="muted inline">optional</span></label><input id="fa-license" name="license" maxLength={60} disabled={busy} /></div></div>
+        <label htmlFor="fa-org">Organization</label>
+        <select id="fa-org" name="organization" disabled={busy} defaultValue="">
+          <option value="">A new organization with this name</option>
+          {organizations.filter((o) => o.status === 'ACTIVE').map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select>
         <div className="actions"><button className="button primary" disabled={busy}>Add facility</button>
           <button type="button" className="button" onClick={() => setAdding(false)}>Cancel</button></div>
       </form></section>}

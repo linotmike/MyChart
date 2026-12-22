@@ -1,0 +1,54 @@
+databaseChangeLog:
+  - changeSet:
+      id: 43-organizations
+      author: mychart
+      comment: >
+        An organization owns one or more facilities and has its own members. Every existing facility gets an
+        organization of its own, with the same name and id, so nothing changes for it until an administrator
+        groups facilities together.
+      changes:
+        - createTable:
+            tableName: organizations
+            columns:
+              - column: { name: id, type: UUID, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: name, type: VARCHAR(160), constraints: { nullable: false } }
+              - column: { name: kind, type: VARCHAR(30), constraints: { nullable: false } }
+              - column: { name: status, type: VARCHAR(20), constraints: { nullable: false } }
+              - column: { name: created_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+              - column: { name: updated_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+        - addColumn:
+            tableName: facilities
+            columns:
+              - column: { name: organization_id, type: UUID, constraints: { foreignKeyName: fk_facility_organization, references: organizations(id) } }
+        - sql:
+            sql: >
+              INSERT INTO organizations (id, name, kind, status, created_at, updated_at)
+              SELECT id, name, facility_type, 'ACTIVE', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP FROM facilities
+        - sql:
+            sql: UPDATE facilities SET organization_id = id WHERE organization_id IS NULL
+        - createIndex:
+            tableName: facilities
+            indexName: idx_facility_organization
+            columns:
+              - column: { name: organization_id }
+        - createTable:
+            tableName: organization_members
+            columns:
+              - column: { name: id, type: UUID, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: organization_id, type: UUID, constraints: { nullable: false, foreignKeyName: fk_org_member_organization, references: organizations(id) } }
+              - column: { name: account_id, type: UUID, constraints: { nullable: false, foreignKeyName: fk_org_member_account, references: accounts(id) } }
+              - column: { name: role, type: VARCHAR(20), constraints: { nullable: false } }
+              - column: { name: active, type: BOOLEAN, constraints: { nullable: false } }
+              - column: { name: added_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+              - column: { name: added_by_account_id, type: UUID }
+              - column: { name: removed_at, type: TIMESTAMP WITH TIME ZONE }
+              - column: { name: removed_by_account_id, type: UUID }
+        - addUniqueConstraint:
+            tableName: organization_members
+            columnNames: organization_id, account_id
+            constraintName: uk_org_member
+        - createIndex:
+            tableName: organization_members
+            indexName: idx_org_member_account
+            columns:
+              - column: { name: account_id }

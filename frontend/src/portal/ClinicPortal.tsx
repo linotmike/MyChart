@@ -1,12 +1,13 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ApiError, Appointment, AvailabilityWindow, Encounter, Provider, ProviderApplication, Session, Slot, Staff,
-  ApplicationStatus, careApi, csrfToken, onboardingApi, api,
+  ApplicationStatus, Membership, careApi, csrfToken, onboardingApi, organizationApi, api,
 } from '../api';
 import { TwoStepSettings } from './TwoStep';
 import { SourceTag } from './SourceTag';
 import { AdminFacilities } from './AdminFacilities';
 import { AdminIdentity } from './AdminIdentity';
+import { AdminOrganizations, MyOrganization } from './Organizations';
 import { Icon, IconName, Logo } from './icons';
 import {
   DateBlock, EmptyCard, Loading, PageTitle, birr, dateOnly, errorText, fmt, greeting, longDate, shortDate, time, todayInAddis,
@@ -23,7 +24,7 @@ interface ClinicPatient {
   id: string; givenName: string; familyName: string; dateOfBirth: string; nationalId: string | null;
   phoneNumber: string | null; ownerProviderId: string | null; accountLinked: boolean;
 }
-type Page = 'today' | 'inbox' | 'patients' | 'chart' | 'register' | 'schedule' | 'staff' | 'applications' | 'facilities' | 'identity' | 'security';
+type Page = 'today' | 'inbox' | 'patients' | 'chart' | 'register' | 'schedule' | 'staff' | 'applications' | 'facilities' | 'identity' | 'organizations' | 'organization' | 'security';
 const name = (p: ClinicPatient) => `${p.givenName} ${p.familyName}`;
 const initials = (p: ClinicPatient) => `${p.givenName[0] ?? ''}${p.familyName[0] ?? ''}`;
 const age = (dob: string) => {
@@ -60,6 +61,7 @@ export function ClinicPortal({ session, onSignOut }: { session: Session; onSignO
   const [version, setVersion] = useState(0);
   const [toast, setToast] = useState('');
   const [error, setError] = useState('');
+  const [memberships, setMemberships] = useState<Membership[]>([]);
   const refresh = useCallback(() => setVersion((v) => v + 1), []);
   const notify = useCallback((text: string) => { setToast(text); window.setTimeout(() => setToast(''), 4000); }, []);
   const go = (target: Page) => { setPage(target); setMenuOpen(false); window.scrollTo(0, 0); };
@@ -76,12 +78,22 @@ export function ClinicPortal({ session, onSignOut }: { session: Session; onSignO
     return () => controller.abort();
   }, [isAdmin, isProvider, version]);
 
+  // Organizations this doctor or staff member administers get their own section. Failing to load it hides the section only.
+  useEffect(() => {
+    if (isAdmin) return;
+    const controller = new AbortController();
+    organizationApi.mine(controller.signal).then(setMemberships).catch(() => setMemberships([]));
+    return () => controller.abort();
+  }, [isAdmin]);
+  const administers = memberships.some((m) => m.role === 'ADMIN');
+
   const nav: { id: Page; label: string; icon: IconName }[] = isAdmin
     ? [{ id: 'applications', label: 'Applications', icon: 'clipboard' }, { id: 'facilities', label: 'Facilities', icon: 'home' },
-      { id: 'identity', label: 'Duplicates', icon: 'users' }]
+      { id: 'organizations', label: 'Organizations', icon: 'users' }, { id: 'identity', label: 'Duplicates', icon: 'users' }]
     : [{ id: 'today', label: 'Today', icon: 'today' }, ...(isProvider ? [{ id: 'inbox' as Page, label: 'In Basket', icon: 'messages' as IconName }] : []),
       { id: 'patients', label: 'Patients', icon: 'users' },
-      { id: 'schedule', label: 'Schedule', icon: 'visits' }, ...(isProvider ? [{ id: 'staff' as Page, label: 'Staff', icon: 'profile' as IconName }] : [])];
+      { id: 'schedule', label: 'Schedule', icon: 'visits' }, ...(isProvider ? [{ id: 'staff' as Page, label: 'Staff', icon: 'profile' as IconName }] : []),
+      ...(administers ? [{ id: 'organization' as Page, label: 'Organization', icon: 'home' as IconName }] : [])];
   const who = isAdmin ? 'Platform administrator' : isProvider ? (me?.displayName.split(' · ')[0] ?? session.email) : 'Clinic staff';
   const chartPatient = patients?.find((p) => p.id === chartId) ?? null;
 
@@ -118,6 +130,7 @@ export function ClinicPortal({ session, onSignOut }: { session: Session; onSignO
         <div className="page-title"><span className="page-icon"><Icon name="shield" size={26} /></span><h1>Sign-in security</h1></div>
         <p className="muted">Signed in as {session.email}</p><TwoStepSettings notify={notify} /></div>
         : isAdmin ? (page === 'facilities' ? <AdminFacilities notify={notify} /> : page === 'identity' ? <AdminIdentity notify={notify} />
+          : page === 'organizations' ? <AdminOrganizations notify={notify} />
           : <Applications notify={notify} />) : !patients ? (!error && <Loading />) : <>
         {page === 'today' && <Today who={who} me={me} patients={patients} isProvider={isProvider} openChart={openChart} go={go} />}
         {page === 'inbox' && isProvider && <Inbox patients={patients} openChart={openChart} notify={notify} />}
@@ -127,6 +140,7 @@ export function ClinicPortal({ session, onSignOut }: { session: Session; onSignO
           notify={notify} back={() => go('patients')} />}
         {page === 'schedule' && (me ? <Schedule provider={me} notify={notify} /> : <EmptyCard icon="visits" title="No schedule" text="You are not linked to a provider yet." />)}
         {page === 'staff' && isProvider && <StaffPage notify={notify} />}
+        {page === 'organization' && administers && <MyOrganization memberships={memberships} notify={notify} />}
       </>}
     </main>
     <footer className="portal-footer"><span>MyChart Ethiopia · {isAdmin ? 'Administration' : 'Clinic'}</span><span>{isAdmin ? 'Administrators cannot open patient records.' : 'Every record you open is logged and visible to the patient.'}</span></footer>
