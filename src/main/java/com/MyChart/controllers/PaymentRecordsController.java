@@ -13,7 +13,7 @@ import java.util.UUID;
 /** A patient's payments with their history, and refunds of payments flagged for review. Clinic billing staff only. */
 @RestController
 @RequestMapping("/api/v1/patients/{patientId}/payments")
-@Profile({"local", "prod"})
+@Profile({"local", "staging", "prod"})
 public class PaymentRecordsController {
     private final BillingService billing;
 

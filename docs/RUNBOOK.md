@@ -43,6 +43,14 @@ JDBC) and `MYCHART_JOBS_ENABLED=true` on only one instance.
 The app refuses to start in production with unsafe settings. The log names the setting, for example:
 sandbox payments, a non-https address, or missing email.
 
+## Staging
+
+A staging server is set up exactly like production (this runbook), with `MYCHART_PROFILE=staging` in `deploy/.env`.
+It has the same security settings as production, and also allows what production refuses, so complete journeys can be
+tested end to end: the payment sandbox (`MYCHART_PAYMENTS_PROVIDER=sandbox`), Chapa test keys, and the synthetic demo
+clinic (`MYCHART_DEMO_SEED=true`). **Never put real patient data on staging.** Use its own database, keys and email
+sender, never production's.
+
 ## 3. Settings
 
 All settings are environment variables in `deploy/.env`.

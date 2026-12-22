@@ -12,7 +12,7 @@ import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/v1/invitations")
-@Profile({"local", "prod"})
+@Profile({"local", "staging", "prod"})
 public class InvitationController {
     private final InvitationService service;
 

@@ -12,7 +12,7 @@ import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/v1/access")
-@Profile({"local", "prod"})
+@Profile({"local", "staging", "prod"})
 public class CareTeamController {
     private final CareTeamService service;
 

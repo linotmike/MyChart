@@ -11,7 +11,7 @@ import java.util.UUID;
 /** The administrator's queue of possible duplicate patients. */
 @RestController
 @RequestMapping("/api/v1/admin/identity-matches")
-@Profile({"local", "prod"})
+@Profile({"local", "staging", "prod"})
 public class IdentityReviewController {
     public record Decision(@Size(max = 300) String note) {}
 

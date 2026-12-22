@@ -16,7 +16,7 @@ import java.util.UUID;
 
 /** The patient's side of connected facilities, and activation codes. */
 @RestController
-@Profile({"local", "prod"})
+@Profile({"local", "staging", "prod"})
 public class PatientConnectController {
     public record AppointmentRequestBody(@NotNull UUID facilityId, @Size(max = 1000) String details) {}
 

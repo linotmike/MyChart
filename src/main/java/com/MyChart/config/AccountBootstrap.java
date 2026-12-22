@@ -14,7 +14,7 @@ import org.springframework.stereotype.Component;
  * Creates the first platform administrator from {@code MYCHART_BOOTSTRAP_EMAIL} and {@code MYCHART_BOOTSTRAP_PASSWORD},
  * if no administrator exists yet. Remove both variables once the administrator has signed in.
  */
-@Profile({"local", "prod"})
+@Profile({"local", "staging", "prod"})
 public class AccountBootstrap implements ApplicationRunner {
 
     private static final Logger logger = LoggerFactory.getLogger(AccountBootstrap.class);

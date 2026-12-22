@@ -20,7 +20,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/api/v1/auth")
-@Profile({"local", "prod"})
+@Profile({"local", "staging", "prod"})
 public class AuthenticationController {
     private final PasswordResetService passwordReset;
 

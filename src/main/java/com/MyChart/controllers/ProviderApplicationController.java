@@ -26,7 +26,7 @@ import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/v1/onboarding")
-@Profile({"local", "prod"})
+@Profile({"local", "staging", "prod"})
 public class ProviderApplicationController {
 
     private final ProviderApplicationService service;

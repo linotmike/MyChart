@@ -17,7 +17,7 @@ import java.util.List;
 import java.util.UUID;
 
 @RestController
-@Profile({"local", "prod"})
+@Profile({"local", "staging", "prod"})
 @RequestMapping("/api/v1/patients/{patientId}")
 public class SmsController {
     private final SmsService service;
