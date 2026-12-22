@@ -66,6 +66,8 @@ class FhirImportIntegrationTest {
                 "facilities", "accounts"}) {
             jdbc.update("DELETE FROM " + table);
         }
+        // Decisions are recorded against a real administrator account.
+        accounts.saveAndFlush(new Account("admin@example.test", hasher.hash("synthetic admin password"), AccountRole.PLATFORM_ADMIN));
         hospital = facility("St. Synthetic Hospital");
         Provider doctor = new Provider();
         doctor.setDisplayName("Dr. Alem Synthetic");
