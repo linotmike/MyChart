@@ -12,7 +12,7 @@ import java.util.UUID;
 
 /** Approved MyChart doctors, so an administrator can say which facilities they work at. No patient data. */
 @RestController
-@Profile({"local", "prod"})
+@Profile({"local", "staging", "prod"})
 public class AdminProvidersController {
     public record AdminProvider(UUID id, String displayName, String email) {}
 

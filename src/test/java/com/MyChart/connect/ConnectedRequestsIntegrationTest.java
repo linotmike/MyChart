@@ -63,7 +63,7 @@ class ConnectedRequestsIntegrationTest {
 
     @BeforeEach
     void setUp() throws Exception {
-        for (String table : new String[] {"activation_codes", "facility_requests", "lab_result_components", "lab_results",
+        for (String table : new String[] {"patient_merges", "patient_identity_matches", "activation_codes", "facility_requests", "lab_result_components", "lab_results",
                 "refill_requests", "medications", "conditions", "allergies", "appointments", "encounters", "patient_identifiers",
                 "integration_clients", "patient_provider_grants", "access_events", "provider_facility_affiliations", "patients",
                 "providers", "facilities", "accounts"}) {

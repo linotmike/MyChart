@@ -19,7 +19,7 @@ import java.util.List;
 import java.util.UUID;
 
 @RestController
-@Profile({"local", "prod"})
+@Profile({"local", "staging", "prod"})
 public class ProxyController {
     private final ProxyService service;
 

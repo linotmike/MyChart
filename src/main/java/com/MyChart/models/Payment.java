@@ -49,6 +49,22 @@ public class Payment {
     private Instant createdAt;
     @Column(name = "completed_at")
     private Instant completedAt;
+    @Column(name = "checkout_url", length = 500)
+    private String checkoutUrl;
+    @Column(name = "checkout_sandbox", nullable = false)
+    private boolean checkoutSandbox;
+    @Column(name = "last_checked_at")
+    private Instant lastCheckedAt;
+    @Column(name = "needs_review", nullable = false)
+    private boolean needsReview;
+    @Column(name = "review_reason", length = 300)
+    private String reviewReason;
+    @Column(name = "refund_reference", length = 100)
+    private String refundReference;
+    @Column(name = "refunded_at")
+    private Instant refundedAt;
+    @Column(name = "refunded_by_account_id")
+    private UUID refundedByAccountId;
 
     protected Payment() {}
 
@@ -88,4 +104,38 @@ public class Payment {
     public UUID getStartedByAccountId() { return startedByAccountId; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getCompletedAt() { return completedAt; }
+    public String getCheckoutUrl() { return checkoutUrl; }
+    public boolean isCheckoutSandbox() { return checkoutSandbox; }
+    public Instant getLastCheckedAt() { return lastCheckedAt; }
+    public boolean isNeedsReview() { return needsReview; }
+    public String getReviewReason() { return reviewReason; }
+    public String getRefundReference() { return refundReference; }
+    public Instant getRefundedAt() { return refundedAt; }
+
+    public void checkout(String url, boolean sandbox) {
+        this.checkoutUrl = url;
+        this.checkoutSandbox = sandbox;
+    }
+
+    public void checked(Instant at) { this.lastCheckedAt = at; }
+
+    /** Replaced by a newer checkout. A late success is still recognized. */
+    public void expire(Instant at) {
+        this.status = PaymentStatus.EXPIRED;
+        this.completedAt = at;
+    }
+
+    /** Money may have moved where it should not have: someone in billing must look. */
+    public void flag(String reason) {
+        this.needsReview = true;
+        this.reviewReason = reason.length() > 300 ? reason.substring(0, 299) + "…" : reason;
+    }
+
+    public void refund(String reference, UUID accountId, Instant at) {
+        this.status = PaymentStatus.REFUNDED;
+        this.refundReference = reference;
+        this.refundedByAccountId = accountId;
+        this.refundedAt = at;
+        this.needsReview = false;
+    }
 }

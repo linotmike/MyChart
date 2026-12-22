@@ -438,3 +438,10 @@
   .portal .portal-main > div > :not(.activation-slip) { display: none !important; }
   .portal .activation-slip { border: 1px solid #000; box-shadow: none; }
 }
+
+/* Payments billing staff must look at */
+.portal .warn-card { border-left: 4px solid var(--warn, #b26a00); }
+
+/* Duplicate review: two records side by side */
+.portal .identity-side { border: 1px solid var(--line, #d9dee5); border-radius: 8px; padding: 12px; }
+.portal .identity-side h3 { margin: 0 0 6px; font-size: .95rem; color: var(--muted, #4b5a6a); }

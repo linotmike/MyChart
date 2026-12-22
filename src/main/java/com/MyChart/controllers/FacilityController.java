@@ -19,7 +19,7 @@ import org.springframework.web.bind.annotation.*;
 import java.util.UUID;
 
 @RestController
-@Profile({"local", "prod"})
+@Profile({"local", "staging", "prod"})
 @Validated
 public class FacilityController {
     private final FacilityService service;

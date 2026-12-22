@@ -6,13 +6,14 @@ import {
 import { TwoStepSettings } from './TwoStep';
 import { SourceTag } from './SourceTag';
 import { AdminFacilities } from './AdminFacilities';
+import { AdminIdentity } from './AdminIdentity';
 import { Icon, IconName, Logo } from './icons';
 import {
   DateBlock, EmptyCard, Loading, PageTitle, birr, dateOnly, errorText, fmt, greeting, longDate, shortDate, time, todayInAddis,
   ConfirmButton, Conversation, ThreadList, flagLabel,
 } from './PatientPortal';
 import {
-  Allergy, Bill, ComponentInput, Condition, LabResult, Proxy, ProxyRelationship, Medication, RefillRequest, Severity, ThreadSummary, portalApi,
+  Allergy, Bill, ComponentInput, Condition, LabResult, PaymentRecord, Proxy, ProxyRelationship, Medication, RefillRequest, Severity, ThreadSummary, portalApi,
 } from './portalApi';
 import './portal.css';
 
@@ -22,7 +23,7 @@ interface ClinicPatient {
   id: string; givenName: string; familyName: string; dateOfBirth: string; nationalId: string | null;
   phoneNumber: string | null; ownerProviderId: string | null; accountLinked: boolean;
 }
-type Page = 'today' | 'inbox' | 'patients' | 'chart' | 'register' | 'schedule' | 'staff' | 'applications' | 'facilities' | 'security';
+type Page = 'today' | 'inbox' | 'patients' | 'chart' | 'register' | 'schedule' | 'staff' | 'applications' | 'facilities' | 'identity' | 'security';
 const name = (p: ClinicPatient) => `${p.givenName} ${p.familyName}`;
 const initials = (p: ClinicPatient) => `${p.givenName[0] ?? ''}${p.familyName[0] ?? ''}`;
 const age = (dob: string) => {
@@ -76,7 +77,8 @@ export function ClinicPortal({ session, onSignOut }: { session: Session; onSignO
   }, [isAdmin, isProvider, version]);
 
   const nav: { id: Page; label: string; icon: IconName }[] = isAdmin
-    ? [{ id: 'applications', label: 'Applications', icon: 'clipboard' }, { id: 'facilities', label: 'Facilities', icon: 'home' }]
+    ? [{ id: 'applications', label: 'Applications', icon: 'clipboard' }, { id: 'facilities', label: 'Facilities', icon: 'home' },
+      { id: 'identity', label: 'Duplicates', icon: 'users' }]
     : [{ id: 'today', label: 'Today', icon: 'today' }, ...(isProvider ? [{ id: 'inbox' as Page, label: 'In Basket', icon: 'messages' as IconName }] : []),
       { id: 'patients', label: 'Patients', icon: 'users' },
       { id: 'schedule', label: 'Schedule', icon: 'visits' }, ...(isProvider ? [{ id: 'staff' as Page, label: 'Staff', icon: 'profile' as IconName }] : [])];
@@ -115,7 +117,8 @@ export function ClinicPortal({ session, onSignOut }: { session: Session; onSignO
       {page === 'security' ? <div>
         <div className="page-title"><span className="page-icon"><Icon name="shield" size={26} /></span><h1>Sign-in security</h1></div>
         <p className="muted">Signed in as {session.email}</p><TwoStepSettings notify={notify} /></div>
-        : isAdmin ? (page === 'facilities' ? <AdminFacilities notify={notify} /> : <Applications notify={notify} />) : !patients ? (!error && <Loading />) : <>
+        : isAdmin ? (page === 'facilities' ? <AdminFacilities notify={notify} /> : page === 'identity' ? <AdminIdentity notify={notify} />
+          : <Applications notify={notify} />) : !patients ? (!error && <Loading />) : <>
         {page === 'today' && <Today who={who} me={me} patients={patients} isProvider={isProvider} openChart={openChart} go={go} />}
         {page === 'inbox' && isProvider && <Inbox patients={patients} openChart={openChart} notify={notify} />}
         {page === 'patients' && <Patients patients={patients} isProvider={isProvider} openChart={openChart} go={go} />}
@@ -661,6 +664,7 @@ function ResultForm({ patientId, onSaved, onCancel }: { patientId: string; onSav
 
 function Billing({ patientId, notify }: { patientId: string; notify: (t: string) => void }) {
   const [bills, setBills] = useState<Bill[] | null>(null);
+  const [payments, setPayments] = useState<PaymentRecord[]>([]);
   const [version, setVersion] = useState(0);
   const [voiding, setVoiding] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -669,8 +673,10 @@ function Billing({ patientId, notify }: { patientId: string; notify: (t: string)
     const controller = new AbortController();
     portalApi.bills(patientId, controller.signal).then(setBills)
       .catch((failure: unknown) => { if (!controller.signal.aborted) setError(errorText(failure)); });
+    portalApi.payments(patientId, controller.signal).then(setPayments).catch(() => setPayments([]));
     return () => controller.abort();
   }, [patientId, version]);
+  const review = payments.filter((p) => p.needsReview);
   const today = todayInAddis();
   const inDays = (days: number) => { const d = new Date(`${today}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + days); return d.toISOString().slice(0, 10); };
   const act = async (work: () => Promise<unknown>, text: string, after?: () => void) => {
@@ -680,6 +686,22 @@ function Billing({ patientId, notify }: { patientId: string; notify: (t: string)
   const due = (bills ?? []).filter((b) => b.status === 'DUE').reduce((sum, b) => sum + b.amountEtb, 0);
 
   return <div className="summary-grid">
+    {review.length > 0 && <section className="card wide-card warn-card" data-testid="payments-review"><h2>Payments to check</h2>
+      <p className="muted">The payment provider confirmed these, but they should not have been taken. Refund each one in the payment
+        provider's dashboard, then record the refund reference here.</p>
+      <ul className="rows">{review.map((p) => <li key={p.txRef} className="bill-row">
+        <span><strong>{birr.format(p.amountEtb)} · {p.billDescription}</strong>
+          <span className="muted">{p.reviewReason}</span>
+          <span className="muted">Reference {p.txRef} · started {shortDate(p.createdAt)}</span></span>
+        <form className="form inline-form" onSubmit={(event) => { event.preventDefault(); const f = new FormData(event.currentTarget);
+          void act(() => portalApi.recordRefund(patientId, p.txRef, String(f.get('reference')).trim(), String(f.get('note') ?? '').trim()), 'Refund recorded.'); }}>
+          <div className="two-col"><div><label htmlFor={`rf-${p.txRef}`}>Refund reference</label>
+            <input id={`rf-${p.txRef}`} name="reference" required maxLength={100} disabled={busy} /></div>
+            <div><label htmlFor={`rfn-${p.txRef}`}>Note <span className="muted inline">optional</span></label>
+            <input id={`rfn-${p.txRef}`} name="note" maxLength={200} disabled={busy} /></div></div>
+          <div className="actions"><button className="button primary" disabled={busy}>Record refund</button></div>
+        </form></li>)}</ul>
+    </section>}
     <section className="card"><h2>New bill</h2>
       <form className="form" onSubmit={(event) => { event.preventDefault(); const form = event.currentTarget; const f = new FormData(form);
         void act(() => portalApi.createBill(patientId, { description: String(f.get('description')).trim(), serviceDate: String(f.get('service')),

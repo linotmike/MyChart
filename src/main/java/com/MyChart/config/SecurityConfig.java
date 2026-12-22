@@ -71,7 +71,7 @@ public class SecurityConfig {
 
         // API documentation (Swagger UI) is open on a developer's machine only. Production turns springdoc off.
         boolean apiDocs = environment.acceptsProfiles(Profiles.of("local"));
-        if (environment.acceptsProfiles(Profiles.of("local | prod"))) {
+        if (environment.acceptsProfiles(Profiles.of("local | staging | prod"))) {
             http.authorizeHttpRequests(access -> access
                             .requestMatchers(request -> apiDocs && "GET".equals(request.getMethod())
                                     && isApiDocs(request.getRequestURI().substring(request.getContextPath().length())))

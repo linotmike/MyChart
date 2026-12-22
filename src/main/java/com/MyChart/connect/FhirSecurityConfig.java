@@ -28,7 +28,7 @@ import java.util.Map;
  * no CSRF (there is no browser), and every request carries the facility's key as a Bearer token.
  */
 @Configuration
-@Profile({"local", "prod"})
+@Profile({"local", "staging", "prod"})
 public class FhirSecurityConfig {
 
     @Bean

@@ -17,7 +17,7 @@ import java.util.Map;
 /** FHIR R4 endpoint for connected EMRs. See docs/CONNECTING.md. */
 @RestController
 @RequestMapping("/fhir/r4")
-@Profile({"local", "prod"})
+@Profile({"local", "staging", "prod"})
 public class FhirController {
     static final MediaType FHIR_JSON = MediaType.parseMediaType("application/fhir+json");
     private final FhirImportService imports;

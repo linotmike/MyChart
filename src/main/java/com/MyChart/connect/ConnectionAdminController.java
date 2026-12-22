@@ -19,7 +19,7 @@ import java.util.UUID;
 /** Platform administrators connect a facility's own EMR: where its record lives, and the keys its EMR uses. */
 @RestController
 @RequestMapping("/api/v1/admin/facilities/{facilityId}")
-@Profile({"local", "prod"})
+@Profile({"local", "staging", "prod"})
 public class ConnectionAdminController {
     public record ConnectionRequest(@NotNull RecordSystem recordSystem, @Size(max = 80) String externalSystemName,
                                     boolean autoReleaseResults) {}

@@ -43,6 +43,25 @@ JDBC) and `MYCHART_JOBS_ENABLED=true` on only one instance.
 The app refuses to start in production with unsafe settings. The log names the setting, for example:
 sandbox payments, a non-https address, or missing email.
 
+## Staging
+
+A staging server is set up exactly like production (this runbook), with `MYCHART_PROFILE=staging` in `deploy/.env`.
+It has the same security settings as production, and also allows what production refuses, so complete journeys can be
+tested end to end: the payment sandbox (`MYCHART_PAYMENTS_PROVIDER=sandbox`), Chapa test keys, and the synthetic demo
+clinic (`MYCHART_DEMO_SEED=true`). **Never put real patient data on staging.** Use its own database, keys and email
+sender, never production's.
+
+## Database accounts
+
+MyChart uses three PostgreSQL accounts. The superuser (only for setup), the **owner** (owns the tables, runs
+migrations and backups) and the **app** account (what the running app uses: read and write rows, nothing else).
+Because the app account does not own the tables, it cannot remove the triggers that make the access log and payment
+history append-only. A new server gets all three from `deploy/db-init/` on first start.
+
+A server set up before this change has the app connecting as the superuser. To separate them, once, with the app
+stopped: run `deploy/db-separate-roles.sql` as the superuser (instructions at the top of the file), set the
+`MYCHART_DB_*` variables as in `.env.example`, and start the app.
+
 ## 3. Settings
 
 All settings are environment variables in `deploy/.env`.
@@ -51,7 +70,9 @@ All settings are environment variables in `deploy/.env`.
 |---|---|---|
 | `MYCHART_DOMAIN` | yes | Host name for the HTTPS certificate, such as `mychart.example.et` |
 | `MYCHART_FRONTEND_URL` | yes | `https://` + domain. Used in email links |
-| `MYCHART_DB_USER`, `MYCHART_DB_PASSWORD` | yes | Database login (the compose file creates the database) |
+| `MYCHART_DB_SUPERUSER`, `MYCHART_DB_SUPERUSER_PASSWORD` | yes | PostgreSQL superuser. Used only on first start to create the database and the two accounts below |
+| `MYCHART_DB_OWNER_USER`, `MYCHART_DB_OWNER_PASSWORD` | yes | Owns the tables. Runs migrations at startup, and backups |
+| `MYCHART_DB_APP_USER`, `MYCHART_DB_APP_PASSWORD` | yes | What the running app uses: read and write rows only. It cannot change tables or the append-only audit and payment logs |
 | `MYCHART_SMTP_HOST`, `MYCHART_SMTP_PORT`, `MYCHART_SMTP_USERNAME`, `MYCHART_SMTP_PASSWORD`, `MYCHART_MAIL_FROM` | yes | Outgoing email. STARTTLS is required |
 | `MYCHART_PAYMENTS_PROVIDER` | yes | Must be `chapa` in production |
 | `CHAPA_SECRET_KEY`, `CHAPA_WEBHOOK_SECRET` | yes | From the Chapa dashboard. A `CHASECK_TEST-` key works for a staging server |
@@ -93,16 +114,16 @@ restrict who can read them.
 Manual backup:
 
 ```bash
-docker compose exec -T db pg_dump -U "$MYCHART_DB_USER" --format=custom mychart > backups/manual-$(date -u +%Y%m%d-%H%M).dump
+docker compose exec -T db pg_dump -U "$MYCHART_DB_OWNER_USER" --format=custom mychart > backups/manual-$(date -u +%Y%m%d-%H%M).dump
 ```
 
 Restore (replaces all current data):
 
 ```bash
 docker compose stop app
-docker compose exec -T db dropdb -U "$MYCHART_DB_USER" mychart
-docker compose exec -T db createdb -U "$MYCHART_DB_USER" mychart
-docker compose exec -T db pg_restore -U "$MYCHART_DB_USER" -d mychart --no-owner < backups/<file>.dump
+docker compose exec -T db dropdb -U "$MYCHART_DB_SUPERUSER" mychart
+docker compose exec -T db createdb -U "$MYCHART_DB_SUPERUSER" -O "$MYCHART_DB_OWNER_USER" mychart
+docker compose exec -T db pg_restore -U "$MYCHART_DB_OWNER_USER" -d mychart --no-owner < backups/<file>.dump
 docker compose start app
 ```
 
