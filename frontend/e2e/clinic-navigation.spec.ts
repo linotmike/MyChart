@@ -1,0 +1,191 @@
+import { expect, test } from '@playwright/test';
+import type { Page as BrowserPage } from '@playwright/test';
+import type { Patient, Provider, ReviewItem } from '../src/api';
+
+const doctors: Provider[] = [{ id: 'doctor-a', displayName: 'Doctor A' }, { id: 'doctor-b', displayName: 'Doctor B' }];
+const patient = (id: string, providerId = 'doctor-a'): Patient => ({
+  id, givenName: id, familyName: 'Synthetic', dateOfBirth: '1990-01-01',
+  nationalId: id === 'Patient12' ? '123456789012' : null, phoneNumber: null,
+  ownerProviderId: providerId, accountLinked: false,
+});
+
+async function clinic(page: BrowserPage, staff = false, organizationAdmin = false) {
+  const patients = Array.from({ length: 12 }, (_, i) => patient(`Patient${String(i + 1).padStart(2, '0')}`));
+  patients.push(patient('SecondClinic', 'doctor-b'));
+  const requests: string[] = [];
+  const flags: ReviewItem[] = [{
+    id: 'flag-b', patientId: 'SecondClinic', patientName: 'SecondClinic Synthetic', providerId: 'doctor-b',
+    appointmentId: null, priority: 'HIGH', summary: 'Doctor B follow-up', details: 'Synthetic staff context',
+    createdAt: '2026-12-21T08:00:00Z', createdBy: 'staff@example.test', reviewedAt: null, reviewedBy: null,
+  }];
+  let denyChart = false;
+  let denyFlag = false;
+  await page.route('**/api/v1/**', async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const path = url.pathname;
+    requests.push(`${request.method()} ${path}${url.search}`);
+    const json = (body: unknown, status = 200) => route.fulfill({ status, json: body });
+    if (path === '/api/v1/auth/me') return json({ email: 'clinic@example.test', roles: [staff ? 'ROLE_STAFF' : 'ROLE_PROVIDER'] });
+    if (path === '/api/v1/auth/csrf') return json({ headerName: 'X-CSRF-TOKEN', token: 'synthetic' });
+    if (path === '/api/v1/access/context') return json({ providers: staff ? doctors : [doctors[0]] });
+    if (path === '/api/v1/providers') return json(doctors);
+    if (path === '/api/v1/organizations/mine') return json(organizationAdmin
+      ? [{ organizationId: 'org-a', organizationName: 'Synthetic Organization', role: 'ADMIN' }] : []);
+    if (path === '/api/v1/organizations/org-a') return json({
+      id: 'org-a', name: 'Synthetic Organization', kind: 'CLINIC', status: 'ACTIVE', facilities: [],
+    });
+    if (path === '/api/v1/organizations/org-a/members') return json([]);
+    if (path === '/api/v1/auth/two-step') return json({ enabled: false, required: false, recoveryCodesRemaining: 0 });
+    if (path === '/api/v1/inbox/refill-requests' || path === '/api/v1/messages/threads') return json([]);
+    if (path === '/api/v1/patients') {
+      if (request.method() === 'POST') {
+        const created = { ...patient('Registered'), ...request.postDataJSON(), id: 'Registered' };
+        patients.push(created);
+        return json(created, 201);
+      }
+      const providerId = url.searchParams.get('providerId');
+      const query = (url.searchParams.get('q') ?? '').toLowerCase().replace(/[\s-]/g, '');
+      const visible = patients.filter((p) => (!providerId || p.ownerProviderId === providerId)
+        && `${p.givenName}${p.familyName}${p.nationalId ?? ''}`.toLowerCase().includes(query));
+      const index = Number(url.searchParams.get('page') ?? 0);
+      return json({ content: visible.slice(index * 10, (index + 1) * 10), page: index, size: 10,
+        totalElements: visible.length, totalPages: Math.ceil(visible.length / 10) });
+    }
+    const chart = /^\/api\/v1\/patients\/([^/]+)$/.exec(path);
+    if (chart) {
+      if (denyChart) return json({ detail: 'Access denied' }, 403);
+      const found = patients.find((p) => p.id === chart[1]);
+      return found ? json(found) : json({ detail: 'Patient not found' }, 404);
+    }
+    if (/\/patients\/[^/]+\/encounters$/.test(path)) return json({ content: [], totalElements: 0, totalPages: 0, page: 0, size: 10 });
+    if (/\/patients\/[^/]+\/appointments$/.test(path) || path === '/api/v1/access/staff') return json([]);
+    if (/\/access\/patients\/[^/]+\/(providers|booking-providers)$/.test(path)) {
+      const id = path.split('/')[5];
+      return json(doctors.filter((d) => d.id === patients.find((p) => p.id === id)?.ownerProviderId));
+    }
+    const createFlag = /^\/api\/v1\/dashboard\/providers\/([^/]+)\/patients\/([^/]+)\/review-items$/.exec(path);
+    if (createFlag) {
+      if (denyFlag) return json({ detail: 'Assignment revoked' }, 403);
+      const body = request.postDataJSON();
+      flags.push({ ...flags[0], ...body, id: 'new-flag', providerId: createFlag[1], patientId: createFlag[2],
+        patientName: `${createFlag[2]} Synthetic`, reviewedAt: null });
+      return route.fulfill({ status: 201, json: flags.at(-1) });
+    }
+    const complete = /^\/api\/v1\/dashboard\/review-items\/([^/]+)\/review$/.exec(path);
+    if (complete) {
+      const item = flags.find((f) => f.id === complete[1]);
+      if (!item) return json({ detail: 'Item not found' }, 404);
+      item.reviewedAt = '2026-12-21T09:00:00Z'; item.reviewedBy = 'staff@example.test';
+      return json(item);
+    }
+    const dashboard = /^\/api\/v1\/dashboard\/providers\/([^/]+)(\/review-items)?$/.exec(path);
+    if (dashboard) {
+      if (dashboard[2]) {
+        const reviewed = url.searchParams.get('reviewed') === 'true';
+        const content = flags.filter((f) => f.providerId === dashboard[1] && Boolean(f.reviewedAt) === reviewed
+          && (url.searchParams.get('highOnly') !== 'true' || f.priority === 'HIGH'));
+        return json({ content, page: 0, size: 10, totalElements: content.length, totalPages: content.length ? 1 : 0 });
+      }
+      const id = dashboard[1] === 'doctor-a' ? 'Patient12' : 'SecondClinic';
+      return json({ date: '2026-12-21', timeZone: 'Africa/Addis_Ababa', upcomingThrough: '2027-01-20',
+        changesSince: '2026-12-14T08:00:00Z', upcoming: [], recentChanges: [],
+        today: [{ appointment: { id: `visit-${id}`, patientId: id, providerId: dashboard[1],
+          startsAt: '2026-12-21T08:00:00Z', endsAt: '2026-12-21T08:30:00Z', status: 'SCHEDULED', source: 'Synthetic EMR' },
+          patientName: `${id} Synthetic`, lastChangedAt: null, lastChange: null }] });
+    }
+    return json({ detail: `Unexpected test request: ${path}` }, 500);
+  });
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: "Today's schedule" })).toBeVisible();
+  return { requests, denyChart: () => { denyChart = true; }, allowChart: () => { denyChart = false; },
+    denyFlag: () => { denyFlag = true; }, allowFlag: () => { denyFlag = false; } };
+}
+
+test('clinic charts, pagination and search work beyond the first ten patients', async ({ page }) => {
+  const app = await clinic(page);
+  await expect(page.locator('.schedule-list').getByText('From Synthetic EMR', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: /Patient12 Synthetic/ }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Patient12 Synthetic');
+  expect(app.requests).toContain('GET /api/v1/patients/Patient12');
+  await page.getByRole('button', { name: 'Back to patients', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Next patients' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: /Patient12 Synthetic/ })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Next patients' }).click();
+  await expect(page.getByRole('button', { name: /Patient12 Synthetic/ })).toBeVisible();
+  await page.getByRole('searchbox').fill('1234 5678 9012');
+  await expect(page.getByRole('button', { name: /Patient12 Synthetic/ })).toBeVisible();
+  await expect(page.getByText('1 patients · Page 1 of 1', { exact: true })).toBeVisible();
+  expect(app.requests.some((r) => r.includes('q=1234+5678+9012'))).toBe(true);
+  await page.getByRole('button', { name: /Patient12 Synthetic/ }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Patient12 Synthetic');
+  await page.getByRole('link', { name: 'In Basket', exact: true }).first().click();
+  await page.getByRole('tab', { name: 'Patient messages', exact: true }).click();
+  await page.getByRole('button', { name: 'New message', exact: true }).click();
+  await page.getByRole('searchbox').fill('Patient12');
+  await expect(page.getByRole('combobox', { name: 'Patient', exact: true })).toContainText('Patient12 Synthetic');
+  await page.getByRole('combobox', { name: 'Patient', exact: true }).selectOption('Patient12');
+  await expect(page.getByRole('combobox', { name: 'Patient', exact: true })).toHaveValue('Patient12');
+});
+
+test('a newly registered patient opens directly instead of relying on the cached list', async ({ page }) => {
+  await clinic(page);
+  await page.getByRole('button', { name: 'Register a patient', exact: true }).click();
+  await page.getByLabel('First name').fill('New');
+  await page.getByLabel("Father's name").fill('Patient');
+  await page.getByLabel('Date of birth', { exact: true }).fill('1990-01-01');
+  await page.getByRole('button', { name: 'Register patient', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('New Patient');
+});
+
+test('staff switch doctors and can flag and complete review for the selected doctor', async ({ page }) => {
+  const app = await clinic(page, true);
+  await page.getByRole('combobox', { name: 'Clinic doctor' }).selectOption('doctor-b');
+  await expect(page.locator('.schedule-list').getByRole('button', { name: /SecondClinic Synthetic/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Patient12 Synthetic/ })).toHaveCount(0);
+  await page.getByRole('link', { name: 'Patients', exact: true }).first().click();
+  await expect(page.getByText('1 patients · Page 1 of 1', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: /SecondClinic Synthetic/ }).click();
+  await page.getByRole('tab', { name: 'Flag for review' }).click();
+  await expect(page.getByRole('heading', { name: 'Flag for Doctor B' })).toBeVisible();
+  app.denyFlag();
+  await page.getByLabel('Priority', { exact: true }).selectOption('HIGH');
+  await page.getByLabel('Summary', { exact: true }).fill('New staff follow-up');
+  await page.getByRole('button', { name: 'Flag item', exact: true }).click();
+  await expect(page.getByRole('alert')).toHaveText('Assignment revoked');
+  await expect(page.getByLabel('Summary', { exact: true })).toHaveValue('New staff follow-up');
+  app.allowFlag();
+  await page.getByRole('button', { name: 'Flag item', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('Item flagged for review.');
+  await page.getByRole('link', { name: 'In Basket', exact: true }).first().click();
+  await expect(page.getByText('New staff follow-up', { exact: false })).toBeVisible();
+  const existing = page.getByRole('listitem').filter({ hasText: 'Doctor B follow-up' });
+  await existing.getByRole('button', { name: 'Mark reviewed' }).click();
+  await page.getByLabel('Review queue', { exact: true }).selectOption('reviewed');
+  await expect(page.getByText('Reviewed by staff@example.test', { exact: false })).toBeVisible();
+  expect(app.requests).toContain('POST /api/v1/dashboard/providers/doctor-b/patients/SecondClinic/review-items');
+  expect(app.requests.some((r) => r.includes('providerId=doctor-b'))).toBe(true);
+});
+
+test('denied chart lookup shows an error and can be retried', async ({ page }) => {
+  const app = await clinic(page);
+  app.denyChart();
+  await page.getByRole('button', { name: /Patient12 Synthetic/ }).click();
+  await expect(page.getByRole('alert')).toContainText('Access denied');
+  await expect(page.getByRole('heading', { name: 'Patient12 Synthetic' })).toHaveCount(0);
+  app.allowChart();
+  await page.getByRole('button', { name: 'Try again', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Patient12 Synthetic');
+});
+
+test('clinic organization and sign-in security remain accessible alongside the dashboard', async ({ page }) => {
+  await clinic(page, false, true);
+  await page.getByRole('link', { name: 'Organization', exact: true }).first().click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Synthetic Organization');
+  await page.getByRole('button', { name: 'Menu', exact: true }).click();
+  await page.getByRole('link', { name: 'Sign-in security', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Sign-in security', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Turn on two-step sign-in', exact: true })).toBeVisible();
+  await page.getByRole('link', { name: 'Today', exact: true }).first().click();
+  await expect(page.getByRole('heading', { name: "Today's schedule" })).toBeVisible();
+});

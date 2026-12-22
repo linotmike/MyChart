@@ -127,6 +127,7 @@ public class SecurityConfig {
                             .requestMatchers(HttpMethod.POST, "/api/v1/auth/two-step/disable",
                                     "/api/v1/auth/two-step/recovery-codes")
                                 .hasAnyRole("PATIENT", "PROVIDER", "STAFF", "PLATFORM_ADMIN")
+                            .requestMatchers("/api/v1/dashboard/**").hasAnyRole("PROVIDER", "STAFF")
                             .requestMatchers("/api/v1/auth/me").authenticated()
                             .anyRequest().denyAll())
                     // The payment provider cannot send our CSRF token. The webhook changes nothing on its own:

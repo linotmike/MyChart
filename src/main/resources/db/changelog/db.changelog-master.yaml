@@ -41,3 +41,5 @@ databaseChangeLog:
       file: db/changelog/db.changelog-identity-review.yaml
   - include:
       file: db/changelog/db.changelog-organizations.yaml
+  - include:
+      file: db/changelog/db.changelog-doctor-dashboard.yaml

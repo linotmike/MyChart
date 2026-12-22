@@ -30,6 +30,23 @@ public interface PatientRepository extends JpaRepository<Patient, UUID> {
     @Query("select p from Patient p where " + VISIBILITY)
     Page<Patient> findVisible(@Param("accountId") UUID accountId, Pageable pageable);
 
+    @Query("""
+            select p from Patient p where (
+            """ + VISIBILITY + """
+            ) and (:search = '' or
+              locate(:search, lower(replace(replace(concat(p.givenName, p.familyName), ' ', ''), '-', ''))) > 0
+              or locate(:search, p.nationalId) > 0 or locate(:phoneSearch, p.phoneNumber) > 0)
+            and (:providerId is null or (
+              (p.owner.id = :providerId or exists
+                (select g.id from PatientProviderGrant g where g.patient = p and g.provider.id = :providerId))
+              and (:staffOnly = false or exists
+                (select a.id from StaffAssignment a where a.patient = p
+                  and a.provider.id = :providerId and a.staff.id = :accountId))))
+            """)
+    Page<Patient> searchVisible(@Param("accountId") UUID accountId, @Param("search") String search,
+            @Param("phoneSearch") String phoneSearch, @Param("providerId") UUID providerId,
+            @Param("staffOnly") boolean staffOnly, Pageable pageable);
+
     @Query("select count(p) > 0 from Patient p where p.id = :patientId and (" + VISIBILITY + ")")
     boolean existsVisible(@Param("patientId") UUID patientId, @Param("accountId") UUID accountId);
 

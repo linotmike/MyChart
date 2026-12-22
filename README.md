@@ -247,6 +247,43 @@ paginated. Weekly scheduling and slot dates use Africa/Addis_Ababa; timestamps
 and time-off/encounter inputs are explicitly labelled with the device timezone.
 Care-team messaging is a separate future milestone.
 
+### Staff-assisted doctor review dashboard
+
+The clinic **Today** page shows the selected doctor's appointments for the Addis
+Ababa calendar day, upcoming appointments through 30 days, and each appointment's
+latest cancellation/reschedule in the last seven days. Earlier change history is
+not stored in this dashboard. Staff with multiple memberships can choose **Clinic
+doctor**; appointments and review queues remain scoped to that doctor and the
+staff member's patient assignments.
+
+**Flag for review** in a patient's chart creates a manual Normal/High priority
+item, optionally linked to an appointment for that patient and doctor. The shared
+queue appears on Today and in **In Basket** (the **Flagged items** tab for doctors).
+Doctors and appropriately assigned staff can mark items reviewed; repeated review
+returns HTTP 409. Manual priorities do not make clinical decisions or grant access.
+Revoked patient/provider or staff assignments remove items from the caller's queue.
+Dashboard reads and review creation/completion are audited. These endpoints are
+available under `local`, `staging`, and `prod`, never to patients or platform administrators.
+Connected appointment source labels remain visible; imported appointments retain
+their existing read-only behavior. Identity-review links and undo operations move
+manual review items with the patient's other records:
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /api/v1/dashboard/providers/{providerId}` | Scoped appointment overview |
+| `GET /api/v1/dashboard/providers/{providerId}/review-items?reviewed=false&highOnly=false&page=0&size=10` | Priority-ordered review queue |
+| `POST /api/v1/dashboard/providers/{providerId}/patients/{patientId}/review-items` | Create item: `priority`, `summary` (1-240 characters), optional `details` (up to 1000) and `appointmentId` |
+| `POST /api/v1/dashboard/review-items/{itemId}/review` | Mark reviewed with the caller and timestamp |
+
+Clinic patient navigation uses server-side pagination and search, not a cached
+first page. `GET /api/v1/patients?page=0&size=10&q=...&providerId=...` searches
+visible names, Fayda IDs and phone numbers (including local `09`/`07` notation).
+`q` is at most 120 characters; `providerId` is optional and requires permission to
+manage that doctor. Staff results for a selected doctor require a patient-specific
+assignment to that doctor. Charts and newly registered patients are fetched by
+ID independently of the list page. Message recipient selection is also paginated
+and searchable.
+
 ## Related project reviewed
 
 The separate `a_java_apps/cms` codebase is a home-services booking marketplace, not a medical system. Its appointment scheduling and availability patterns may be useful references, but its customer/business model, database setup, authentication approach, and domain entities should not be copied directly into MyChart. Adapt the appointment lifecycle to clinic/provider workflows and review security, privacy, and local operational requirements before adding real patient data.
@@ -560,6 +597,22 @@ single-use and credential checks, transactional rollback, patient isolation,
 provider sharing/revocation, explicit staff assignments, read-only roles, and
 booking/rescheduling collisions. The appointment-flow test now includes real
 security filters, CSRF, and a linked provider account.
+
+Dashboard/navigation regression checks:
+
+```powershell
+.\mvnw.cmd test '-Dtest=ClinicalAccessIntegrationTest,AccountMigrationTest,ProductionProfileTest,LocalApiDocsTest'
+```
+
+The browser navigation checks use synthetic mocked API responses and the real
+clinic UI. Start `npm run dev` in `frontend`, then in another frontend terminal:
+
+```powershell
+npm run e2e -- clinic-navigation.spec.ts
+```
+
+Set `E2E_BASE_URL` if Vite uses a port other than 5173. Install the Playwright Chromium browser with
+`npx playwright install chromium` if it is missing.
 
 Continuous integration (`.github/workflows/ci.yml`) runs the full backend suite
 against a disposable PostgreSQL 16 database and type-checks/builds the frontend on

@@ -35,7 +35,7 @@ public class IdentityReviewService {
     /** Tables whose rows belong to one patient and can move with a link. */
     private static final List<String> MOVABLE = List.of("conditions", "allergies", "medications", "lab_results", "encounters",
             "appointments", "patient_identifiers", "facility_requests", "refill_requests", "patient_provider_grants",
-            "staff_assignments", "sms_messages");
+            "staff_assignments", "sms_messages", "doctor_review_items");
     /** Their presence on the newer record means it is in active use and needs more than this tool. */
     private static final List<String> BLOCKING = List.of("bills", "message_threads", "patient_proxies");
 
