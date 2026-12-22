@@ -23,7 +23,7 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/v1/auth/two-step")
-@Profile({"local", "prod"})
+@Profile({"local", "staging", "prod"})
 public class TwoStepController {
     public record CodeRequest(@NotBlank @Size(max = 20) String code) {}
 

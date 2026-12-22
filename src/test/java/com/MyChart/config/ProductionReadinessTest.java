@@ -69,4 +69,21 @@ class ProductionReadinessTest {
         settings.remove("mychart.two-step.key");
         assertTrue(ProductionReadiness.problems(settings::get, new ArrayList<>()).get(0).contains("openssl"));
     }
+
+    @Test
+    void stagingAllowsTheSandboxAndDemoClinicThatProductionRefuses() {
+        Map<String, String> settings = ready();
+        settings.put("mychart.payments.provider", "sandbox");
+        settings.put("mychart.demo.seed", "true");
+        List<String> prodProblems = ProductionReadiness.problems(settings::get, new ArrayList<>(), false);
+        assertEquals(2, prodProblems.size());
+        assertTrue(prodProblems.get(1).contains("MYCHART_DEMO_SEED"));
+        List<String> warnings = new ArrayList<>();
+        assertEquals(List.of(), ProductionReadiness.problems(settings::get, warnings, true));
+        assertEquals(2, warnings.size());
+        // Everything else is as strict as production.
+        settings.put("mychart.frontend-url", "http://staging.example.et");
+        settings.remove("mychart.two-step.key");
+        assertEquals(2, ProductionReadiness.problems(settings::get, new ArrayList<>(), true).size());
+    }
 }

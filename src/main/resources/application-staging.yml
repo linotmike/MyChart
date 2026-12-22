@@ -1,0 +1,37 @@
+# Staging: production-like, for end-to-end testing with synthetic data only. Same security as production; the payment
+# sandbox, Chapa test keys and the demo clinic are allowed (see ProductionReadiness). Never put real patient data here.
+spring:
+  datasource:
+    url: ${MYCHART_DB_URL}
+    username: ${MYCHART_DB_USER}
+    password: ${MYCHART_DB_PASSWORD}
+    hikari:
+      maximum-pool-size: ${MYCHART_DB_POOL_SIZE:10}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    show-sql: false
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+
+server:
+  port: 8080
+  forward-headers-strategy: native
+  shutdown: graceful
+
+mychart:
+  two-step:
+    required-roles: ${MYCHART_TWO_STEP_REQUIRED_ROLES:PROVIDER,STAFF,PLATFORM_ADMIN}
+
+logging:
+  level:
+    root: WARN
+    com.MyChart: INFO
+
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false

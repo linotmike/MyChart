@@ -28,7 +28,8 @@ services:
         condition: service_healthy
     env_file: .env
     environment:
-      SPRING_PROFILES_ACTIVE: prod
+      # prod, or staging for a production-like test server with synthetic data
+      SPRING_PROFILES_ACTIVE: ${MYCHART_PROFILE:-prod}
       MYCHART_DB_URL: jdbc:postgresql://db:5432/mychart
     expose:
       - "8080"

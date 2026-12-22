@@ -69,7 +69,7 @@ import java.util.function.Supplier;
  * data passes the same checks and leaves the same access log as real use.</p>
  */
 @Component
-@Profile("local")
+@Profile({"local", "staging"})
 @ConditionalOnProperty(name = "mychart.demo.seed", havingValue = "true")
 public class DemoDataSeeder implements ApplicationRunner {
 

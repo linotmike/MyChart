@@ -31,7 +31,7 @@ public class SecretBox {
     public SecretBox(@Value("${mychart.two-step.key:}") String configured, Environment environment) {
         String encoded = configured;
         if (encoded.isBlank()) {
-            if (environment.acceptsProfiles(Profiles.of("prod"))) {
+            if (environment.acceptsProfiles(Profiles.of("prod | staging"))) {
                 throw new IllegalStateException("Set MYCHART_TWO_STEP_KEY");
             }
             logger.warn("Using the built-in development key for two-step secrets. Set MYCHART_TWO_STEP_KEY in production.");

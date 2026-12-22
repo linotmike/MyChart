@@ -20,7 +20,7 @@ import java.util.List;
  * in the log, not a database or mail error.
  */
 @Component
-@Profile("prod")
+@Profile({"prod", "staging"})
 public class ProductionReadiness implements BeanFactoryPostProcessor, EnvironmentAware {
     private static final Logger logger = LoggerFactory.getLogger(ProductionReadiness.class);
     private Environment environment;
@@ -33,10 +33,12 @@ public class ProductionReadiness implements BeanFactoryPostProcessor, Environmen
     @Override
     public void postProcessBeanFactory(ConfigurableListableBeanFactory beanFactory) {
         List<String> warnings = new ArrayList<>();
-        List<String> problems = problems(environment::getProperty, warnings);
-        warnings.forEach(warning -> logger.warn("Production setting: {}", warning));
+        boolean staging = environment.acceptsProfiles(org.springframework.core.env.Profiles.of("staging"));
+        List<String> problems = problems(environment::getProperty, warnings, staging);
+        String where = staging ? "staging" : "production";
+        warnings.forEach(warning -> logger.warn("{} setting: {}", where, warning));
         if (!problems.isEmpty()) {
-            throw new IllegalStateException("MyChart cannot start in production:\n - " + String.join("\n - ", problems));
+            throw new IllegalStateException("MyChart cannot start in " + where + ":\n - " + String.join("\n - ", problems));
         }
     }
 
@@ -46,9 +48,19 @@ public class ProductionReadiness implements BeanFactoryPostProcessor, Environmen
 
     /** Settings that must be fixed before starting. Settings worth a second look are added to {@code warnings}. */
     static List<String> problems(Settings settings, List<String> warnings) {
+        return problems(settings, warnings, false);
+    }
+
+    /**
+     * Staging is production-like, for end-to-end testing with synthetic data: the same security settings, but the
+     * payment sandbox, Chapa test keys and the demo clinic are allowed. Production refuses all three.
+     */
+    static List<String> problems(Settings settings, List<String> warnings, boolean staging) {
         List<String> problems = new ArrayList<>();
         String payments = value(settings, "mychart.payments.provider");
-        if (!payments.equalsIgnoreCase("chapa")) {
+        if (staging && payments.equalsIgnoreCase("sandbox")) {
+            warnings.add("Payments use the sandbox: bills can be marked paid without real money. Staging only.");
+        } else if (!payments.equalsIgnoreCase("chapa")) {
             problems.add("Set MYCHART_PAYMENTS_PROVIDER=chapa. The payment sandbox lets anyone mark a bill paid.");
         } else {
             if (value(settings, "mychart.payments.chapa.secret-key").isBlank()) problems.add("Set CHAPA_SECRET_KEY.");
@@ -58,6 +70,10 @@ public class ProductionReadiness implements BeanFactoryPostProcessor, Environmen
             if (value(settings, "mychart.payments.chapa.secret-key").startsWith("CHASECK_TEST")) {
                 warnings.add("CHAPA_SECRET_KEY is a Chapa test key: no real money will move.");
             }
+        }
+        if (value(settings, "mychart.demo.seed").equalsIgnoreCase("true")) {
+            if (staging) warnings.add("MYCHART_DEMO_SEED is on: the synthetic demo clinic is loaded.");
+            else problems.add("Turn off MYCHART_DEMO_SEED. The demo clinic has published passwords.");
         }
         if (!value(settings, "mychart.frontend-url").startsWith("https://")) {
             problems.add("Set MYCHART_FRONTEND_URL to the https:// address patients use.");
