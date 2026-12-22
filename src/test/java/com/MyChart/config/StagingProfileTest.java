@@ -9,6 +9,9 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.util.UUID;
+
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -35,5 +38,18 @@ class StagingProfileTest {
         mvc.perform(get("/api/v1/patients")).andExpect(status().isUnauthorized());
         mvc.perform(get("/v3/api-docs")).andExpect(status().is4xxClientError());
         mvc.perform(get("/fhir/r4/metadata")).andExpect(status().isOk());
+    }
+
+    @Test
+    void stagingExposesValidatedPatientSearchAndReviewQueueRoutes() throws Exception {
+        mvc.perform(get("/api/v1/patients").param("page", "-1")
+                .with(user("provider@example.test").roles("PROVIDER")))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/api/v1/dashboard/providers/{providerId}/review-items", UUID.randomUUID())
+                .param("page", "-1").with(user("provider@example.test").roles("PROVIDER")))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/api/v1/dashboard/providers/{providerId}", UUID.randomUUID())
+                .with(user("patient@example.test").roles("PATIENT")))
+                .andExpect(status().isForbidden());
     }
 }

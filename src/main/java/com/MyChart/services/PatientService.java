@@ -10,6 +10,7 @@ import com.MyChart.exceptions.DuplicatePatientException;
 import com.MyChart.utils.PatientIdentifiers;
 import com.MyChart.exceptions.ResourceNotFoundException;
 import com.MyChart.models.Patient;
+import com.MyChart.models.AccountRole;
 import com.MyChart.repositories.PatientRepository;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -19,6 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.security.access.prepost.PreAuthorize;
 
 import java.util.UUID;
+import java.util.Locale;
 
 @Service
 @Transactional
@@ -33,12 +35,15 @@ public class PatientService {
     }
 
     @Transactional(readOnly = true)
-    @PreAuthorize("hasAnyRole('PROVIDER','STAFF','PATIENT')")
+    @PreAuthorize("hasAnyRole('PROVIDER','STAFF','PATIENT') and (#providerId == null or @clinicalAccess.canManageProvider(#providerId))")
     @Audited(AccessAction.PATIENT_LIST)
-    public PageResponse<PatientResponse> listPatients(int page, int size) {
-        Page<Patient> patients = patientRepository.findVisible(access.currentAccount().getId(),
-                PageRequest.of(page, size, Sort.by("familyName", "givenName"))
-        );
+    public PageResponse<PatientResponse> listPatients(int page, int size, String search, UUID providerId) {
+        var account = access.currentAccount();
+        String normalized = search.trim().toLowerCase(Locale.ROOT).replaceAll("[\\s-]", "");
+        String phoneSearch = normalized.matches("0[79][0-9]*") ? "+251" + normalized.substring(1) : normalized;
+        Page<Patient> patients = patientRepository.searchVisible(account.getId(), normalized, phoneSearch,
+                providerId, account.getRole() == AccountRole.STAFF,
+                PageRequest.of(page, size, Sort.by("familyName", "givenName", "id")));
         return PageResponse.from(patients, PatientResponse::from);
     }
 

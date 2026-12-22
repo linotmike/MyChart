@@ -26,6 +26,27 @@ class AccountMigrationTest {
     }
 
     @Test
+    void dashboardMigrationPreservesAppointmentChangesAndReviewReferences() throws Exception {
+        Database database = new PostgresDatabase();
+        try (var resources = new ClassLoaderResourceAccessor()) {
+            String path = "db/changelog/db.changelog-master.yaml";
+            var changelog = ChangeLogParserFactory.getInstance().getParser(path, resources)
+                    .parse(path, new ChangeLogParameters(database), resources);
+            String sql = changelog.getChangeSets().stream()
+                    .filter(changeSet -> changeSet.getFilePath().endsWith("db.changelog-doctor-dashboard.yaml"))
+                    .flatMap(changeSet -> changeSet.getChanges().stream())
+                    .flatMap(change -> Arrays.stream(change.generateStatements(database)))
+                    .flatMap(statement -> Arrays.stream(SqlGeneratorFactory.getInstance().generateSql(statement, database)))
+                    .map(statement -> statement.toSql().toUpperCase()).collect(Collectors.joining("\n"));
+            assertTrue(sql.contains("LAST_CHANGED_AT TIMESTAMP WITH TIME ZONE"), sql);
+            assertTrue(sql.contains("DOCTOR_REVIEW_ITEMS"), sql);
+            assertTrue(sql.contains("PATIENT_ID UUID"), sql);
+            assertTrue(sql.contains("FK_DOCTOR_REVIEW_APPOINTMENT"), sql);
+            assertTrue(sql.contains("FK_DOCTOR_REVIEW_REVIEWER"), sql);
+        }
+    }
+
+    @Test
     void clinicalMigrationPreservesLegacyPatientsAndConstrainsAccountLinksAndStaffMemberships() throws Exception {
         assertClinicalSql(new PostgresDatabase(), "postgresql", "UUID", "TIMESTAMP WITH TIME ZONE");
     }

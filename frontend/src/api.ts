@@ -34,6 +34,21 @@ export interface Appointment {
   source?: string | null;
 }
 
+export type ReviewPriority = 'NORMAL' | 'HIGH';
+export interface ReviewItem {
+  id: string; patientId: string; patientName: string; providerId: string; appointmentId: string | null;
+  priority: ReviewPriority; summary: string; details: string | null;
+  createdAt: string; createdBy: string; reviewedAt: string | null; reviewedBy: string | null;
+}
+export interface DashboardAppointment {
+  appointment: Appointment; patientName: string; lastChangedAt: string | null;
+  lastChange: 'CANCELLED' | 'RESCHEDULED' | null;
+}
+export interface DoctorDashboardData {
+  date: string; timeZone: string; upcomingThrough: string; changesSince: string;
+  today: DashboardAppointment[]; upcoming: DashboardAppointment[]; recentChanges: DashboardAppointment[];
+}
+
 async function get<T>(path: string, signal: AbortSignal): Promise<T> {
   return read<T>(path, signal);
 }
@@ -307,6 +322,20 @@ async function change(path: string, body?: unknown, method = 'POST'): Promise<vo
 export const careApi = {
   context: (signal: AbortSignal) => read<{ providers: Provider[] }>('/api/v1/access/context', signal),
   patients: api.patients,
+  searchPatients: (page: number, q: string, providerId: string | null, signal: AbortSignal) => {
+    const params = new URLSearchParams({ page: String(page), size: '10', q });
+    if (providerId) params.set('providerId', providerId);
+    return read<Page<Patient>>(`/api/v1/patients?${params}`, signal);
+  },
+  patient: (id: string, signal: AbortSignal) => read<Patient>(`/api/v1/patients/${encodeURIComponent(id)}`, signal),
+  dashboard: (provider: string, signal: AbortSignal) =>
+    read<DoctorDashboardData>(`/api/v1/dashboard/providers/${provider}`, signal),
+  reviewItems: (provider: string, reviewed: boolean, highOnly: boolean, page: number, signal: AbortSignal) =>
+    read<Page<ReviewItem>>(`/api/v1/dashboard/providers/${provider}/review-items?reviewed=${reviewed}&highOnly=${highOnly}&page=${page}&size=10`, signal),
+  flagReview: (provider: string, patient: string, priority: ReviewPriority, summary: string, details: string,
+    appointmentId: string | null) =>
+    change(`/api/v1/dashboard/providers/${provider}/patients/${patient}/review-items`, { priority, summary, details, appointmentId }),
+  review: (id: string) => change(`/api/v1/dashboard/review-items/${id}/review`),
   directory: api.providers,
   createPatient: (givenName: string, familyName: string, dateOfBirth: string) =>
     change('/api/v1/patients', { givenName, familyName, dateOfBirth }),

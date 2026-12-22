@@ -60,7 +60,7 @@ class FhirImportIntegrationTest {
 
     @BeforeEach
     void setUp() throws Exception {
-        for (String table : new String[] {"patient_merges", "patient_identity_matches", "lab_result_components", "lab_results", "refill_requests", "medications",
+        for (String table : new String[] {"doctor_review_items", "patient_merges", "patient_identity_matches", "lab_result_components", "lab_results", "refill_requests", "medications",
                 "conditions", "allergies", "appointments", "encounters", "patient_identifiers", "integration_clients",
                 "patient_provider_grants", "access_events", "provider_facility_affiliations", "patients", "providers",
                 "facilities", "accounts"}) {
@@ -203,6 +203,14 @@ class FhirImportIntegrationTest {
         assertEquals(1, match.at("/newer/entries/allergies").asInt());
         String id = match.get("id").asText();
         UUID hospitalPatient = UUID.fromString(match.at("/existing/id").asText());
+        UUID clinicPatient = UUID.fromString(match.at("/newer/id").asText());
+        UUID reviewItem = UUID.randomUUID();
+        UUID provider = jdbc.queryForObject("SELECT id FROM providers", UUID.class);
+        UUID creator = accounts.findByEmail(DOCTOR).orElseThrow().getId();
+        jdbc.update("""
+                INSERT INTO doctor_review_items (id, provider_id, patient_id, created_by, priority, summary, created_at)
+                VALUES (?, ?, ?, ?, 'HIGH', 'Synthetic follow-up', CURRENT_TIMESTAMP)
+                """, reviewItem, provider, clinicPatient, creator);
 
         mvc.perform(post("/api/v1/admin/identity-matches/" + id + "/link").with(ADMIN).with(csrf())
                 .contentType("application/json").content("{\"note\":\"Same person, checked the Fayda card\"}"))
@@ -210,6 +218,10 @@ class FhirImportIntegrationTest {
         assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM allergies WHERE patient_id = ?", Integer.class, hospitalPatient));
         assertEquals(4, jdbc.queryForObject("SELECT COUNT(*) FROM patient_identifiers WHERE patient_id = ?", Integer.class, hospitalPatient));
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM patients WHERE merged_into_id IS NULL", Integer.class));
+        assertEquals(hospitalPatient, jdbc.queryForObject(
+                "SELECT patient_id FROM doctor_review_items WHERE id = ?", UUID.class, reviewItem));
+        mvc.perform(get("/api/v1/dashboard/providers/" + provider + "/review-items").with(DOCTOR_USER))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.content[0].patientId").value(hospitalPatient.toString()));
         // Later updates from the clinic now land on the one record.
         fhir(clinicKey, atClinic).andExpect(status().isOk());
         assertEquals(2, count("patients"));
@@ -221,6 +233,8 @@ class FhirImportIntegrationTest {
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM allergies WHERE patient_id = ?", Integer.class, hospitalPatient));
         assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM patient_identifiers WHERE patient_id = ?", Integer.class, hospitalPatient));
         assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM patients WHERE merged_into_id IS NULL", Integer.class));
+        assertEquals(clinicPatient, jdbc.queryForObject(
+                "SELECT patient_id FROM doctor_review_items WHERE id = ?", UUID.class, reviewItem));
     }
 
     private UUID facility(String name) {

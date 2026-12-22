@@ -8,9 +8,9 @@ import com.MyChart.services.PatientService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.Size;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.ResponseEntity;
-import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -26,7 +26,6 @@ import java.util.UUID;
 @RestController
 @RequestMapping("/api/v1/patients")
 @Profile({"local", "staging", "prod"})
-@Validated
 public class PatientController {
 
     private final PatientService patientService;
@@ -38,9 +37,11 @@ public class PatientController {
     @GetMapping
     public PageResponse<PatientResponse> listPatients(
             @RequestParam(defaultValue = "0") @Min(0) int page,
-            @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size
+            @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size,
+            @RequestParam(defaultValue = "") @Size(max = 120) String q,
+            @RequestParam(required = false) UUID providerId
     ) {
-        return patientService.listPatients(page, size);
+        return patientService.listPatients(page, size, q, providerId);
     }
 
     @GetMapping("/{id}")

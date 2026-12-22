@@ -8,13 +8,20 @@ import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import com.MyChart.models.Account;
+import com.MyChart.models.AccountRole;
+import com.MyChart.models.Provider;
+import com.MyChart.repositories.AccountRepository;
+import com.MyChart.repositories.ProviderRepository;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 
 /** The production profile serves the API with security headers and health probes. */
 @SpringBootTest(properties = {
@@ -31,6 +38,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @ActiveProfiles("prod")
 class ProductionProfileTest {
     @Autowired private MockMvc mvc;
+    @Autowired private AccountRepository accounts;
+    @Autowired private ProviderRepository providers;
     @MockitoBean private JavaMailSender mail;
 
     @Test
@@ -46,6 +55,21 @@ class ProductionProfileTest {
         mvc.perform(post("/api/v1/auth/login").secure(true).with(csrf()).param("email", "nobody@example.test")
                 .param("password", "synthetic wrong password")).andExpect(status().isUnauthorized());
         mvc.perform(get("/api/v1/patients").secure(true)).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void approvedDoctorsCanUseTheDashboardInProduction() throws Exception {
+        Account account = accounts.saveAndFlush(new Account("dashboard@example.test", "unused-synthetic-hash", AccountRole.PROVIDER));
+        Provider provider = new Provider();
+        provider.setAccount(account);
+        provider.setDisplayName("Synthetic doctor");
+        providers.saveAndFlush(provider);
+        String base = "/api/v1/dashboard/providers/" + provider.getId();
+        mvc.perform(get(base).secure(true).with(user(account.getEmail()).roles("PROVIDER")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.timeZone").value("Africa/Addis_Ababa"));
+        mvc.perform(get(base + "/review-items").secure(true).with(user(account.getEmail()).roles("PROVIDER")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(0));
+        mvc.perform(get(base).secure(true)).andExpect(status().isUnauthorized());
     }
 
     @Test

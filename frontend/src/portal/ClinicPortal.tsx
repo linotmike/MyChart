@@ -1,7 +1,8 @@
-import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useState } from 'react';
 import {
   ApiError, Appointment, AvailabilityWindow, Encounter, Provider, ProviderApplication, Session, Slot, Staff,
   ApplicationStatus, Membership, careApi, csrfToken, onboardingApi, organizationApi, api,
+  Patient, Page as ApiPage, DoctorDashboardData, DashboardAppointment,
 } from '../api';
 import { TwoStepSettings } from './TwoStep';
 import { SourceTag } from './SourceTag';
@@ -17,13 +18,11 @@ import {
   Allergy, Bill, ComponentInput, Condition, LabResult, PaymentRecord, Proxy, ProxyRelationship, Medication, RefillRequest, Severity, ThreadSummary, portalApi,
 } from './portalApi';
 import './portal.css';
+import { DoctorReviewQueue, ReviewFlagForm } from './DoctorReviewQueue';
 
 // The clinic side: doctors, front-desk staff and platform administrators.
 
-interface ClinicPatient {
-  id: string; givenName: string; familyName: string; dateOfBirth: string; nationalId: string | null;
-  phoneNumber: string | null; ownerProviderId: string | null; accountLinked: boolean;
-}
+type ClinicPatient = Patient;
 type Page = 'today' | 'inbox' | 'patients' | 'chart' | 'register' | 'schedule' | 'staff' | 'applications' | 'facilities' | 'identity' | 'organizations' | 'organization' | 'security';
 const name = (p: ClinicPatient) => `${p.givenName} ${p.familyName}`;
 const initials = (p: ClinicPatient) => `${p.givenName[0] ?? ''}${p.familyName[0] ?? ''}`;
@@ -50,14 +49,17 @@ export function ClinicPortal({ session, onSignOut }: { session: Session; onSignO
     if (isAdmin) return 'applications';
     // Open the section an email link points to, such as #inbox.
     const linked = window.location.hash.slice(1);
-    const allowed: Page[] = isProvider ? ['today', 'inbox', 'patients', 'schedule', 'staff'] : ['today', 'patients', 'schedule'];
+    const allowed: Page[] = isProvider ? ['today', 'inbox', 'patients', 'schedule', 'staff'] : ['today', 'inbox', 'patients', 'schedule'];
     return (allowed as string[]).includes(linked) ? linked as Page : 'today';
   });
   const [menuOpen, setMenuOpen] = useState(false);
-  const [patients, setPatients] = useState<ClinicPatient[] | null>(null);
-  const [me, setMe] = useState<Provider | null>(null);
+  const [providers, setProviders] = useState<Provider[] | null>(null);
+  const [selectedProviderId, setSelectedProviderId] = useState('');
+  const me = providers?.find((p) => p.id === selectedProviderId) ?? providers?.[0] ?? null;
   const [directory, setDirectory] = useState<Provider[]>([]);
   const [chartId, setChartId] = useState<string | null>(null);
+  const [chartPatient, setChartPatient] = useState<ClinicPatient | null>(null);
+  const [chartError, setChartError] = useState('');
   const [version, setVersion] = useState(0);
   const [toast, setToast] = useState('');
   const [error, setError] = useState('');
@@ -65,15 +67,16 @@ export function ClinicPortal({ session, onSignOut }: { session: Session; onSignO
   const refresh = useCallback(() => setVersion((v) => v + 1), []);
   const notify = useCallback((text: string) => { setToast(text); window.setTimeout(() => setToast(''), 4000); }, []);
   const go = (target: Page) => { setPage(target); setMenuOpen(false); window.scrollTo(0, 0); };
-  const openChart = (id: string) => { setChartId(id); go('chart'); };
+  const openChart = (id: string) => { setChartPatient(null); setChartError(''); setChartId(id); go('chart'); };
 
   useEffect(() => {
     if (isAdmin) return;
     const controller = new AbortController();
     const signal = controller.signal;
-    Promise.all([careApi.patients(0, signal), careApi.context(signal), isProvider ? careApi.directory(signal) : Promise.resolve([])])
-      .then(([page0, context, providers]) => {
-        setPatients(page0.content as ClinicPatient[]); setMe(context.providers[0] ?? null); setDirectory(providers);
+    Promise.all([careApi.context(signal), isProvider ? careApi.directory(signal) : Promise.resolve([])])
+      .then(([context, directory]) => {
+        if (signal.aborted) return;
+        setProviders(context.providers); setDirectory(directory);
       }).catch((failure: unknown) => { if (!signal.aborted) setError(errorText(failure)); });
     return () => controller.abort();
   }, [isAdmin, isProvider, version]);
@@ -87,15 +90,24 @@ export function ClinicPortal({ session, onSignOut }: { session: Session; onSignO
   }, [isAdmin]);
   const administers = memberships.some((m) => m.role === 'ADMIN');
 
+  useEffect(() => {
+    if (page !== 'chart' || !chartId) return;
+    const controller = new AbortController();
+    setChartPatient(null); setChartError('');
+    careApi.patient(chartId, controller.signal).then((patient) => {
+      if (!controller.signal.aborted) setChartPatient(patient);
+    }).catch((failure: unknown) => { if (!controller.signal.aborted) setChartError(errorText(failure)); });
+    return () => controller.abort();
+  }, [page, chartId, version]);
+
   const nav: { id: Page; label: string; icon: IconName }[] = isAdmin
     ? [{ id: 'applications', label: 'Applications', icon: 'clipboard' }, { id: 'facilities', label: 'Facilities', icon: 'home' },
       { id: 'organizations', label: 'Organizations', icon: 'users' }, { id: 'identity', label: 'Duplicates', icon: 'users' }]
-    : [{ id: 'today', label: 'Today', icon: 'today' }, ...(isProvider ? [{ id: 'inbox' as Page, label: 'In Basket', icon: 'messages' as IconName }] : []),
+    : [{ id: 'today', label: 'Today', icon: 'today' }, { id: 'inbox', label: 'In Basket', icon: 'messages' },
       { id: 'patients', label: 'Patients', icon: 'users' },
       { id: 'schedule', label: 'Schedule', icon: 'visits' }, ...(isProvider ? [{ id: 'staff' as Page, label: 'Staff', icon: 'profile' as IconName }] : []),
       ...(administers ? [{ id: 'organization' as Page, label: 'Organization', icon: 'home' as IconName }] : [])];
   const who = isAdmin ? 'Platform administrator' : isProvider ? (me?.displayName.split(' · ')[0] ?? session.email) : 'Clinic staff';
-  const chartPatient = patients?.find((p) => p.id === chartId) ?? null;
 
   return <div className="portal clinic">
     <a className="skip" href="#clinic-main">Skip to main content</a>
@@ -131,14 +143,25 @@ export function ClinicPortal({ session, onSignOut }: { session: Session; onSignO
         <p className="muted">Signed in as {session.email}</p><TwoStepSettings notify={notify} /></div>
         : isAdmin ? (page === 'facilities' ? <AdminFacilities notify={notify} /> : page === 'identity' ? <AdminIdentity notify={notify} />
           : page === 'organizations' ? <AdminOrganizations notify={notify} />
-          : <Applications notify={notify} />) : !patients ? (!error && <Loading />) : <>
-        {page === 'today' && <Today who={who} me={me} patients={patients} isProvider={isProvider} openChart={openChart} go={go} />}
-        {page === 'inbox' && isProvider && <Inbox patients={patients} openChart={openChart} notify={notify} />}
-        {page === 'patients' && <Patients patients={patients} isProvider={isProvider} openChart={openChart} go={go} />}
+          : <Applications notify={notify} />) : !providers ? (!error && <Loading />) : <>
+        {providers.length > 1 && <label className="form">Clinic doctor
+          <select aria-label="Clinic doctor" value={me?.id ?? ''} onChange={(event) => {
+            setSelectedProviderId(event.target.value); setChartId(null); setChartPatient(null); go('today');
+          }}>{providers.map((p) => <option key={p.id} value={p.id}>{p.displayName}</option>)}</select>
+        </label>}
+        {page === 'today' && <Today key={me?.id} who={who} me={me} isProvider={isProvider} openChart={openChart} go={go} notify={notify} />}
+        {page === 'inbox' && me && (isProvider
+          ? <Inbox provider={me} openChart={openChart} notify={notify} />
+          : <><PageTitle title="In Basket" icon="messages" /><DoctorReviewQueue key={me.id} provider={me} openChart={openChart} notify={notify} /></>)}
+        {page === 'inbox' && !me && <EmptyCard icon="messages" title="No clinic doctor" text="You are not linked to a provider yet." />}
+        {page === 'patients' && <Patients key={me?.id} providerId={me?.id ?? null} isProvider={isProvider} openChart={openChart} go={go} />}
         {page === 'register' && <Register onDone={(id) => { refresh(); if (id) { notify('Patient registered.'); openChart(id); } else go('patients'); }} />}
-        {page === 'chart' && chartPatient && <Chart patient={chartPatient} me={me} directory={directory} isProvider={isProvider}
+        {page === 'chart' && chartError && <div className="banner error" role="alert">{chartError}
+          <button className="link-button" onClick={refresh}>Try again</button><button className="link-button" onClick={() => go('patients')}>Back to patients</button></div>}
+        {page === 'chart' && !chartPatient && !chartError && <Loading />}
+        {page === 'chart' && chartPatient && <Chart key={chartPatient.id} patient={chartPatient} me={me} directory={directory} isProvider={isProvider}
           notify={notify} back={() => go('patients')} />}
-        {page === 'schedule' && (me ? <Schedule provider={me} notify={notify} /> : <EmptyCard icon="visits" title="No schedule" text="You are not linked to a provider yet." />)}
+        {page === 'schedule' && (me ? <Schedule key={me.id} provider={me} notify={notify} /> : <EmptyCard icon="visits" title="No schedule" text="You are not linked to a provider yet." />)}
         {page === 'staff' && isProvider && <StaffPage notify={notify} />}
         {page === 'organization' && administers && <MyOrganization memberships={memberships} notify={notify} />}
       </>}
@@ -150,79 +173,83 @@ export function ClinicPortal({ session, onSignOut }: { session: Session; onSignO
 
 /* ---------------------------------- Today --------------------------------- */
 
-function Today({ who, me, patients, isProvider, openChart, go }: {
-  who: string; me: Provider | null; patients: ClinicPatient[]; isProvider: boolean; openChart: (id: string) => void; go: (p: Page) => void;
+function Today({ who, me, isProvider, openChart, go, notify }: {
+  who: string; me: Provider | null; isProvider: boolean; openChart: (id: string) => void; go: (p: Page) => void; notify: (text: string) => void;
 }) {
-  const [appointments, setAppointments] = useState<Appointment[] | null>(null);
+  const [data, setData] = useState<{ overview: DoctorDashboardData; patientCount: number } | null>(null);
   const [error, setError] = useState('');
+  const [version, setVersion] = useState(0);
   useEffect(() => {
-    if (!me) { setAppointments([]); return; }
+    if (!me) return;
     const controller = new AbortController();
-    api.appointments(me.id, controller.signal).then(setAppointments)
+    Promise.all([careApi.dashboard(me.id, controller.signal), careApi.searchPatients(0, '', me.id, controller.signal)])
+      .then(([overview, patients]) => { if (!controller.signal.aborted) setData({ overview, patientCount: patients.totalElements }); })
       .catch((failure: unknown) => { if (!controller.signal.aborted) setError(errorText(failure)); });
     return () => controller.abort();
-  }, [me]);
-  const today = todayInAddis();
-  const day = (iso: string) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Addis_Ababa' }).format(new Date(iso));
-  const scheduled = (appointments ?? []).filter((a) => a.status === 'SCHEDULED').sort((a, b) => a.startsAt.localeCompare(b.startsAt));
-  const todays = scheduled.filter((a) => day(a.startsAt) === today);
-  const upcoming = scheduled.filter((a) => day(a.startsAt) > today);
-  const patient = (id: string) => patients.find((p) => p.id === id);
-
-  const row = (a: Appointment) => {
-    const p = patient(a.patientId);
-    return <li key={a.id}><button onClick={() => p && openChart(p.id)} disabled={!p}>
-      <span className="slot-time">{time(a.startsAt)}</span>
-      <span className="avatar-chip small">{p ? initials(p) : '?'}</span>
-      <span className="grow"><strong>{p ? name(p) : 'Patient'}</strong>
-        <span className="muted">{p ? `${age(p.dateOfBirth)} yrs · ${p.phoneNumber ?? 'no phone'}` : 'Not in your patient list'}</span></span>
-      <span className="badge ok">Scheduled</span><Icon name="chevron" /></button></li>;
-  };
+  }, [me, version]);
+  const todays = data?.overview.today ?? [];
+  const upcoming = data?.overview.upcoming ?? [];
+  const row = (item: DashboardAppointment) => <li key={item.appointment.id}>
+    <button onClick={() => openChart(item.appointment.patientId)}>
+      <DateBlock iso={item.appointment.startsAt} />
+      <span className="grow"><strong>{item.patientName}</strong><SourceTag source={item.appointment.source} />
+        <span className="muted">{time(item.appointment.startsAt)} · {title(item.appointment.status)}
+          {item.lastChange && item.lastChangedAt && ` · ${title(item.lastChange)} ${shortDate(item.lastChangedAt)}`}</span></span>
+      <Icon name="chevron" /></button>
+  </li>;
 
   return <div>
     <section className="p-welcome"><h1>{isProvider ? `${greeting()}, ${who.split(' · ')[0]}` : greeting()}</h1><p>{longDate(new Date().toISOString())} · Addis Ababa time</p></section>
+    {!me ? <EmptyCard icon="visits" title="No clinic doctor" text="You are not linked to a provider yet." /> : <>
     <div className="stat-row">
-      <div className="stat-card"><span className="stat-num">{todays.length}</span><span className="muted">visits today</span></div>
-      <div className="stat-card"><span className="stat-num">{upcoming.length}</span><span className="muted">upcoming</span></div>
-      <div className="stat-card"><span className="stat-num">{patients.length}</span><span className="muted">patients</span></div>
-      {isProvider && <InboxStat go={go} />}
+      <div className="stat-card"><span className="stat-num">{data ? todays.length : '-'}</span><span className="muted">visits today</span></div>
+      <div className="stat-card"><span className="stat-num">{data ? upcoming.length : '-'}</span><span className="muted">upcoming in 30 days</span></div>
+      <div className="stat-card"><span className="stat-num">{data?.patientCount ?? '-'}</span><span className="muted">patients</span></div>
+      {isProvider && <InboxStat provider={me} go={go} />}
       {isProvider && <button className="stat-card action" onClick={() => go('register')}><Icon name="plus" size={26} /><span>Register a patient</span></button>}
     </div>
-    {error && <div className="banner error" role="alert">{error}</div>}
+    {error && <div className="banner error" role="alert">{error}<button className="link-button" onClick={() => { setError(''); setVersion((v) => v + 1); }}>Try again</button></div>}
     <section className="card list-card"><div className="card-head pad"><h2>Today's schedule</h2><span className="count">{todays.length}</span></div>
-      {appointments === null ? <Loading /> : todays.length === 0 ? <p className="muted pad pad-bottom">No visits booked for today.</p>
+      {!data ? (!error && <Loading />) : todays.length === 0 ? <p className="muted pad pad-bottom">No visits booked for today.</p>
         : <ul className="rows clickable schedule-list">{todays.map(row)}</ul>}
     </section>
     <section className="card list-card"><div className="card-head pad"><h2>Coming up</h2></div>
-      {upcoming.length === 0 ? <p className="muted pad pad-bottom">Nothing booked after today.</p>
-        : <ul className="rows clickable schedule-list">{upcoming.slice(0, 8).map((a) => <li key={a.id}>
-          <button onClick={() => { const p = patient(a.patientId); if (p) openChart(p.id); }}>
-            <DateBlock iso={a.startsAt} /><span className="grow"><strong>{patient(a.patientId) ? name(patient(a.patientId)!) : 'Patient'}</strong>
-              <span className="muted">{time(a.startsAt)} · Office visit</span></span><Icon name="chevron" /></button></li>)}</ul>}
+      {!data ? (!error && <Loading />) : upcoming.length === 0 ? <p className="muted pad pad-bottom">Nothing booked after today.</p>
+        : <ul className="rows clickable schedule-list">{upcoming.map(row)}</ul>}
     </section>
+    {data && <section className="card list-card"><div className="card-head pad"><h2>Recent cancellations and reschedules</h2></div>
+      <p className="muted pad">Latest change per appointment in the last seven days, in Addis Ababa time.</p>
+      {data.overview.recentChanges.length === 0 ? <p className="muted pad pad-bottom">No recent changes.</p>
+        : <ul className="rows clickable schedule-list">{data.overview.recentChanges.map(row)}</ul>}
+    </section>}
+    <DoctorReviewQueue provider={me} openChart={openChart} notify={notify} />
+    </>}
   </div>;
 }
 
 /* -------------------------------- In Basket ------------------------------- */
 
-/** Today's count of work waiting: unanswered refills and unread patient messages. */
-function InboxStat({ go }: { go: (p: Page) => void }) {
+/** Today's count of work waiting: refills, unread messages and flagged items. */
+function InboxStat({ provider, go }: { provider: Provider; go: (p: Page) => void }) {
   const [waiting, setWaiting] = useState<number | null>(null);
+  const [error, setError] = useState('');
   useEffect(() => {
     const controller = new AbortController();
-    Promise.all([portalApi.refillInbox(controller.signal), portalApi.threads(controller.signal)])
-      .then(([refills, threads]) => setWaiting(refills.length + threads.filter((t) => t.unread).length))
-      .catch(() => { /* the In Basket page shows the error */ });
+    Promise.all([portalApi.refillInbox(controller.signal), portalApi.threads(controller.signal),
+      careApi.reviewItems(provider.id, false, false, 0, controller.signal)])
+      .then(([refills, threads, items]) => { if (!controller.signal.aborted) setWaiting(refills.length + threads.filter((t) => t.unread).length + items.totalElements); })
+      .catch((failure: unknown) => { if (!controller.signal.aborted) setError(errorText(failure)); });
     return () => controller.abort();
-  }, []);
+  }, [provider.id]);
   return <button className="stat-card action" onClick={() => go('inbox')}>
-    <span className="stat-num">{waiting ?? '–'}</span><span className="muted">waiting in your In Basket</span></button>;
+    <span className="stat-num">{waiting ?? '–'}</span><span className="muted">waiting in your In Basket</span>
+    {error && <span className="field-error" role="alert">{error}</span>}</button>;
 }
 
-function Inbox({ patients, openChart, notify }: {
-  patients: ClinicPatient[]; openChart: (id: string) => void; notify: (t: string) => void;
+function Inbox({ provider, openChart, notify }: {
+  provider: Provider; openChart: (id: string) => void; notify: (t: string) => void;
 }) {
-  const [tab, setTab] = useState<'refills' | 'messages'>('refills');
+  const [tab, setTab] = useState<'refills' | 'messages' | 'review'>('refills');
   const [refills, setRefills] = useState<RefillRequest[] | null>(null);
   const [threads, setThreads] = useState<ThreadSummary[] | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -249,16 +276,17 @@ function Inbox({ patients, openChart, notify }: {
         Refill requests{refills && refills.length > 0 && <span className="count">{refills.length}</span>}</button>
       <button role="tab" aria-selected={tab === 'messages'} className={tab === 'messages' ? 'active' : ''} onClick={() => setTab('messages')}>
         Patient messages{unread > 0 && <span className="count">{unread}</span>}</button>
+      <button role="tab" aria-selected={tab === 'review'} className={tab === 'review' ? 'active' : ''} onClick={() => setTab('review')}>Flagged items</button>
     </div>
     {error && <div className="banner error" role="alert">{error}</div>}
-    {!refills || !threads ? (!error && <Loading />) : tab === 'refills'
+    {tab === 'review' ? <DoctorReviewQueue provider={provider} openChart={openChart} notify={notify} /> : !refills || !threads ? (!error && <Loading />) : tab === 'refills'
       ? (refills.length === 0 ? <EmptyCard icon="medications" title="No refill requests waiting" text="When a patient asks for a refill, it appears here." />
         : <div className="stack">{refills.map((r) => <RefillCard key={r.id} refill={r} openChart={openChart}
           onDone={(text) => { notify(text); reload(); }} />)}</div>)
       : <div className="split">
         <ThreadList threads={threads} openId={openId} side="provider" onOpen={(id) => { setOpenId(id); setComposing(false); }} />
         <section className="card reader">
-          {composing ? <NewPatientMessage patients={patients} onSent={(id) => { setComposing(false); setOpenId(id); notify('Message sent.'); reload(); }}
+          {composing ? <NewPatientMessage providerId={provider.id} onSent={(id) => { setComposing(false); setOpenId(id); notify('Message sent.'); reload(); }}
             onCancel={() => setComposing(false)} />
             : openId ? <Conversation key={openId} threadId={openId} side="provider" onChange={reload} />
               : <div className="reader-empty"><Icon name="messages" size={36} /><p>Select a conversation to read it.</p></div>}
@@ -303,9 +331,11 @@ function RefillCard({ refill, openChart, onDone }: {
   </section>;
 }
 
-function NewPatientMessage({ patients, onSent, onCancel }: {
-  patients: ClinicPatient[]; onSent: (threadId: string) => void; onCancel: () => void;
+function NewPatientMessage({ providerId, onSent, onCancel }: {
+  providerId: string; onSent: (threadId: string) => void; onCancel: () => void;
 }) {
+  const search = usePatientSearch(providerId);
+  const [selected, setSelected] = useState<Patient | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -320,9 +350,13 @@ function NewPatientMessage({ patients, onSent, onCancel }: {
   }
   return <form className="form" onSubmit={(event) => void submit(event)}>
     <h2>New message</h2>
+    <PatientSearchControls search={search} />
     <label htmlFor="msg-patient">Patient</label>
-    <select id="msg-patient" name="patient" required disabled={busy}>
-      {patients.map((p) => <option key={p.id} value={p.id}>{name(p)} · {dateOnly(p.dateOfBirth)}</option>)}
+    <select id="msg-patient" name="patient" required disabled={busy || !search.result} value={selected?.id ?? ''}
+      onChange={(event) => setSelected(search.result?.content.find((p) => p.id === event.target.value) ?? null)}>
+      <option value="">Choose a patient</option>
+      {selected && !search.result?.content.some((p) => p.id === selected.id) && <option value={selected.id}>{name(selected)}</option>}
+      {search.result?.content.map((p) => <option key={p.id} value={p.id}>{name(p)} · {dateOnly(p.dateOfBirth)}</option>)}
     </select>
     <label htmlFor="msg-subject">Subject</label><input id="msg-subject" name="subject" maxLength={120} required disabled={busy} />
     <label htmlFor="msg-body">Message</label><textarea id="msg-body" name="body" rows={7} maxLength={4000} required disabled={busy} />
@@ -335,21 +369,51 @@ function NewPatientMessage({ patients, onSent, onCancel }: {
 
 /* --------------------------------- Patients ------------------------------- */
 
-function Patients({ patients, isProvider, openChart, go }: {
-  patients: ClinicPatient[]; isProvider: boolean; openChart: (id: string) => void; go: (p: Page) => void;
-}) {
+function usePatientSearch(providerId: string | null) {
   const [query, setQuery] = useState('');
-  const shown = useMemo(() => {
-    const q = query.trim().toLowerCase().replace(/[\s-]/g, '');
-    return patients.filter((p) => !q || name(p).toLowerCase().replace(/\s/g, '').includes(q)
-      || (p.nationalId ?? '').includes(q) || (p.phoneNumber ?? '').replace('+251', '0').includes(q) || (p.phoneNumber ?? '').includes(q));
-  }, [patients, query]);
+  const [page, setPage] = useState(0);
+  const [result, setResult] = useState<ApiPage<Patient> | null>(null);
+  const [error, setError] = useState('');
+  const [version, setVersion] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    setResult(null); setError('');
+    const timer = window.setTimeout(() => {
+      careApi.searchPatients(page, query, providerId, controller.signal).then((value) => {
+        if (!controller.signal.aborted) setResult(value);
+      }).catch((failure: unknown) => { if (!controller.signal.aborted) setError(errorText(failure)); });
+    }, 200);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [page, query, providerId, version]);
+  return { query, page, result, error, setPage,
+    search: (value: string) => { setQuery(value); setPage(0); },
+    retry: () => setVersion((v) => v + 1) };
+}
+
+function PatientSearchControls({ search }: { search: ReturnType<typeof usePatientSearch> }) {
+  return <>
+    <label className="search"><Icon name="search" /><span className="sr-only">Search patients</span>
+      <input type="search" value={search.query} onChange={(event) => search.search(event.target.value)} maxLength={120}
+        placeholder="Search by name, Fayda ID or phone" /></label>
+    {search.error && <div className="banner error" role="alert">{search.error}<button type="button" className="link-button" onClick={search.retry}>Try again</button></div>}
+    <div className="actions">
+      <button type="button" className="button small" disabled={!search.result || search.page === 0} onClick={() => search.setPage(search.page - 1)}>Previous patients</button>
+      <span>{search.result ? `${search.result.totalElements} patients · Page ${search.page + 1} of ${Math.max(1, search.result.totalPages)}` : 'Loading patients...'}</span>
+      <button type="button" className="button small" disabled={!search.result || search.page + 1 >= search.result.totalPages} onClick={() => search.setPage(search.page + 1)}>Next patients</button>
+    </div>
+  </>;
+}
+
+function Patients({ providerId, isProvider, openChart, go }: {
+  providerId: string | null; isProvider: boolean; openChart: (id: string) => void; go: (p: Page) => void;
+}) {
+  const search = usePatientSearch(providerId);
+  const shown = search.result?.content ?? [];
   return <div>
     <PageTitle back={false} title="Patients" icon="users">{isProvider && <button className="button primary push" onClick={() => go('register')}><Icon name="plus" size={20} />Register a patient</button>}</PageTitle>
-    <label className="search"><Icon name="search" /><span className="sr-only">Search patients</span>
-      <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search by name, Fayda ID or phone" /></label>
-    {shown.length === 0 ? <EmptyCard icon="users" title={patients.length ? 'No matches' : 'No patients yet'}
-      text={patients.length ? 'Try a different name, Fayda ID or phone number.' : 'Register a patient to start their record.'} />
+    <PatientSearchControls search={search} />
+    {!search.result ? (!search.error && <Loading />) : shown.length === 0 ? <EmptyCard icon="users" title={search.query ? 'No matches' : 'No patients yet'}
+      text={search.query ? 'Try a different name, Fayda ID or phone number.' : 'No patients assigned to this doctor are available.'} />
       : <section className="card list-card"><ul className="rows clickable">{shown.map((p) => <li key={p.id}><button onClick={() => openChart(p.id)}>
         <span className="avatar-chip small">{initials(p)}</span>
         <span className="grow"><strong>{name(p)}</strong><span className="muted">{dateOnly(p.dateOfBirth)} · {age(p.dateOfBirth)} yrs</span></span>
@@ -406,7 +470,7 @@ function Register({ onDone }: { onDone: (id?: string) => void }) {
 function Chart({ patient, me, directory, isProvider, notify, back }: {
   patient: ClinicPatient; me: Provider | null; directory: Provider[]; isProvider: boolean; notify: (t: string) => void; back: () => void;
 }) {
-  const [tab, setTab] = useState<'overview' | 'record' | 'results' | 'visits' | 'book' | 'billing' | 'sharing'>('overview');
+  const [tab, setTab] = useState<'overview' | 'record' | 'results' | 'visits' | 'book' | 'billing' | 'sharing' | 'review'>('overview');
   const [data, setData] = useState<{ appointments: Appointment[]; encounters: Encounter[]; team: Provider[]; booking: Provider[]; staff: Staff[] } | null>(null);
   const [version, setVersion] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -461,9 +525,14 @@ function Chart({ patient, me, directory, isProvider, notify, back }: {
     <div className="tabs" role="tablist">
       {([['overview', 'Overview'], ['record', 'Health record'], ['results', 'Results'], ['visits', 'Visits'], ['book', 'Book appointment'], ['billing', 'Billing'], ['sharing', 'Care team']] as const).map(([id, label]) =>
         <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>{label}</button>)}
+      <button role="tab" aria-selected={tab === 'review'} onClick={() => setTab('review')}>Flag for review</button>
     </div>
     {error && <div className="banner error" role="alert">{error}</div>}
     {!data ? (!error && <Loading />) : <>
+      {tab === 'review' && (me && data.booking.some((p) => p.id === me.id)
+        ? <ReviewFlagForm patientId={patient.id} provider={me} appointments={data.appointments}
+          onSaved={() => notify('Item flagged for review.')} />
+        : <EmptyCard icon="clipboard" title="Cannot flag for this doctor" text="Choose a doctor you are assigned to for this patient." />)}
       {tab === 'overview' && <div className="summary-grid">
         <section className="card"><h2>Upcoming appointments</h2>
           {upcoming.length === 0 ? <p className="muted">None booked.</p> : <ul className="rows">{upcoming.map((a) => <li key={a.id}>
