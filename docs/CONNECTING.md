@@ -61,14 +61,17 @@ Times without a zone are read as Addis Ababa time.
 
 ## 4. Patients
 
-MyChart keeps **one record per person** across facilities. A Patient you send is matched, in order, by:
+MyChart aims for **one record per person** across facilities. A Patient you send is matched, in order, by:
 
 1. the `id` your EMR gave it before
 2. any of your facility's identifiers (such as your MRN)
-3. their Fayda number
 
-If none match, a new MyChart record is created. MyChart never overwrites a shared patient's name or date of
-birth from one facility; it only fills in a missing Fayda number or phone number.
+If neither matches, a new MyChart record is created. A matching Fayda number, or the same name and date of birth,
+is **not** treated as proof that two records are the same person: MyChart keeps them apart and asks a MyChart
+administrator to review them. Once linked, your later updates go to the one record. A link can be undone.
+
+MyChart never overwrites a shared patient's name or date of birth from one facility; it only fills in a missing
+Fayda number or phone number.
 
 ## 5. Doctors
 

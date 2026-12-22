@@ -6,6 +6,7 @@ import {
 import { TwoStepSettings } from './TwoStep';
 import { SourceTag } from './SourceTag';
 import { AdminFacilities } from './AdminFacilities';
+import { AdminIdentity } from './AdminIdentity';
 import { Icon, IconName, Logo } from './icons';
 import {
   DateBlock, EmptyCard, Loading, PageTitle, birr, dateOnly, errorText, fmt, greeting, longDate, shortDate, time, todayInAddis,
@@ -22,7 +23,7 @@ interface ClinicPatient {
   id: string; givenName: string; familyName: string; dateOfBirth: string; nationalId: string | null;
   phoneNumber: string | null; ownerProviderId: string | null; accountLinked: boolean;
 }
-type Page = 'today' | 'inbox' | 'patients' | 'chart' | 'register' | 'schedule' | 'staff' | 'applications' | 'facilities' | 'security';
+type Page = 'today' | 'inbox' | 'patients' | 'chart' | 'register' | 'schedule' | 'staff' | 'applications' | 'facilities' | 'identity' | 'security';
 const name = (p: ClinicPatient) => `${p.givenName} ${p.familyName}`;
 const initials = (p: ClinicPatient) => `${p.givenName[0] ?? ''}${p.familyName[0] ?? ''}`;
 const age = (dob: string) => {
@@ -76,7 +77,8 @@ export function ClinicPortal({ session, onSignOut }: { session: Session; onSignO
   }, [isAdmin, isProvider, version]);
 
   const nav: { id: Page; label: string; icon: IconName }[] = isAdmin
-    ? [{ id: 'applications', label: 'Applications', icon: 'clipboard' }, { id: 'facilities', label: 'Facilities', icon: 'home' }]
+    ? [{ id: 'applications', label: 'Applications', icon: 'clipboard' }, { id: 'facilities', label: 'Facilities', icon: 'home' },
+      { id: 'identity', label: 'Duplicates', icon: 'users' }]
     : [{ id: 'today', label: 'Today', icon: 'today' }, ...(isProvider ? [{ id: 'inbox' as Page, label: 'In Basket', icon: 'messages' as IconName }] : []),
       { id: 'patients', label: 'Patients', icon: 'users' },
       { id: 'schedule', label: 'Schedule', icon: 'visits' }, ...(isProvider ? [{ id: 'staff' as Page, label: 'Staff', icon: 'profile' as IconName }] : [])];
@@ -115,7 +117,8 @@ export function ClinicPortal({ session, onSignOut }: { session: Session; onSignO
       {page === 'security' ? <div>
         <div className="page-title"><span className="page-icon"><Icon name="shield" size={26} /></span><h1>Sign-in security</h1></div>
         <p className="muted">Signed in as {session.email}</p><TwoStepSettings notify={notify} /></div>
-        : isAdmin ? (page === 'facilities' ? <AdminFacilities notify={notify} /> : <Applications notify={notify} />) : !patients ? (!error && <Loading />) : <>
+        : isAdmin ? (page === 'facilities' ? <AdminFacilities notify={notify} /> : page === 'identity' ? <AdminIdentity notify={notify} />
+          : <Applications notify={notify} />) : !patients ? (!error && <Loading />) : <>
         {page === 'today' && <Today who={who} me={me} patients={patients} isProvider={isProvider} openChart={openChart} go={go} />}
         {page === 'inbox' && isProvider && <Inbox patients={patients} openChart={openChart} notify={notify} />}
         {page === 'patients' && <Patients patients={patients} isProvider={isProvider} openChart={openChart} go={go} />}

@@ -60,12 +60,14 @@ class FhirImportIntegrationTest {
 
     @BeforeEach
     void setUp() throws Exception {
-        for (String table : new String[] {"lab_result_components", "lab_results", "refill_requests", "medications",
+        for (String table : new String[] {"patient_merges", "patient_identity_matches", "lab_result_components", "lab_results", "refill_requests", "medications",
                 "conditions", "allergies", "appointments", "encounters", "patient_identifiers", "integration_clients",
                 "patient_provider_grants", "access_events", "provider_facility_affiliations", "patients", "providers",
                 "facilities", "accounts"}) {
             jdbc.update("DELETE FROM " + table);
         }
+        // Decisions are recorded against a real administrator account.
+        accounts.saveAndFlush(new Account("admin@example.test", hasher.hash("synthetic admin password"), AccountRole.PLATFORM_ADMIN));
         hospital = facility("St. Synthetic Hospital");
         Provider doctor = new Provider();
         doctor.setDisplayName("Dr. Alem Synthetic");
@@ -177,7 +179,7 @@ class FhirImportIntegrationTest {
     }
 
     @Test
-    void theSamePersonAtTwoHospitalsIsOneRecordMatchedByFayda() throws Exception {
+    void aMatchingFaydaNumberIsOfferedForReviewNeverLinkedAutomatically() throws Exception {
         UUID clinic = facility("Synthetic Family Clinic");
         String clinicKey = connect(clinic);
         fhir(key, bundle("transaction", "active")).andExpect(status().isOk());
@@ -189,10 +191,36 @@ class FhirImportIntegrationTest {
                   {"resource":{"resourceType":"AllergyIntolerance","id":"a-1","patient":{"reference":"Patient/9001"},
                     "code":{"text":"Sulfa drugs"},"reaction":[{"severity":"severe","manifestation":[{"text":"Rash"}]}]}}]}""";
         fhir(clinicKey, atClinic).andExpect(status().isOk());
-        assertEquals(1, count("patients"));
-        assertEquals(2, count("allergies"));
-        assertEquals(4, count("patient_identifiers"));
-        assertEquals(2, jdbc.queryForObject("SELECT COUNT(DISTINCT source_facility_id) FROM allergies", Integer.class));
+        // Two records, kept apart until a person decides.
+        assertEquals(2, count("patients"));
+        assertEquals(1, count("patient_identity_matches"));
+        mvc.perform(get("/api/v1/admin/identity-matches").with(DOCTOR_USER)).andExpect(status().isForbidden());
+        JsonNode match = json(mvc.perform(get("/api/v1/admin/identity-matches").with(ADMIN)).andExpect(status().isOk())).get(0);
+        assertTrue(match.get("reason").asText().contains("Fayda"));
+        assertTrue(match.get("faydaMatches").asBoolean());
+        assertEquals("Synthetic Family Clinic", match.at("/newer/registeredAt/0").asText());
+        assertEquals("St. Synthetic Hospital", match.at("/existing/registeredAt/0").asText());
+        assertEquals(1, match.at("/newer/entries/allergies").asInt());
+        String id = match.get("id").asText();
+        UUID hospitalPatient = UUID.fromString(match.at("/existing/id").asText());
+
+        mvc.perform(post("/api/v1/admin/identity-matches/" + id + "/link").with(ADMIN).with(csrf())
+                .contentType("application/json").content("{\"note\":\"Same person, checked the Fayda card\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("LINKED"));
+        assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM allergies WHERE patient_id = ?", Integer.class, hospitalPatient));
+        assertEquals(4, jdbc.queryForObject("SELECT COUNT(*) FROM patient_identifiers WHERE patient_id = ?", Integer.class, hospitalPatient));
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM patients WHERE merged_into_id IS NULL", Integer.class));
+        // Later updates from the clinic now land on the one record.
+        fhir(clinicKey, atClinic).andExpect(status().isOk());
+        assertEquals(2, count("patients"));
+        assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM allergies WHERE patient_id = ?", Integer.class, hospitalPatient));
+
+        mvc.perform(post("/api/v1/admin/identity-matches/" + id + "/link").with(ADMIN).with(csrf())).andExpect(status().isConflict());
+        mvc.perform(post("/api/v1/admin/identity-matches/" + id + "/unlink").with(ADMIN).with(csrf()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("UNLINKED"));
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM allergies WHERE patient_id = ?", Integer.class, hospitalPatient));
+        assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM patient_identifiers WHERE patient_id = ?", Integer.class, hospitalPatient));
+        assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM patients WHERE merged_into_id IS NULL", Integer.class));
     }
 
     private UUID facility(String name) {

@@ -58,13 +58,16 @@ public class FhirImportService {
     private final Notifier notifier;
     private final ObjectMapper mapper;
     private final TransactionTemplate transaction;
+    private final com.MyChart.identity.IdentityMatchRepository matches;
 
     public FhirImportService(FacilityRepository facilities, PatientRepository patients, PatientIdentifierRepository identifiers,
                              ProviderRepository providers, ProviderFacilityAffiliationRepository affiliations,
                              PatientProviderGrantRepository grants, ConditionRepository conditions,
                              AllergyRepository allergies, MedicationRepository medications, LabResultRepository results,
                              EncounterRepository encounters, AppointmentRepository appointments, Notifier notifier,
-                             ObjectMapper mapper, PlatformTransactionManager transactions) {
+                             ObjectMapper mapper, PlatformTransactionManager transactions,
+                             com.MyChart.identity.IdentityMatchRepository matches) {
+        this.matches = matches;
         this.facilities = facilities;
         this.patients = patients;
         this.identifiers = identifiers;
@@ -205,7 +208,8 @@ public class FhirImportService {
             if (match.isPresent()) break;
             match = identifiers.findByFacility_IdAndSystemAndValue(facility.getId(), identifier[0], identifier[1]).map(PatientIdentifier::getPatient);
         }
-        if (match.isEmpty() && nationalId != null) match = patients.findByNationalId(nationalId);
+        // A Fayda number, or the same name and birth date, is not proof that this is the same person. Such
+        // records are kept apart and offered to an administrator to review (see IdentityReviewService).
 
         boolean created = match.isEmpty();
         Patient patient = match.orElseGet(Patient::new);
@@ -237,6 +241,7 @@ public class FhirImportService {
             }
         }
         patient = patients.saveAndFlush(patient);
+        if (created) proposeMatches(patient, facility, nationalId);
         remember(patient, facility, PatientIdentifier.RESOURCE_ID, sourceId);
         for (String[] identifier : local) remember(patient, facility, identifier[0], identifier[1]);
 
@@ -245,6 +250,26 @@ public class FhirImportService {
             if (provider != null) grantIfMyChartDoctor(patient, provider);
         }
         return new Outcome(created ? "201 Created" : "200 OK", "Patient/" + patient.getId(), null);
+    }
+
+    /** Opens a review for existing records that may be this person. Never links them. */
+    private void proposeMatches(Patient patient, Facility facility, String nationalId) {
+        List<Patient> sameFayda = nationalId == null ? List.of()
+                : patients.findByNationalId(nationalId).filter(other -> !other.getId().equals(patient.getId())).stream().toList();
+        for (Patient other : sameFayda) {
+            propose(patient, other, facility, "The same Fayda number was sent by " + facility.getName(), nationalId);
+        }
+        for (Patient other : patients.sameNameAndBirth(patient.getGivenName(), patient.getFamilyName(), patient.getDateOfBirth())) {
+            if (!other.getId().equals(patient.getId()) && sameFayda.stream().noneMatch(f -> f.getId().equals(other.getId()))) {
+                propose(patient, other, facility, "Same name and date of birth", nationalId);
+            }
+        }
+    }
+
+    private void propose(Patient patient, Patient candidate, Facility facility, String reason, String nationalId) {
+        if (!matches.existsByPatient_IdAndCandidate_Id(patient.getId(), candidate.getId())) {
+            matches.save(new com.MyChart.identity.IdentityMatch(patient, candidate, facility, reason, nationalId));
+        }
     }
 
     private void remember(Patient patient, Facility facility, String system, String value) {
