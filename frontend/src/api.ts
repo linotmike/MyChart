@@ -29,6 +29,9 @@ export interface Appointment {
   startsAt: string;
   endsAt: string;
   status: 'SCHEDULED' | 'CANCELLED' | 'COMPLETED' | 'NO_SHOW';
+  providerName?: string;
+  /** The facility whose own record system this came from; null when made in MyChart. */
+  source?: string | null;
 }
 
 async function get<T>(path: string, signal: AbortSignal): Promise<T> {
@@ -38,7 +41,7 @@ async function get<T>(path: string, signal: AbortSignal): Promise<T> {
 export const api = {
   providers: (signal: AbortSignal) => get<Provider[]>('/api/v1/providers', signal),
   patients: (page: number, signal: AbortSignal) =>
-    get<Page<Patient>>(`/api/v1/patients?page=${page}&size=10`, signal),
+    get<Page<Patient>>(`/api/v1/patients?page=${page}&size=100`, signal),
   appointments: (providerId: string, signal: AbortSignal) =>
     get<Appointment[]>(`/api/v1/providers/${encodeURIComponent(providerId)}/appointments`, signal),
 };
@@ -106,7 +109,7 @@ let csrfInFlight: Promise<{ headerName: string; token: string }> | null = null;
  * The CSRF token, shared by requests that start together. Right after sign-in the server has no token yet; two
  * separate fetches would each make one, the second would replace the first, and one request would be refused.
  */
-function csrfToken(): Promise<{ headerName: string; token: string }> {
+export function csrfToken(): Promise<{ headerName: string; token: string }> {
   csrfInFlight ??= read<{ headerName: string; token: string }>('/api/v1/auth/csrf').finally(() => { csrfInFlight = null; });
   return csrfInFlight;
 }
@@ -137,6 +140,46 @@ export const twoStepApi = {
   },
 };
 
+export type FacilityType = 'HOSPITAL' | 'CLINIC' | 'HEALTH_CENTER' | 'LABORATORY' | 'PHARMACY' | 'DIAGNOSTIC_IMAGING';
+export type RecordSystem = 'MYCHART' | 'EXTERNAL';
+export interface Facility {
+  id: string; name: string; type: FacilityType; ownership: 'PUBLIC' | 'PRIVATE' | 'NGO'; region: string; city: string;
+  subCity: string | null; addressLine: string | null; phone: string | null; licenseNumber: string | null;
+  status: 'ACTIVE' | 'SUSPENDED'; recordSystem: RecordSystem; externalSystemName: string | null;
+}
+export interface FacilityInput {
+  name: string; type: FacilityType; ownership: Facility['ownership']; region: string; city: string;
+  subCity?: string; addressLine?: string; phone?: string; licenseNumber?: string;
+}
+export interface Connection { facilityId: string; recordSystem: RecordSystem; externalSystemName: string | null; autoReleaseResults: boolean }
+export interface IntegrationKey { id: string; name: string; keyPrefix: string; createdAt: string; lastUsedAt: string | null; revokedAt: string | null }
+export interface AdminProvider { id: string; displayName: string; email: string }
+
+/** Platform administration: facilities, how they keep their records, and the keys their EMRs use. */
+export const adminApi = {
+  facilities: (signal: AbortSignal) => read<Page<Facility>>('/api/v1/admin/facilities?size=100', signal),
+  createFacility: async (input: FacilityInput): Promise<Facility> =>
+    (await mutate('/api/v1/admin/facilities', json(input), 'application/json')).json() as Promise<Facility>,
+  facility: (id: string, signal: AbortSignal) =>
+    read<{ facility: Facility; providers: { id: string; displayName: string }[] }>(`/api/v1/facilities/${id}`, signal),
+  connection: (id: string, signal: AbortSignal) => read<Connection>(`/api/v1/admin/facilities/${id}/connection`, signal),
+  saveConnection: async (id: string, input: Omit<Connection, 'facilityId'>): Promise<Connection> =>
+    (await mutate(`/api/v1/admin/facilities/${id}/connection`, json(input), 'application/json', 'PUT')).json() as Promise<Connection>,
+  keys: (id: string, signal: AbortSignal) => read<IntegrationKey[]>(`/api/v1/admin/facilities/${id}/integration-keys`, signal),
+  issueKey: async (id: string, name: string): Promise<IntegrationKey & { key: string }> =>
+    (await mutate(`/api/v1/admin/facilities/${id}/integration-keys`, json({ name }), 'application/json')).json() as Promise<IntegrationKey & { key: string }>,
+  revokeKey: async (id: string, keyId: string): Promise<void> => {
+    await mutate(`/api/v1/admin/facilities/${id}/integration-keys/${keyId}`, undefined, undefined, 'DELETE');
+  },
+  providers: (signal: AbortSignal) => read<AdminProvider[]>('/api/v1/admin/providers', signal),
+  affiliate: async (id: string, providerId: string): Promise<void> => {
+    await mutate(`/api/v1/admin/facilities/${id}/providers/${providerId}`, undefined, undefined, 'PUT');
+  },
+  unaffiliate: async (id: string, providerId: string): Promise<void> => {
+    await mutate(`/api/v1/admin/facilities/${id}/providers/${providerId}`, undefined, undefined, 'DELETE');
+  },
+};
+
 export const TWO_STEP_PENDING = 'ROLE_TWO_STEP_PENDING';
 export const TWO_STEP_SETUP = 'ROLE_TWO_STEP_SETUP';
 
@@ -154,6 +197,10 @@ export const onboardingApi = {
       'application/x-www-form-urlencoded');
   },
   logout: async (): Promise<void> => { await mutate('/api/v1/auth/logout'); },
+  /** Join with the activation code from a visit summary. */
+  activate: async (code: string, dateOfBirth: string, email: string, password: string): Promise<void> => {
+    await mutate('/api/v1/activation', JSON.stringify({ code, dateOfBirth, email, password }), 'application/json');
+  },
   requestPasswordReset: async (email: string): Promise<void> => {
     await mutate('/api/v1/auth/password-reset/request', JSON.stringify({ email }), 'application/json');
   },
@@ -180,6 +227,7 @@ export interface Encounter {
   encounterAt: string;
   visitType: string;
   status: 'SCHEDULED' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED';
+  source?: string | null;
 }
 
 export interface AvailabilityWindow {

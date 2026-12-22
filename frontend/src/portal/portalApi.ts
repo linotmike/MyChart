@@ -1,4 +1,4 @@
-import { ApiError, reportUnauthorized } from '../api';
+import { ApiError, csrfToken, reportUnauthorized } from '../api';
 
 // Patient-portal data. Endpoints marked "planned" are not on the backend yet: until they are,
 // they answer 404 and the portal shows an empty state instead of an error.
@@ -12,6 +12,7 @@ export type ResultStatus = 'PRELIMINARY' | 'FINAL' | 'ENTERED_IN_ERROR';
 export interface LabResult {
   id: string; name: string; collectedAt: string; orderedBy: string; performedAt: string | null; status: ResultStatus;
   released: boolean; releasedAt: string | null; isNew: boolean; note: string | null; components: ResultComponent[];
+  source?: string | null;
 }
 export interface ComponentInput { name: string; value: string; unit: string; low: number | null; high: number | null; abnormal: boolean }
 export interface RecordResult {
@@ -19,11 +20,11 @@ export interface RecordResult {
 }
 export interface Medication {
   id: string; name: string; dose: string; instructions: string; prescribedBy: string; startedOn: string; refillsLeft: number;
-  status?: 'ACTIVE' | 'STOPPED' | 'ENTERED_IN_ERROR'; refillPending?: boolean;
+  status?: 'ACTIVE' | 'STOPPED' | 'ENTERED_IN_ERROR'; refillPending?: boolean; source?: string | null;
 }
 export type Severity = 'MILD' | 'MODERATE' | 'SEVERE';
-export interface Allergy { id: string; substance: string; reaction: string | null; severity: Severity; recordedBy?: string | null }
-export interface Condition { id: string; name: string; since: string; icd10Code?: string | null; status?: 'ACTIVE' | 'RESOLVED' }
+export interface Allergy { id: string; substance: string; reaction: string | null; severity: Severity; recordedBy?: string | null; source?: string | null }
+export interface Condition { id: string; name: string; since: string; icd10Code?: string | null; status?: 'ACTIVE' | 'RESOLVED'; source?: string | null }
 export type RefillStatus = 'PENDING' | 'APPROVED' | 'DENIED';
 export interface RefillRequest {
   id: string; medicationId: string; medicationName: string; dose: string; refillsLeft: number; patientId: string;
@@ -79,7 +80,7 @@ async function call(path: string, init: RequestInit = {}): Promise<Response> {
 }
 
 async function send(path: string, method: string, body?: unknown): Promise<Response> {
-  const token = await (await call('/api/v1/auth/csrf')).json() as { headerName: string; token: string };
+  const token = await csrfToken();
   const headers = new Headers({ [token.headerName]: token.token });
   if (body !== undefined) headers.set('Content-Type', 'application/json');
   return call(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -99,7 +100,23 @@ async function planned<T>(path: string, empty: T, signal?: AbortSignal): Promise
 
 const base = (patient: string) => `/api/v1/patients/${encodeURIComponent(patient)}`;
 
+export type RequestStatus = 'REQUESTED' | 'ACCEPTED' | 'IN_PROGRESS' | 'COMPLETED' | 'REJECTED' | 'CANCELLED';
+export interface FacilityRequest {
+  id: string; facility: string; kind: 'REFILL' | 'APPOINTMENT' | 'APPOINTMENT_CANCEL'; status: RequestStatus; about: string;
+  details: string | null; responseNote: string | null; createdAt: string; updatedAt: string;
+  appointmentId: string | null; medicationId: string | null;
+}
+export interface ConnectedFacility { id: string; name: string; phone: string | null }
+
 export const portalApi = {
+  connectedFacilities: (patient: string, signal: AbortSignal) => read<ConnectedFacility[]>(`${base(patient)}/connected-facilities`, signal),
+  facilityRequests: (patient: string, signal: AbortSignal) => read<FacilityRequest[]>(`${base(patient)}/facility-requests`, signal),
+  requestVisit: async (patient: string, facilityId: string, details: string): Promise<FacilityRequest> =>
+    (await send(`${base(patient)}/facility-requests/appointment`, 'POST', { facilityId, details })).json() as Promise<FacilityRequest>,
+  requestCancellation: async (patient: string, appointment: string, details: string): Promise<FacilityRequest> =>
+    (await send(`${base(patient)}/appointments/${appointment}/cancellation-request`, 'POST', { details })).json() as Promise<FacilityRequest>,
+  activationCode: async (patient: string): Promise<{ code: string; expiresAt: string }> =>
+    (await send(`${base(patient)}/activation-code`, 'POST')).json() as Promise<{ code: string; expiresAt: string }>,
   patients: (signal: AbortSignal) =>
     read<{ content: PatientSummary[] }>('/api/v1/patients?page=0&size=20', signal).then((page) => page.content),
   accessLog: (patient: string, signal: AbortSignal) =>

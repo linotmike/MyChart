@@ -82,7 +82,7 @@ public class CareTeamService {
         Patient patient = lockPatient(patientId);
         Provider provider = providers.findById(providerId).filter(this::approved)
                 .orElseThrow(() -> new ResourceNotFoundException("Approved provider not found"));
-        if (patient.getOwner().getId().equals(providerId)
+        if (patient.getOwner() != null && patient.getOwner().getId().equals(providerId)
                 || grants.existsByPatient_IdAndProvider_Id(patientId, providerId)) {
             throw new ConflictException("Provider already has access");
         }
@@ -93,7 +93,7 @@ public class CareTeamService {
     @Audited(value = AccessAction.SHARE_REVOKE, patient = "#patientId", resource = "#providerId")
     public void removeProvider(UUID patientId, UUID providerId) {
         Patient patient = lockPatient(patientId);
-        if (patient.getOwner().getId().equals(providerId)) {
+        if (patient.getOwner() != null && patient.getOwner().getId().equals(providerId)) {
             throw new ConflictException("The owning provider cannot be removed");
         }
         if (grants.deleteByPatient_IdAndProvider_Id(patientId, providerId) == 0) {

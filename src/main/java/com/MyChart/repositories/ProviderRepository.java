@@ -23,4 +23,7 @@ public interface ProviderRepository extends JpaRepository<Provider, UUID> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select p from Provider p where p.id = :id")
     Optional<Provider> findByIdForUpdate(@Param("id") UUID id);
+
+    /** The entry a connected facility's EMR sent with this id, if any. */
+    java.util.Optional<com.MyChart.models.Provider> findBySourceFacility_IdAndExternalId(java.util.UUID facilityId, String externalId);
 }

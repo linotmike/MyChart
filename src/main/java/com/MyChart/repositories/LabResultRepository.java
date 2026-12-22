@@ -15,4 +15,7 @@ public interface LabResultRepository extends JpaRepository<LabResult, UUID> {
 
     @EntityGraph(attributePaths = {"orderedBy", "performingFacility", "components"})
     Optional<LabResult> findByIdAndPatient_Id(UUID id, UUID patientId);
+
+    /** The entry a connected facility's EMR sent with this id, if any. */
+    java.util.Optional<com.MyChart.models.LabResult> findBySourceFacility_IdAndExternalId(java.util.UUID facilityId, String externalId);
 }

@@ -54,6 +54,8 @@ public interface PatientRepository extends JpaRepository<Patient, UUID> {
 
     boolean existsByNationalId(String nationalId);
 
+    Optional<Patient> findByNationalId(String nationalId);
+
     boolean existsByNationalIdAndIdNot(String nationalId, UUID id);
 
     boolean existsByPhoneNumberAndDateOfBirth(String phoneNumber, java.time.LocalDate dateOfBirth);

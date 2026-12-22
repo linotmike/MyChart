@@ -18,6 +18,7 @@ public interface RefillRequestRepository extends JpaRepository<RefillRequest, UU
     @org.springframework.data.jpa.repository.Query("""
             select r from RefillRequest r join fetch r.medication m join fetch m.patient p
             where r.status = com.MyChart.models.RefillStatus.PENDING
+              and m.sourceFacility is null
               and (p.owner.id = :providerId or exists (
                   select g.id from PatientProviderGrant g where g.patient = p and g.provider.id = :providerId))
             order by r.requestedAt asc""")

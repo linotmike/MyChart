@@ -19,6 +19,13 @@ public abstract class ClinicalEntry {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
+    /** Set when the entry was sent by a connected facility's EMR; such entries are read-only here. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "source_facility_id", updatable = false)
+    private Facility sourceFacility;
+    @Column(name = "external_id", length = 160, updatable = false)
+    private String externalId;
+
     @PrePersist
     void onCreate() {
         recordedAt = Instant.now();
@@ -35,4 +42,9 @@ public abstract class ClinicalEntry {
     public void setPatient(Patient patient) { this.patient = patient; }
     public Instant getRecordedAt() { return recordedAt; }
     public Instant getUpdatedAt() { return updatedAt; }
+    public Facility getSourceFacility() { return sourceFacility; }
+    public String getExternalId() { return externalId; }
+    public void setSource(Facility facility, String externalId) { this.sourceFacility = facility; this.externalId = externalId; }
+    public boolean isImported() { return sourceFacility != null; }
+
 }

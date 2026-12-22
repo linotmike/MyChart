@@ -1,5 +1,6 @@
 package com.MyChart.services;
 
+import com.MyChart.connect.ConnectedRecords;
 import com.MyChart.audit.Audited;
 import com.MyChart.dto.ClinicalRecordDtos.*;
 import com.MyChart.exceptions.BadRequestException;
@@ -26,6 +27,7 @@ import java.util.UUID;
 @Service
 @Transactional
 public class ClinicalRecordService {
+    private final com.MyChart.connect.FacilityRequestService facilityRequests;
     private final PatientRepository patients;
     private final AllergyRepository allergies;
     private final ConditionRepository conditions;
@@ -36,7 +38,9 @@ public class ClinicalRecordService {
 
     public ClinicalRecordService(PatientRepository patients, AllergyRepository allergies, ConditionRepository conditions,
                                  MedicationRepository medications, RefillRequestRepository refills, ClinicalAccess access,
-                                 Notifier notifier) {
+                                 Notifier notifier,
+                                 com.MyChart.connect.FacilityRequestService facilityRequests) {
+        this.facilityRequests = facilityRequests;
         this.patients = patients;
         this.allergies = allergies;
         this.conditions = conditions;
@@ -77,6 +81,7 @@ public class ClinicalRecordService {
     public AllergyResponse setAllergyStatus(UUID patientId, UUID allergyId, AllergyStatusRequest request) {
         Allergy allergy = allergies.findByIdAndPatient_Id(allergyId, patientId)
                 .orElseThrow(() -> new ResourceNotFoundException("Allergy not found"));
+        ConnectedRecords.requireLocal(allergy.getSourceFacility());
         if (allergy.getStatus() == AllergyStatus.ENTERED_IN_ERROR) {
             throw new BadRequestException("An entry marked as entered in error cannot be changed");
         }
@@ -112,6 +117,7 @@ public class ClinicalRecordService {
     public ConditionResponse setConditionStatus(UUID patientId, UUID conditionId, ConditionStatusRequest request) {
         Condition condition = conditions.findByIdAndPatient_Id(conditionId, patientId)
                 .orElseThrow(() -> new ResourceNotFoundException("Condition not found"));
+        ConnectedRecords.requireLocal(condition.getSourceFacility());
         if (condition.getStatus() == ConditionStatus.ENTERED_IN_ERROR) {
             throw new BadRequestException("An entry marked as entered in error cannot be changed");
         }
@@ -147,6 +153,7 @@ public class ClinicalRecordService {
     @Audited(value = AccessAction.MEDICATION_UPDATE, patient = "#patientId", resource = "#medicationId")
     public MedicationResponse setMedicationStatus(UUID patientId, UUID medicationId, MedicationStatusRequest request) {
         Medication medication = medication(patientId, medicationId);
+        ConnectedRecords.requireLocal(medication.getSourceFacility());
         if (medication.getStatus() == MedicationStatus.ENTERED_IN_ERROR) {
             throw new BadRequestException("An entry marked as entered in error cannot be changed");
         }
@@ -164,10 +171,15 @@ public class ClinicalRecordService {
         if (medication.getStatus() != MedicationStatus.ACTIVE) {
             throw new BadRequestException("Only current medications can be refilled");
         }
+
         if (refills.existsByMedication_IdAndStatus(medicationId, RefillStatus.PENDING)) {
             throw new ConflictException("A refill for this medication is already waiting for your doctor");
         }
-        return RefillRequestResponse.from(refills.save(new RefillRequest(medication, access.currentAccount().getId())));
+        UUID accountId = access.currentAccount().getId();
+        RefillRequest refill = refills.save(new RefillRequest(medication, accountId));
+        // A medicine prescribed in a connected facility's EMR is refilled there: the request goes to that EMR.
+        if (medication.isImported()) facilityRequests.refill(medication, refill, accountId);
+        return RefillRequestResponse.from(refill);
     }
 
     @Transactional(readOnly = true)
@@ -187,6 +199,9 @@ public class ClinicalRecordService {
         RefillRequest refill = refills.findByIdAndPatientId(refillId, patientId)
                 .orElseThrow(() -> new ResourceNotFoundException("Refill request not found"));
         if (refill.getStatus() != RefillStatus.PENDING) throw new ConflictException("This refill request was already answered");
+        if (refill.getMedication().isImported()) {
+            throw new BadRequestException(refill.getMedication().getSourceFacility().getName() + " answers this request in its own system.");
+        }
         String note = optional(request.note());
         Medication medication = refill.getMedication();
         switch (request.decision()) {

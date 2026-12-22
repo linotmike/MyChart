@@ -426,3 +426,15 @@
 .portal .recovery-codes { list-style: none; padding: 0; margin: 12px 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 16px; }
 .portal .recovery-codes code { font-size: 1.05rem; letter-spacing: .03em; }
 @media (max-width: 420px) { .portal .recovery-codes { grid-template-columns: 1fr; } }
+
+/* Entries sent by a connected facility's own EMR */
+.portal .source-tag { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 999px; font-size: .8rem;
+  font-weight: 500; background: var(--tint, #eef3f8); color: var(--muted, #4b5a6a); white-space: nowrap; vertical-align: middle; }
+
+/* Activation code slip, printable */
+.portal .activation-code { font-size: 1.8rem; font-weight: 700; letter-spacing: .12em; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; margin: 8px 0; }
+@media print {
+  .portal .portal-header, .portal .chart-banner, .portal .tabs, .portal .portal-footer, .portal .no-print { display: none !important; }
+  .portal .portal-main > div > :not(.activation-slip) { display: none !important; }
+  .portal .activation-slip { border: 1px solid #000; box-shadow: none; }
+}

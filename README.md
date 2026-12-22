@@ -436,6 +436,13 @@ Set the Chapa webhook URL to `https://<your API host>/api/v1/payments/webhook`.
   and rollback, backups and the restore drill, monitoring, incidents, and data protection (including Ethiopia's
   data-localization rule).
 
+## Connected facilities (FHIR)
+
+Facilities with their own EMR send records to `POST /fhir/r4` as FHIR R4 bundles, authenticated with a facility
+key (`Authorization: Bearer mcfk_…`). Administrators set a facility to **Uses its own EMR** and issue keys under
+**Facilities**. Imported entries keep their source facility and the EMR's id, and are read-only in MyChart. The
+integration guide for hospital IT teams is [docs/CONNECTING.md](docs/CONNECTING.md).
+
 ## Access log
 
 Every read or change of patient data through the service layer is written to the
