@@ -25,6 +25,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 import static org.hamcrest.Matchers.contains;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
@@ -175,7 +176,7 @@ class OrganizationIntegrationTest {
 
         // Added again, the same membership comes back with the new role.
         String again = addMember(org, "alem@example.test", "FRONT_DESK", DOCTOR);
-        org.junit.jupiter.api.Assertions.assertEquals(alem, again);
+        assertEquals(alem, again);
 
         mvc.perform(json(put("/api/v1/organizations/" + org + "/facilities/" + facility + "/contact"),
                         Map.of("phone", "+251 11 555 0100", "subCity", "Bole", "addressLine", "Synthetic Road 1"))
