@@ -24,6 +24,13 @@
   replaced after 30 minutes is still checked with Chapa for a week; if it was paid after the bill was settled, the
   payment is flagged for billing staff, who record the refund. Unsettled payments are checked in the background.
   Every payment event is kept in an append-only history.
+- **Organizations.** A hospital group, clinic or other operator runs one or more facilities and has its own
+  administrators. Platform administrators create organizations (**Organizations**) and choose which facilities each
+  runs; every existing facility starts in an organization of its own. An organization's administrators (doctors or
+  staff, under **Organization** in the clinic portal) add and remove members, set roles (Administrator, Clinician,
+  Front desk, Billing) and keep their facilities' contact details current. They cannot see or change any other
+  organization, and an organization always keeps at least one administrator. Membership does not open patient
+  records: access still follows each patient's care team. Only the Administrator role carries powers so far.
 - **Facilities screen for administrators:** add facilities, choose how each keeps its records, issue and revoke EMR
   keys, and list the MyChart doctors who work there.
 - **Demo clinic for local development** (`MYCHART_DEMO_SEED=true`).

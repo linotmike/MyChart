@@ -39,3 +39,5 @@ databaseChangeLog:
       file: db/changelog/db.changelog-payment-integrity.yaml
   - include:
       file: db/changelog/db.changelog-identity-review.yaml
+  - include:
+      file: db/changelog/db.changelog-organizations.yaml

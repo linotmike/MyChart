@@ -36,12 +36,15 @@ public class FacilityService {
     private final FacilityRepository facilities;
     private final ProviderRepository providers;
     private final ProviderFacilityAffiliationRepository affiliations;
+    private final com.MyChart.organizations.OrganizationRepository organizations;
 
     public FacilityService(FacilityRepository facilities, ProviderRepository providers,
-                           ProviderFacilityAffiliationRepository affiliations) {
+                           ProviderFacilityAffiliationRepository affiliations,
+                           com.MyChart.organizations.OrganizationRepository organizations) {
         this.facilities = facilities;
         this.providers = providers;
         this.affiliations = affiliations;
+        this.organizations = organizations;
     }
 
     @Transactional
@@ -54,6 +57,11 @@ public class FacilityService {
         Facility facility = new Facility(request.name().trim(), request.type(), request.ownership(),
                 request.region().trim(), request.city().trim());
         apply(facility, request, license);
+        facility.setOrganization(request.organizationId() == null
+                ? organizations.save(new com.MyChart.organizations.Organization(facility.getName(),
+                        com.MyChart.organizations.OrganizationKind.valueOf(request.type().name())))
+                : organizations.findById(request.organizationId())
+                        .orElseThrow(() -> new BadRequestException("Organization not found")));
         return FacilityResponse.from(facilities.save(facility));
     }
 

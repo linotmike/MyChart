@@ -145,11 +145,12 @@ export type RecordSystem = 'MYCHART' | 'EXTERNAL';
 export interface Facility {
   id: string; name: string; type: FacilityType; ownership: 'PUBLIC' | 'PRIVATE' | 'NGO'; region: string; city: string;
   subCity: string | null; addressLine: string | null; phone: string | null; licenseNumber: string | null;
-  status: 'ACTIVE' | 'SUSPENDED'; recordSystem: RecordSystem; externalSystemName: string | null;
+  status: 'ACTIVE' | 'SUSPENDED'; recordSystem: RecordSystem; externalSystemName: string | null; organizationId: string | null;
 }
 export interface FacilityInput {
   name: string; type: FacilityType; ownership: Facility['ownership']; region: string; city: string;
   subCity?: string; addressLine?: string; phone?: string; licenseNumber?: string;
+  organizationId?: string | null;
 }
 export interface Connection { facilityId: string; recordSystem: RecordSystem; externalSystemName: string | null; autoReleaseResults: boolean }
 export interface IntegrationKey { id: string; name: string; keyPrefix: string; createdAt: string; lastUsedAt: string | null; revokedAt: string | null }
@@ -177,6 +178,47 @@ export const adminApi = {
   },
   unaffiliate: async (id: string, providerId: string): Promise<void> => {
     await mutate(`/api/v1/admin/facilities/${id}/providers/${providerId}`, undefined, undefined, 'DELETE');
+  },
+};
+
+export type OrganizationKind = 'HOSPITAL' | 'CLINIC' | 'HEALTH_CENTER' | 'LABORATORY' | 'PHARMACY' | 'DIAGNOSTIC_IMAGING' | 'HEALTH_SYSTEM' | 'OTHER';
+export type OrganizationRole = 'ADMIN' | 'CLINICIAN' | 'FRONT_DESK' | 'BILLING';
+export interface OrganizationSummary {
+  id: string; name: string; kind: OrganizationKind; status: 'ACTIVE' | 'SUSPENDED'; facilityCount: number; adminCount: number;
+}
+export interface OrganizationDetail { id: string; name: string; kind: OrganizationKind; status: 'ACTIVE' | 'SUSPENDED'; facilities: Facility[] }
+export interface Membership { organizationId: string; organizationName: string; role: OrganizationRole }
+export interface OrganizationMember {
+  id: string; accountId: string; email: string; name: string | null; accountRole: 'PROVIDER' | 'STAFF';
+  accountEnabled: boolean; role: OrganizationRole; addedAt: string;
+}
+export interface FacilityContact { subCity: string; addressLine: string; phone: string }
+
+/** Organizations: platform administrators create them; their own administrators manage members and contact details. */
+export const organizationApi = {
+  list: (signal: AbortSignal) => read<OrganizationSummary[]>('/api/v1/admin/organizations', signal),
+  create: async (name: string, kind: OrganizationKind): Promise<OrganizationSummary> =>
+    (await mutate('/api/v1/admin/organizations', json({ name, kind }), 'application/json')).json() as Promise<OrganizationSummary>,
+  setStatus: async (id: string, action: 'suspend' | 'activate'): Promise<void> => {
+    await mutate(`/api/v1/admin/organizations/${id}/${action}`);
+  },
+  moveFacility: async (facilityId: string, organizationId: string): Promise<void> => {
+    await mutate(`/api/v1/admin/facilities/${facilityId}/organization`, json({ organizationId }), 'application/json', 'PUT');
+  },
+  mine: (signal: AbortSignal) => read<Membership[]>('/api/v1/organizations/mine', signal),
+  detail: (id: string, signal: AbortSignal) => read<OrganizationDetail>(`/api/v1/organizations/${id}`, signal),
+  members: (id: string, signal: AbortSignal) => read<OrganizationMember[]>(`/api/v1/organizations/${id}/members`, signal),
+  addMember: async (id: string, email: string, role: OrganizationRole): Promise<void> => {
+    await mutate(`/api/v1/organizations/${id}/members`, json({ email, role }), 'application/json');
+  },
+  changeRole: async (id: string, memberId: string, role: OrganizationRole): Promise<void> => {
+    await mutate(`/api/v1/organizations/${id}/members/${memberId}`, json({ role }), 'application/json', 'PUT');
+  },
+  removeMember: async (id: string, memberId: string): Promise<void> => {
+    await mutate(`/api/v1/organizations/${id}/members/${memberId}`, undefined, undefined, 'DELETE');
+  },
+  saveContact: async (id: string, facilityId: string, contact: FacilityContact): Promise<void> => {
+    await mutate(`/api/v1/organizations/${id}/facilities/${facilityId}/contact`, json(contact), 'application/json', 'PUT');
   },
 };
 
