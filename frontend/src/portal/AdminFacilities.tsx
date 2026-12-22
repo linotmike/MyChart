@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from 'react';
-import { AdminProvider, Connection, Facility, FacilityType, IntegrationKey, OrganizationSummary, adminApi, organizationApi } from '../api';
+import { AdminProvider, Connection, Facility, FacilityType, IntegrationKey, RecordArea, RecordSystem, OrganizationSummary, adminApi, organizationApi } from '../api';
 import { ConfirmButton, EmptyCard, Loading, PageTitle, errorText, shortDate } from './PatientPortal';
 import { Icon } from './icons';
 
@@ -10,6 +10,11 @@ const TYPES: { id: FacilityType; label: string }[] = [
 const typeLabel = (type: FacilityType) => TYPES.find((t) => t.id === type)?.label ?? type;
 
 /** Administrators register facilities, say how each keeps its records, and connect an EMR with a key. */
+const AREAS: { id: RecordArea; label: string }[] = [
+  { id: 'PROBLEMS', label: 'Health issues' }, { id: 'ALLERGIES', label: 'Allergies' }, { id: 'MEDICATIONS', label: 'Medications' },
+  { id: 'VISITS', label: 'Visit summaries' }, { id: 'APPOINTMENTS', label: 'Appointments' }, { id: 'RESULTS', label: 'Test results' },
+];
+
 export function AdminFacilities({ notify }: { notify: (text: string) => void }) {
   const [facilities, setFacilities] = useState<Facility[] | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -74,7 +79,7 @@ export function AdminFacilities({ notify }: { notify: (text: string) => void }) 
         <span><strong>{f.name}</strong><span className="muted">{typeLabel(f.type)} · {f.city}</span></span>
         <span className="row-end">
           {f.status === 'SUSPENDED' && <span className="badge danger">Suspended</span>}
-          <span className={`badge ${f.recordSystem === 'EXTERNAL' ? 'warn' : 'ok'}`}>{f.recordSystem === 'EXTERNAL' ? `Own EMR${f.externalSystemName ? `: ${f.externalSystemName}` : ''}` : 'Charts in MyChart'}</span>
+          <span className={`badge ${f.recordSystem !== 'MYCHART' ? 'warn' : 'ok'}`}>{f.recordSystem === 'HYBRID' ? `MyChart and own EMR${f.externalSystemName ? `: ${f.externalSystemName}` : ''}` : f.recordSystem === 'EXTERNAL' ? `Own EMR${f.externalSystemName ? `: ${f.externalSystemName}` : ''}` : 'Charts in MyChart'}</span>
           <button className="button small" onClick={() => setOpenId(f.id)}>Manage</button>
         </span></li>)}</ul>}
   </div>;
@@ -89,10 +94,11 @@ function FacilityDetail({ facility, notify, back }: { facility: Facility; notify
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [version, setVersion] = useState(0);
+  const [choice, setChoice] = useState<RecordSystem | null>(null);
   useEffect(() => {
     const controller = new AbortController(); const s = controller.signal;
     Promise.all([adminApi.connection(facility.id, s), adminApi.keys(facility.id, s), adminApi.facility(facility.id, s), adminApi.providers(s)])
-      .then(([c, k, detail, all]) => { setConnection(c); setKeys(k); setDoctors(detail.providers); setDirectory(all); })
+      .then(([c, k, detail, all]) => { setConnection(c); setChoice(c.recordSystem); setKeys(k); setDoctors(detail.providers); setDirectory(all); })
       .catch((failure: unknown) => { if (!s.aborted) setError(errorText(failure)); });
     return () => controller.abort();
   }, [facility.id, version]);
@@ -101,7 +107,8 @@ function FacilityDetail({ facility, notify, back }: { facility: Facility; notify
     try { await work(); if (done) notify(done); setVersion((v) => v + 1); } catch (failure) { setError(errorText(failure)); } finally { setBusy(false); }
   };
   if (!connection) return error ? <div className="banner error" role="alert">{error}</div> : <Loading />;
-  const external = connection.recordSystem === 'EXTERNAL';
+  const external = connection.recordSystem !== 'MYCHART';
+  const system = choice ?? connection.recordSystem;
   const endpoint = `${window.location.origin}/fhir/r4`;
 
   return <div>
@@ -113,15 +120,28 @@ function FacilityDetail({ facility, notify, back }: { facility: Facility; notify
     <section className="card" data-testid="record-system"><h2>Where this facility keeps its records</h2>
       <form className="form" onSubmit={(event) => {
         event.preventDefault(); const f = new FormData(event.currentTarget);
+        const areas: Partial<Record<RecordArea, 'MYCHART' | 'EXTERNAL'>> = {};
+        for (const area of AREAS) areas[area.id] = f.get(`area-${area.id}`) === 'EXTERNAL' ? 'EXTERNAL' : 'MYCHART';
         void act(() => adminApi.saveConnection(facility.id, {
           recordSystem: String(f.get('system')) as Connection['recordSystem'],
           externalSystemName: String(f.get('emr') ?? '').trim() || null, autoReleaseResults: f.get('release') === 'on',
+          areas: f.get('system') === 'HYBRID' ? areas : undefined,
         }), 'Saved.');
       }}>
-        <label className="check"><input type="radio" name="system" value="MYCHART" defaultChecked={!external} disabled={busy} />
+        <label className="check"><input type="radio" name="system" value="MYCHART" checked={system === 'MYCHART'} onChange={() => setChoice('MYCHART')} disabled={busy} />
           <span><strong>Charts in MyChart.</strong> Doctors here use the MyChart clinic workspace.</span></label>
-        <label className="check"><input type="radio" name="system" value="EXTERNAL" defaultChecked={external} disabled={busy} />
+        <label className="check"><input type="radio" name="system" value="EXTERNAL" checked={system === 'EXTERNAL'} onChange={() => setChoice('EXTERNAL')} disabled={busy} />
           <span><strong>Uses its own EMR.</strong> The EMR sends records to MyChart, where they are read-only. Patients see them alongside everything else.</span></label>
+        <label className="check"><input type="radio" name="system" value="HYBRID" checked={system === 'HYBRID'} onChange={() => setChoice('HYBRID')} disabled={busy} />
+          <span><strong>Both.</strong> Some kinds of records are kept in its own EMR, for example a laboratory system for results, and the rest in MyChart.</span></label>
+        {system === 'HYBRID' && <table className="entry-table" data-testid="record-areas">
+          <thead><tr><th scope="col">Kind of record</th><th scope="col">Kept in</th></tr></thead>
+          <tbody>{AREAS.map((area) => <tr key={area.id}>
+            <th scope="row"><label htmlFor={`area-${area.id}`}>{area.label}</label></th>
+            <td><select id={`area-${area.id}`} name={`area-${area.id}`} disabled={busy}
+              defaultValue={connection.recordSystem === 'HYBRID' ? connection.areas[area.id] : 'MYCHART'}>
+              <option value="MYCHART">MyChart</option><option value="EXTERNAL">Its own EMR (read-only here)</option></select></td>
+          </tr>)}</tbody></table>}
         <label htmlFor="emr-name">EMR name <span className="muted inline">e.g. Tena Care, Orbit Health</span></label>
         <input id="emr-name" name="emr" maxLength={80} defaultValue={connection.externalSystemName ?? ''} disabled={busy} />
         <label className="check"><input type="checkbox" name="release" defaultChecked={connection.autoReleaseResults} disabled={busy} />

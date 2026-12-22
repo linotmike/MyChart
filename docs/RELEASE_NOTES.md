@@ -24,6 +24,10 @@
   replaced after 30 minutes is still checked with Chapa for a week; if it was paid after the bill was settled, the
   payment is flagged for billing staff, who record the refund. Unsettled payments are checked in the background.
   Every payment event is kept in an append-only history.
+- **Facilities that use both.** A facility can keep some kinds of records in its own system and the rest in
+  MyChart, for example results in a laboratory system (**Facilities → Both**). Its system may send only the kinds
+  kept there; patients are offered visit requests to it only if it keeps appointments. See
+  [CONNECTING.md](CONNECTING.md#facilities-that-use-both).
 - **Organizations.** A hospital group, clinic or other operator runs one or more facilities and has its own
   administrators. Platform administrators create organizations (**Organizations**) and choose which facilities each
   runs; every existing facility starts in an organization of its own. An organization's administrators (doctors or

@@ -1,0 +1,18 @@
+databaseChangeLog:
+  - changeSet:
+      id: 44-facility-record-areas
+      author: mychart
+      comment: >
+        A hybrid facility keeps some kinds of records in its own EMR and the rest in MyChart. One row per kind of
+        record says which system holds it. Facilities that are all MyChart or all EMR have no rows.
+      changes:
+        - createTable:
+            tableName: facility_record_areas
+            columns:
+              - column: { name: facility_id, type: UUID, constraints: { nullable: false, foreignKeyName: fk_record_area_facility, references: facilities(id) } }
+              - column: { name: area, type: VARCHAR(30), constraints: { nullable: false } }
+              - column: { name: record_system, type: VARCHAR(20), constraints: { nullable: false } }
+        - addPrimaryKey:
+            tableName: facility_record_areas
+            columnNames: facility_id, area
+            constraintName: pk_facility_record_areas

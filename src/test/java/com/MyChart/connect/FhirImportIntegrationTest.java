@@ -63,7 +63,7 @@ class FhirImportIntegrationTest {
         for (String table : new String[] {"patient_merges", "patient_identity_matches", "lab_result_components", "lab_results", "refill_requests", "medications",
                 "conditions", "allergies", "appointments", "encounters", "patient_identifiers", "integration_clients",
                 "patient_provider_grants", "access_events", "provider_facility_affiliations", "patients", "providers",
-                "facilities", "accounts"}) {
+                "facility_record_areas", "facilities", "accounts"}) {
             jdbc.update("DELETE FROM " + table);
         }
         // Decisions are recorded against a real administrator account.
@@ -221,6 +221,66 @@ class FhirImportIntegrationTest {
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM allergies WHERE patient_id = ?", Integer.class, hospitalPatient));
         assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM patient_identifiers WHERE patient_id = ?", Integer.class, hospitalPatient));
         assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM patients WHERE merged_into_id IS NULL", Integer.class));
+    }
+
+    @Test
+    void aHybridFacilitySendsOnlyTheKindsOfRecordsItsOwnEmrKeeps() throws Exception {
+        String hybrid = "{\"recordSystem\":\"HYBRID\",\"externalSystemName\":\"Synthetic Lab System\",\"autoReleaseResults\":true,"
+                + "\"areas\":{\"MEDICATIONS\":\"EXTERNAL\",\"RESULTS\":\"EXTERNAL\",\"PROBLEMS\":\"MYCHART\"}}";
+        mvc.perform(put("/api/v1/admin/facilities/" + hospital + "/connection").with(ADMIN).with(csrf())
+                        .contentType("application/json").content(hybrid))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.recordSystem").value("HYBRID"))
+                .andExpect(jsonPath("$.areas.MEDICATIONS").value("EXTERNAL"))
+                .andExpect(jsonPath("$.areas.RESULTS").value("EXTERNAL"))
+                .andExpect(jsonPath("$.areas.PROBLEMS").value("MYCHART"))
+                .andExpect(jsonPath("$.areas.APPOINTMENTS").value("MYCHART"))
+                .andExpect(jsonPath("$.autoReleaseResults").value(true));
+
+        // A transaction with a health issue is refused whole, saying why.
+        JsonNode refused = json(fhir(key, bundle("transaction", "active")).andExpect(status().isBadRequest()));
+        assertTrue(refused.toString().contains("keeps its health issues in MyChart"), refused.toString());
+        assertEquals(0, count("patients"));
+
+        // A batch keeps what the facility's EMR holds: medications and results.
+        json(fhir(key, bundle("batch", "active")).andExpect(status().isOk()));
+        assertEquals(1, count("patients"));
+        assertEquals(1, count("medications"));
+        assertEquals(1, count("lab_results"));
+        assertEquals(0, count("conditions"));
+        assertEquals(0, count("allergies"));
+        assertEquals(0, count("encounters"));
+        assertEquals(0, count("appointments"));
+
+        // Visits are booked in MyChart here, so the patient is not offered a visit request to the facility's EMR.
+        UUID patient = jdbc.queryForObject("SELECT id FROM patients", UUID.class);
+        mvc.perform(get("/api/v1/patients/" + patient + "/connected-facilities").with(DOCTOR_USER))
+                .andExpect(status().isOk()).andExpect(jsonPath("$").isEmpty());
+
+        // Keys keep working for a hybrid facility.
+        mvc.perform(get("/fhir/r4/Task").header("Authorization", "Bearer " + key)).andExpect(status().isOk());
+    }
+
+    @Test
+    void hybridNeedsSomeRecordsInEachSystemAndOtherModesForgetTheChoices() throws Exception {
+        String base = "/api/v1/admin/facilities/" + hospital + "/connection";
+        for (String areas : new String[] {"{}", "{\"PROBLEMS\":\"MYCHART\"}",
+                "{\"PROBLEMS\":\"EXTERNAL\",\"ALLERGIES\":\"EXTERNAL\",\"MEDICATIONS\":\"EXTERNAL\",\"VISITS\":\"EXTERNAL\",\"APPOINTMENTS\":\"EXTERNAL\",\"RESULTS\":\"EXTERNAL\"}",
+                "{\"PROBLEMS\":\"HYBRID\"}"}) {
+            mvc.perform(put(base).with(ADMIN).with(csrf()).contentType("application/json")
+                            .content("{\"recordSystem\":\"HYBRID\",\"autoReleaseResults\":false,\"areas\":" + areas + "}"))
+                    .andExpect(status().isBadRequest());
+        }
+        mvc.perform(put(base).with(ADMIN).with(csrf()).contentType("application/json")
+                        .content("{\"recordSystem\":\"HYBRID\",\"autoReleaseResults\":true,\"areas\":{\"APPOINTMENTS\":\"EXTERNAL\"}}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.autoReleaseResults").value(false));
+        assertEquals(1, count("facility_record_areas"));
+        mvc.perform(put(base).with(ADMIN).with(csrf()).contentType("application/json")
+                        .content("{\"recordSystem\":\"EXTERNAL\",\"autoReleaseResults\":false,\"areas\":{\"APPOINTMENTS\":\"MYCHART\"}}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.areas.APPOINTMENTS").value("EXTERNAL"));
+        assertEquals(0, count("facility_record_areas"));
     }
 
     private UUID facility(String name) {

@@ -151,7 +151,7 @@ function OrganizationPanel({ organizationId, platformAdmin, notify, back }: {
               <button type="button" className="button" onClick={() => setEditing(null)}>Cancel</button></div>
           </form> : <>
             <span><strong>{f.name}</strong><span className="muted">{[f.subCity, f.city].filter(Boolean).join(', ')}
-              {f.phone ? ` · ${f.phone}` : ''}{f.recordSystem === 'EXTERNAL' ? ` · Connected${f.externalSystemName ? ` (${f.externalSystemName})` : ''}` : ' · Charts in MyChart'}
+              {f.phone ? ` · ${f.phone}` : ''}{f.recordSystem === 'HYBRID' ? ` · Partly connected${f.externalSystemName ? ` (${f.externalSystemName})` : ''}` : f.recordSystem === 'EXTERNAL' ? ` · Connected${f.externalSystemName ? ` (${f.externalSystemName})` : ''}` : ' · Charts in MyChart'}
               {f.status === 'SUSPENDED' ? ' · Suspended' : ''}</span></span>
             <span className="row-end"><button className="button small" disabled={busy} onClick={() => setEditing(f.id)}>Edit contact details</button></span>
           </>}

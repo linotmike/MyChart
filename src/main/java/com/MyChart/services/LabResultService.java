@@ -91,6 +91,11 @@ public class LabResultService {
             result.setPerformingFacility(facilities.findById(request.performingFacilityId())
                     .filter(facility -> facility.getStatus() == FacilityStatus.ACTIVE)
                     .orElseThrow(() -> new BadRequestException("Choose an active facility")));
+            // A facility whose own EMR holds its results sends them itself; entering them here too would duplicate them.
+            if (result.getPerformingFacility().keepsInOwnSystem(com.MyChart.models.RecordArea.RESULTS)) {
+                throw new BadRequestException(result.getPerformingFacility().getName()
+                        + " sends its results from its own record system, so they appear here automatically");
+            }
         }
         for (ComponentInput input : request.components()) {
             if (input.low() != null && input.high() != null && input.low().compareTo(input.high()) > 0) {

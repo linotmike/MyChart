@@ -19,6 +19,27 @@ A MyChart platform administrator:
    (for example, one per server) to change keys without downtime
 4. adds the facility's doctors who also use MyChart, so your EMR can name them
 
+### Facilities that use both
+
+Some facilities keep only part of their records in their own system, for example results in a laboratory system
+and everything else in MyChart. The administrator chooses **Both** and says, for each kind of record, where it
+is kept:
+
+| Kind of record | Resources |
+| --- | --- |
+| Health issues | `Condition` |
+| Allergies | `AllergyIntolerance` |
+| Medications | `MedicationRequest` |
+| Visit summaries | `Encounter` |
+| Appointments | `Appointment` |
+| Test results | `DiagnosticReport` and its `Observation`s |
+
+Your system sends only the kinds kept in it; `Patient` and `Practitioner` are always accepted. A resource of a
+kind kept in MyChart is refused (`400`, issue code `business-rule`): in a transaction nothing is saved, in a
+batch only that entry is refused. Patients are offered visit requests to your system (§8) only where it keeps
+appointments, and MyChart doctors cannot enter results for a facility whose own system keeps them. Entries your
+system sent before a kind of record moved to MyChart stay as they were, read-only.
+
 ## 2. Sending records
 
 ```

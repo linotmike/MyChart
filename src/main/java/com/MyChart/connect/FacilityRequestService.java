@@ -68,7 +68,7 @@ public class FacilityRequestService {
         Map<UUID, ConnectedFacility> found = new LinkedHashMap<>();
         for (PatientIdentifier identifier : identifiers.findByPatient_Id(patientId)) {
             Facility facility = identifier.getFacility();
-            if (facility.isConnected() && facility.getStatus() == FacilityStatus.ACTIVE) {
+            if (facility.keepsInOwnSystem(RecordArea.APPOINTMENTS) && facility.getStatus() == FacilityStatus.ACTIVE) {
                 found.putIfAbsent(facility.getId(), new ConnectedFacility(facility.getId(), facility.getName(), facility.getPhone()));
             }
         }
@@ -84,7 +84,7 @@ public class FacilityRequestService {
     @Transactional
     @PreAuthorize("@clinicalAccess.isPatientSelf(#patientId)")
     public RequestResponse requestAppointment(UUID patientId, UUID facilityId, String details) {
-        Facility facility = facilities.findById(facilityId).filter(Facility::isConnected)
+        Facility facility = facilities.findById(facilityId).filter(found -> found.keepsInOwnSystem(RecordArea.APPOINTMENTS))
                 .filter(found -> identifiers.existsByPatient_IdAndFacility_Id(patientId, found.getId()))
                 .orElseThrow(() -> new ResourceNotFoundException("Facility not found"));
         String text = required(details, "Say what the visit is for and when suits you");

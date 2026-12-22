@@ -141,7 +141,8 @@ export const twoStepApi = {
 };
 
 export type FacilityType = 'HOSPITAL' | 'CLINIC' | 'HEALTH_CENTER' | 'LABORATORY' | 'PHARMACY' | 'DIAGNOSTIC_IMAGING';
-export type RecordSystem = 'MYCHART' | 'EXTERNAL';
+export type RecordSystem = 'MYCHART' | 'EXTERNAL' | 'HYBRID';
+export type RecordArea = 'PROBLEMS' | 'ALLERGIES' | 'MEDICATIONS' | 'VISITS' | 'APPOINTMENTS' | 'RESULTS';
 export interface Facility {
   id: string; name: string; type: FacilityType; ownership: 'PUBLIC' | 'PRIVATE' | 'NGO'; region: string; city: string;
   subCity: string | null; addressLine: string | null; phone: string | null; licenseNumber: string | null;
@@ -152,7 +153,11 @@ export interface FacilityInput {
   subCity?: string; addressLine?: string; phone?: string; licenseNumber?: string;
   organizationId?: string | null;
 }
-export interface Connection { facilityId: string; recordSystem: RecordSystem; externalSystemName: string | null; autoReleaseResults: boolean }
+export interface Connection {
+  facilityId: string; recordSystem: RecordSystem; externalSystemName: string | null; autoReleaseResults: boolean;
+  /** Which system holds each kind of record at this facility. */
+  areas: Record<RecordArea, 'MYCHART' | 'EXTERNAL'>;
+}
 export interface IntegrationKey { id: string; name: string; keyPrefix: string; createdAt: string; lastUsedAt: string | null; revokedAt: string | null }
 export interface AdminProvider { id: string; displayName: string; email: string }
 
@@ -164,7 +169,7 @@ export const adminApi = {
   facility: (id: string, signal: AbortSignal) =>
     read<{ facility: Facility; providers: { id: string; displayName: string }[] }>(`/api/v1/facilities/${id}`, signal),
   connection: (id: string, signal: AbortSignal) => read<Connection>(`/api/v1/admin/facilities/${id}/connection`, signal),
-  saveConnection: async (id: string, input: Omit<Connection, 'facilityId'>): Promise<Connection> =>
+  saveConnection: async (id: string, input: Omit<Connection, 'facilityId' | 'areas'> & { areas?: Partial<Record<RecordArea, 'MYCHART' | 'EXTERNAL'>> }): Promise<Connection> =>
     (await mutate(`/api/v1/admin/facilities/${id}/connection`, json(input), 'application/json', 'PUT')).json() as Promise<Connection>,
   keys: (id: string, signal: AbortSignal) => read<IntegrationKey[]>(`/api/v1/admin/facilities/${id}/integration-keys`, signal),
   issueKey: async (id: string, name: string): Promise<IntegrationKey & { key: string }> =>

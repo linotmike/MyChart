@@ -1,6 +1,8 @@
 package com.MyChart.connect;
 
+import com.MyChart.exceptions.BadRequestException;
 import com.MyChart.exceptions.ResourceNotFoundException;
+import com.MyChart.models.RecordArea;
 import com.MyChart.models.Facility;
 import com.MyChart.models.RecordSystem;
 import com.MyChart.repositories.FacilityRepository;
@@ -13,7 +15,9 @@ import org.springframework.http.HttpStatus;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /** Platform administrators connect a facility's own EMR: where its record lives, and the keys its EMR uses. */
@@ -21,14 +25,18 @@ import java.util.UUID;
 @RequestMapping("/api/v1/admin/facilities/{facilityId}")
 @Profile({"local", "staging", "prod"})
 public class ConnectionAdminController {
+    /** For HYBRID, {@code areas} says which system holds each kind of record; areas left out stay in MyChart. */
     public record ConnectionRequest(@NotNull RecordSystem recordSystem, @Size(max = 80) String externalSystemName,
-                                    boolean autoReleaseResults) {}
+                                    boolean autoReleaseResults, Map<RecordArea, RecordSystem> areas) {}
 
+    /** {@code areas} always lists every kind of record with the system that holds it here. */
     public record ConnectionResponse(UUID facilityId, RecordSystem recordSystem, String externalSystemName,
-                                     boolean autoReleaseResults) {
+                                     boolean autoReleaseResults, Map<RecordArea, RecordSystem> areas) {
         static ConnectionResponse from(Facility facility) {
+            Map<RecordArea, RecordSystem> areas = new EnumMap<>(RecordArea.class);
+            for (RecordArea area : RecordArea.values()) areas.put(area, facility.holder(area));
             return new ConnectionResponse(facility.getId(), facility.getRecordSystem(), facility.getExternalSystemName(),
-                    facility.isAutoReleaseResults());
+                    facility.isAutoReleaseResults(), areas);
         }
     }
 
@@ -52,11 +60,24 @@ public class ConnectionAdminController {
     @Transactional
     public ConnectionResponse connect(@PathVariable UUID facilityId, @Valid @RequestBody ConnectionRequest request) {
         Facility facility = facility(facilityId);
+        Map<RecordArea, RecordSystem> areas = new EnumMap<>(RecordArea.class);
+        if (request.recordSystem() == RecordSystem.HYBRID) {
+            if (request.areas() != null) request.areas().forEach((area, system) -> {
+                if (area == null || system == null || system == RecordSystem.HYBRID) {
+                    throw new BadRequestException("Each kind of record is held either in MyChart or in the facility's own EMR");
+                }
+                areas.put(area, system);
+            });
+            long own = areas.values().stream().filter(system -> system == RecordSystem.EXTERNAL).count();
+            if (own == 0) throw new BadRequestException("Choose at least one kind of record kept in the facility's own EMR, or choose MyChart");
+            if (own == RecordArea.values().length) throw new BadRequestException("Every kind of record is in its own EMR: choose that instead of both");
+        }
         facility.setRecordSystem(request.recordSystem());
+        facility.setRecordAreas(areas);
         String name = request.externalSystemName() == null || request.externalSystemName().isBlank() ? null
                 : request.externalSystemName().trim();
-        facility.setExternalSystemName(request.recordSystem() == RecordSystem.EXTERNAL ? name : null);
-        facility.setAutoReleaseResults(request.recordSystem() == RecordSystem.EXTERNAL && request.autoReleaseResults());
+        facility.setExternalSystemName(facility.isConnected() ? name : null);
+        facility.setAutoReleaseResults(facility.keepsInOwnSystem(RecordArea.RESULTS) && request.autoReleaseResults());
         return ConnectionResponse.from(facility);
     }
 

@@ -39,6 +39,14 @@ public class Facility {
     private RecordSystem recordSystem = RecordSystem.MYCHART;
     @Column(name = "external_system_name", length = 80)
     private String externalSystemName;
+    /** Only for HYBRID facilities: which system holds each kind of record. Areas not listed are held in MyChart. */
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(name = "facility_record_areas", joinColumns = @JoinColumn(name = "facility_id"))
+    @MapKeyColumn(name = "area", length = 30)
+    @MapKeyEnumerated(EnumType.STRING)
+    @Enumerated(EnumType.STRING)
+    @Column(name = "record_system", length = 20, nullable = false)
+    private java.util.Map<RecordArea, RecordSystem> recordAreas = new java.util.HashMap<>();
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "organization_id")
     private com.MyChart.organizations.Organization organization;
@@ -102,5 +110,23 @@ public class Facility {
     public com.MyChart.organizations.Organization getOrganization() { return organization; }
     public void setOrganization(com.MyChart.organizations.Organization organization) { this.organization = organization; }
     public java.util.UUID getOrganizationId() { return organization == null ? null : organization.getId(); }
-    public boolean isConnected() { return recordSystem == RecordSystem.EXTERNAL; }
+    /** Its own EMR sends at least some of its records, so it can hold keys and receive requests. */
+    public boolean isConnected() { return recordSystem == RecordSystem.EXTERNAL || recordSystem == RecordSystem.HYBRID; }
+
+    /** Which system holds this kind of record here: MYCHART or EXTERNAL, never HYBRID. */
+    public RecordSystem holder(RecordArea area) {
+        return switch (recordSystem) {
+            case MYCHART -> RecordSystem.MYCHART;
+            case EXTERNAL -> RecordSystem.EXTERNAL;
+            case HYBRID -> recordAreas.getOrDefault(area, RecordSystem.MYCHART);
+        };
+    }
+
+    public boolean keepsInOwnSystem(RecordArea area) { return holder(area) == RecordSystem.EXTERNAL; }
+
+    /** Replaces the per-area choices; only HYBRID facilities keep any. */
+    public void setRecordAreas(java.util.Map<RecordArea, RecordSystem> areas) {
+        recordAreas.clear();
+        if (recordSystem == RecordSystem.HYBRID && areas != null) recordAreas.putAll(areas);
+    }
 }

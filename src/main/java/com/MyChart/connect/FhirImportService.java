@@ -158,6 +158,14 @@ public class FhirImportService {
             throw new FhirImportException("Each " + type + " needs its id from your system (resource.id, at most 160 characters)");
         }
         Facility facility = context.facility();
+        for (RecordArea area : RecordArea.values()) {
+            if ((area.fhirType().equals(type) || (area == RecordArea.RESULTS && "Observation".equals(type)))
+                    && !facility.keepsInOwnSystem(area)) {
+                throw new FhirImportException("business-rule", facility.getName() + " keeps its " + area.label()
+                        + " in MyChart, so its EMR does not send " + type + " resources. "
+                        + "If that has changed, ask the MyChart administrator to update the facility's connection.");
+            }
+        }
         return switch (type) {
             case "Patient" -> patient(context, facility, resource);
             case "Practitioner" -> {
