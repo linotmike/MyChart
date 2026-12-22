@@ -19,7 +19,7 @@ public class PatientMerge {
     @Column(name = "target_id", nullable = false, updatable = false)
     private UUID targetId;
     /** JSON: table name to the ids moved from source to target. */
-    @Column(nullable = false, updatable = false, columnDefinition = "TEXT")
+    @Column(nullable = false, updatable = false, length = 200000)
     private String moved;
     @Column(name = "merged_at", nullable = false, updatable = false)
     private Instant mergedAt;

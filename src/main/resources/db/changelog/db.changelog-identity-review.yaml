@@ -42,7 +42,7 @@ databaseChangeLog:
               - column: { name: match_id, type: UUID, constraints: { nullable: false, foreignKeyName: fk_merge_match, references: patient_identity_matches(id) } }
               - column: { name: source_id, type: UUID, constraints: { nullable: false, foreignKeyName: fk_merge_source, references: patients(id) } }
               - column: { name: target_id, type: UUID, constraints: { nullable: false, foreignKeyName: fk_merge_target, references: patients(id) } }
-              - column: { name: moved, type: TEXT, constraints: { nullable: false } }
+              - column: { name: moved, type: VARCHAR(200000), constraints: { nullable: false } }
               - column: { name: merged_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
               - column: { name: merged_by_account_id, type: UUID, constraints: { nullable: false } }
               - column: { name: unmerged_at, type: TIMESTAMP WITH TIME ZONE }
