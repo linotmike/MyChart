@@ -1,0 +1,66 @@
+databaseChangeLog:
+  - changeSet:
+      id: 40-payment-integrity
+      author: mychart
+      comment: >
+        One open checkout per bill, payments flagged for review (paid twice, wrong amount), recorded refunds,
+        and an append-only history of every payment event.
+      changes:
+        - addColumn:
+            tableName: payments
+            columns:
+              - column: { name: checkout_url, type: VARCHAR(500) }
+              - column: { name: checkout_sandbox, type: BOOLEAN, defaultValueBoolean: false, constraints: { nullable: false } }
+              - column: { name: last_checked_at, type: TIMESTAMP WITH TIME ZONE }
+              - column: { name: needs_review, type: BOOLEAN, defaultValueBoolean: false, constraints: { nullable: false } }
+              - column: { name: review_reason, type: VARCHAR(300) }
+              - column: { name: refund_reference, type: VARCHAR(100) }
+              - column: { name: refunded_at, type: TIMESTAMP WITH TIME ZONE }
+              - column: { name: refunded_by_account_id, type: UUID }
+        - createIndex:
+            tableName: payments
+            indexName: idx_payments_status_created
+            columns:
+              - column: { name: status }
+              - column: { name: created_at }
+        - createTable:
+            tableName: payment_events
+            columns:
+              - column: { name: id, type: UUID, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: payment_id, type: UUID, constraints: { nullable: false, foreignKeyName: fk_payment_event_payment, references: payments(id) } }
+              - column: { name: event, type: VARCHAR(30), constraints: { nullable: false } }
+              - column: { name: detail, type: VARCHAR(300) }
+              - column: { name: actor_account_id, type: UUID }
+              - column: { name: occurred_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+        - createIndex:
+            tableName: payment_events
+            indexName: idx_payment_events_payment
+            columns:
+              - column: { name: payment_id }
+              - column: { name: occurred_at }
+  - changeSet:
+      id: 41-payment-integrity-postgres
+      author: mychart
+      dbms: postgresql
+      comment: >
+        At most one open (pending) payment per bill, enforced by the database whatever the application does;
+        and payment history that cannot be changed or deleted.
+      changes:
+        - sql:
+            sql: CREATE UNIQUE INDEX uk_one_pending_payment_per_bill ON payments (bill_id) WHERE status = 'PENDING'
+        - sql:
+            splitStatements: false
+            sql: >-
+              CREATE OR REPLACE FUNCTION payment_events_append_only() RETURNS trigger AS $$
+              BEGIN
+                RAISE EXCEPTION 'payment_events is append-only';
+              END;
+              $$ LANGUAGE plpgsql
+        - sql:
+            sql: >-
+              CREATE TRIGGER trg_payment_events_no_change BEFORE UPDATE OR DELETE ON payment_events
+              FOR EACH ROW EXECUTE FUNCTION payment_events_append_only()
+        - sql:
+            sql: >-
+              CREATE TRIGGER trg_payment_events_no_truncate BEFORE TRUNCATE ON payment_events
+              FOR EACH STATEMENT EXECUTE FUNCTION payment_events_append_only()

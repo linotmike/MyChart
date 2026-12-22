@@ -18,9 +18,28 @@ import org.springframework.scheduling.annotation.Scheduled;
 public class JobsConfig {
     private static final Logger logger = LoggerFactory.getLogger(JobsConfig.class);
     private final SmsService sms;
+    private final com.MyChart.services.BillingService billing;
 
-    public JobsConfig(SmsService sms) {
+    public JobsConfig(SmsService sms, com.MyChart.services.BillingService billing) {
         this.sms = sms;
+        this.billing = billing;
+    }
+
+    /**
+     * Asks the payment gateway about payments still pending after a couple of minutes (the patient closed the tab,
+     * a webhook was lost) and about recently replaced checkouts, in case one was paid late.
+     */
+    @Scheduled(initialDelayString = "PT2M", fixedDelayString = "${mychart.jobs.payment-check-delay:PT5M}")
+    public void reconcilePayments() {
+        var due = billing.dueForCheck(50);
+        for (String txRef : due) {
+            try {
+                billing.reconcile(txRef);
+            } catch (RuntimeException failure) {
+                logger.warn("Payment {} could not be reconciled: {}", txRef, failure.getMessage());
+            }
+        }
+        if (!due.isEmpty()) logger.info("Checked {} unsettled payments with the gateway", due.size());
     }
 
     @Scheduled(initialDelayString = "PT1M", fixedDelayString = "PT10M")

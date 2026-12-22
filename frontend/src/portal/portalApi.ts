@@ -53,7 +53,13 @@ export interface Proxy {
 }
 export type PaymentMethod = 'TELEBIRR' | 'CBE_BIRR' | 'CARD' | 'BANK' | 'OTHER';
 export interface PaymentStarted { txRef: string; checkoutUrl: string; sandbox: boolean }
-export interface PaymentState { txRef: string; status: 'PENDING' | 'SUCCEEDED' | 'FAILED'; failureReason: string | null; bill: Bill }
+export type PaymentStatus = 'PENDING' | 'SUCCEEDED' | 'FAILED' | 'EXPIRED' | 'REFUNDED';
+export interface PaymentState { txRef: string; status: PaymentStatus; failureReason: string | null; bill: Bill }
+export interface PaymentRecord {
+  txRef: string; billId: string; billDescription: string; amountEtb: number; currency: string; method: string; status: PaymentStatus;
+  createdAt: string; completedAt: string | null; needsReview: boolean; reviewReason: string | null; refundReference: string | null;
+  refundedAt: string | null; events: { event: string; detail: string | null; at: string }[];
+}
 export interface PatientSummary { id: string; givenName: string; familyName: string; dateOfBirth: string;
   nationalId: string | null; phoneNumber: string | null; smsOptIn?: boolean; ownerProviderId?: string | null; preferredLanguage?: 'en' | 'am' }
 
@@ -109,6 +115,9 @@ export interface FacilityRequest {
 export interface ConnectedFacility { id: string; name: string; phone: string | null }
 
 export const portalApi = {
+  payments: (patient: string, signal: AbortSignal) => read<PaymentRecord[]>(`${base(patient)}/payments`, signal),
+  recordRefund: async (patient: string, txRef: string, reference: string, note: string): Promise<PaymentRecord> =>
+    (await send(`${base(patient)}/payments/${encodeURIComponent(txRef)}/refund`, 'POST', { reference, note })).json() as Promise<PaymentRecord>,
   connectedFacilities: (patient: string, signal: AbortSignal) => read<ConnectedFacility[]>(`${base(patient)}/connected-facilities`, signal),
   facilityRequests: (patient: string, signal: AbortSignal) => read<FacilityRequest[]>(`${base(patient)}/facility-requests`, signal),
   requestVisit: async (patient: string, facilityId: string, details: string): Promise<FacilityRequest> =>

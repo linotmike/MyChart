@@ -12,7 +12,7 @@ import {
   ConfirmButton, Conversation, ThreadList, flagLabel,
 } from './PatientPortal';
 import {
-  Allergy, Bill, ComponentInput, Condition, LabResult, Proxy, ProxyRelationship, Medication, RefillRequest, Severity, ThreadSummary, portalApi,
+  Allergy, Bill, ComponentInput, Condition, LabResult, PaymentRecord, Proxy, ProxyRelationship, Medication, RefillRequest, Severity, ThreadSummary, portalApi,
 } from './portalApi';
 import './portal.css';
 
@@ -661,6 +661,7 @@ function ResultForm({ patientId, onSaved, onCancel }: { patientId: string; onSav
 
 function Billing({ patientId, notify }: { patientId: string; notify: (t: string) => void }) {
   const [bills, setBills] = useState<Bill[] | null>(null);
+  const [payments, setPayments] = useState<PaymentRecord[]>([]);
   const [version, setVersion] = useState(0);
   const [voiding, setVoiding] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -669,8 +670,10 @@ function Billing({ patientId, notify }: { patientId: string; notify: (t: string)
     const controller = new AbortController();
     portalApi.bills(patientId, controller.signal).then(setBills)
       .catch((failure: unknown) => { if (!controller.signal.aborted) setError(errorText(failure)); });
+    portalApi.payments(patientId, controller.signal).then(setPayments).catch(() => setPayments([]));
     return () => controller.abort();
   }, [patientId, version]);
+  const review = payments.filter((p) => p.needsReview);
   const today = todayInAddis();
   const inDays = (days: number) => { const d = new Date(`${today}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + days); return d.toISOString().slice(0, 10); };
   const act = async (work: () => Promise<unknown>, text: string, after?: () => void) => {
@@ -680,6 +683,22 @@ function Billing({ patientId, notify }: { patientId: string; notify: (t: string)
   const due = (bills ?? []).filter((b) => b.status === 'DUE').reduce((sum, b) => sum + b.amountEtb, 0);
 
   return <div className="summary-grid">
+    {review.length > 0 && <section className="card wide-card warn-card" data-testid="payments-review"><h2>Payments to check</h2>
+      <p className="muted">The payment provider confirmed these, but they should not have been taken. Refund each one in the payment
+        provider's dashboard, then record the refund reference here.</p>
+      <ul className="rows">{review.map((p) => <li key={p.txRef} className="bill-row">
+        <span><strong>{birr.format(p.amountEtb)} · {p.billDescription}</strong>
+          <span className="muted">{p.reviewReason}</span>
+          <span className="muted">Reference {p.txRef} · started {shortDate(p.createdAt)}</span></span>
+        <form className="form inline-form" onSubmit={(event) => { event.preventDefault(); const f = new FormData(event.currentTarget);
+          void act(() => portalApi.recordRefund(patientId, p.txRef, String(f.get('reference')).trim(), String(f.get('note') ?? '').trim()), 'Refund recorded.'); }}>
+          <div className="two-col"><div><label htmlFor={`rf-${p.txRef}`}>Refund reference</label>
+            <input id={`rf-${p.txRef}`} name="reference" required maxLength={100} disabled={busy} /></div>
+            <div><label htmlFor={`rfn-${p.txRef}`}>Note <span className="muted inline">optional</span></label>
+            <input id={`rfn-${p.txRef}`} name="note" maxLength={200} disabled={busy} /></div></div>
+          <div className="actions"><button className="button primary" disabled={busy}>Record refund</button></div>
+        </form></li>)}</ul>
+    </section>}
     <section className="card"><h2>New bill</h2>
       <form className="form" onSubmit={(event) => { event.preventDefault(); const form = event.currentTarget; const f = new FormData(form);
         void act(() => portalApi.createBill(patientId, { description: String(f.get('description')).trim(), serviceDate: String(f.get('service')),

@@ -110,7 +110,7 @@ class BillingGatewayTest {
 
     @BeforeEach
     void setUp() throws Exception {
-        for (String table : new String[] {"payments", "bills", "lab_result_components", "lab_results", "messages",
+        for (String table : new String[] {"payment_events", "payments", "bills", "lab_result_components", "lab_results", "messages",
                 "message_threads", "refill_requests", "medications", "conditions", "allergies", "provider_facility_affiliations",
                 "facilities", "access_events", "invitations", "password_reset_tokens", "staff_assignments", "staff_memberships",
                 "patient_provider_grants", "appointments", "encounters", "patients", "provider_time_off",

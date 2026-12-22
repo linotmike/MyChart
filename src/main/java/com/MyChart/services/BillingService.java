@@ -19,6 +19,7 @@ import com.MyChart.models.BillStatus;
 import com.MyChart.models.FacilityStatus;
 import com.MyChart.models.Patient;
 import com.MyChart.models.Payment;
+import com.MyChart.models.PaymentEvent;
 import com.MyChart.models.PaymentMethod;
 import com.MyChart.models.PaymentStatus;
 import com.MyChart.payments.PaymentGateway;
@@ -72,10 +73,16 @@ public class BillingService {
     private final PaymentGateway gateway;
     private final Notifier notifier;
     private final String frontendUrl;
+    private final com.MyChart.repositories.PaymentEventRepository events;
+    private final java.time.Duration checkoutValidity;
 
     public BillingService(BillRepository bills, PaymentRepository payments, PatientRepository patients,
                           FacilityRepository facilities, ClinicalAccess access, PaymentGateway gateway, Notifier notifier,
-                          @Value("${mychart.frontend-url}") String frontendUrl) {
+                          @Value("${mychart.frontend-url}") String frontendUrl,
+                          com.MyChart.repositories.PaymentEventRepository events,
+                          @Value("${mychart.payments.checkout-valid-minutes:30}") long checkoutValidMinutes) {
+        this.events = events;
+        this.checkoutValidity = java.time.Duration.ofMinutes(checkoutValidMinutes);
         this.bills = bills;
         this.payments = payments;
         this.patients = patients;
@@ -129,16 +136,41 @@ public class BillingService {
     @Audited(value = AccessAction.PAYMENT_START, patient = "#patientId", resource = "#billId")
     public PaymentStarted startPayment(UUID patientId, UUID billId, StartPaymentRequest request) {
         bills.findByIdAndPatient_Id(billId, patientId).orElseThrow(() -> new ResourceNotFoundException("Bill not found"));
+        // The bill row is locked, so two "Pay" presses for one bill are handled one after the other.
         Bill bill = bills.lock(billId).orElseThrow();
         if (bill.getStatus() != BillStatus.DUE) throw new ConflictException("This bill is not open for payment");
         Account account = access.currentAccount();
-        Payment payment = payments.save(new Payment(bill, newTxRef(), gateway.name(),
+        Instant now = Instant.now();
+
+        // A checkout already open for this bill is reused rather than starting a second one, which could be paid too.
+        var open = payments.findFirstByBill_IdAndStatusOrderByCreatedAtDesc(billId, PaymentStatus.PENDING);
+        if (open.isPresent()) {
+            Payment existing = payments.lockByTxRef(open.get().getTxRef()).orElseThrow();
+            verify(existing, now);
+            if (existing.getStatus() == PaymentStatus.PENDING) {
+                if (existing.getCheckoutUrl() != null && existing.getCreatedAt().isAfter(now.minus(checkoutValidity))) {
+                    record(existing, PaymentEvent.Kind.REUSED, null, account.getId(), now);
+                    return new PaymentStarted(existing.getTxRef(), existing.getCheckoutUrl(), existing.isCheckoutSandbox());
+                }
+                existing.expire(now);
+                // Written now, before the new payment: the database allows only one pending payment per bill.
+                payments.saveAndFlush(existing);
+                record(existing, PaymentEvent.Kind.EXPIRED, "Replaced by a new checkout", account.getId(), now);
+            }
+            if (bills.lock(billId).orElseThrow().getStatus() != BillStatus.DUE) {
+                throw new ConflictException("This bill was just paid. Refresh to see the receipt.");
+            }
+        }
+
+        Payment payment = payments.saveAndFlush(new Payment(bill, newTxRef(), gateway.name(),
                 request == null || request.method() == null ? PaymentMethod.OTHER : request.method(), account.getId()));
         Patient patient = bill.getPatient();
         try {
             var checkout = gateway.start(new CheckoutRequest(payment.getTxRef(), etb(bill.getAmountSantim()),
                     bill.getCurrency(), account.getEmail(), patient.getGivenName(), patient.getFamilyName(),
                     patient.getPhoneNumber(), frontendUrl + "#billing"));
+            payment.checkout(checkout.checkoutUrl(), checkout.sandbox());
+            record(payment, PaymentEvent.Kind.STARTED, "ETB " + etb(payment.getAmountSantim()).toPlainString(), account.getId(), now);
             return new PaymentStarted(payment.getTxRef(), checkout.checkoutUrl(), checkout.sandbox());
         } catch (GatewayException failure) {
             logger.warn("Payment {} could not start: {}", payment.getTxRef(), failure.getMessage());
@@ -179,24 +211,49 @@ public class BillingService {
 
     private PaymentState settle(String txRef) {
         Payment payment = payments.lockByTxRef(txRef).orElseThrow();
-        if (payment.getStatus() == PaymentStatus.PENDING) {
-            Verification result;
-            try {
-                result = gateway.verify(txRef);
-            } catch (GatewayException failure) {
-                logger.warn("Payment {} could not be checked: {}", txRef, failure.getMessage());
-                return state(payment);
-            }
-            apply(payment, result);
-        }
+        verify(payment, Instant.now());
         return state(payment);
+    }
+
+    /**
+     * For the scheduled check: asks the gateway about one payment in its own transaction, so one failure does not
+     * stop the others.
+     */
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)
+    public void reconcile(String txRef) {
+        payments.lockByTxRef(txRef).ifPresent(payment -> verify(payment, Instant.now()));
+    }
+
+    /** Payments the scheduled check should ask the gateway about now. */
+    @Transactional(readOnly = true)
+    public List<String> dueForCheck(int limit) {
+        Instant now = Instant.now();
+        return payments.dueForCheck(now.minus(java.time.Duration.ofMinutes(2)), now.minus(java.time.Duration.ofDays(7)),
+                now.minus(java.time.Duration.ofMinutes(5)), org.springframework.data.domain.PageRequest.of(0, limit));
+    }
+
+    /** Asks the gateway about a pending or replaced checkout and applies the answer. Other payments are final. */
+    private void verify(Payment payment, Instant now) {
+        if (payment.getStatus() != PaymentStatus.PENDING && payment.getStatus() != PaymentStatus.EXPIRED) return;
+        payment.checked(now);
+        Verification result;
+        try {
+            result = gateway.verify(payment.getTxRef());
+        } catch (GatewayException failure) {
+            logger.warn("Payment {} could not be checked: {}", payment.getTxRef(), failure.getMessage());
+            return;
+        }
+        apply(payment, result);
     }
 
     private void apply(Payment payment, Verification result) {
         Instant now = Instant.now();
         if (result.outcome() == Outcome.PENDING) return;
         if (result.outcome() == Outcome.FAILED) {
-            payment.fail("The payment was not completed", now);
+            if (payment.getStatus() == PaymentStatus.PENDING) {
+                payment.fail("The payment was not completed", now);
+                record(payment, PaymentEvent.Kind.FAILED, null, null, now);
+            }
             return;
         }
         BigDecimal expected = etb(payment.getAmountSantim());
@@ -206,12 +263,22 @@ public class BillingService {
         if (!matches) {
             logger.error("Payment {} was confirmed by the gateway with a different amount, currency or reference. Not applied.", payment.getTxRef());
             payment.fail("The payment did not match the bill. Contact the clinic.", now);
+            String detail = "Gateway confirmed " + (result.amount() == null ? "no amount" : result.amount().toPlainString()) + " "
+                    + result.currency() + " for " + result.txRef() + "; the bill is " + expected.toPlainString() + " " + payment.getCurrency();
+            payment.flag("Gateway confirmed a different amount, currency or reference. Check with the payment provider; refund if money was taken.");
+            record(payment, PaymentEvent.Kind.MISMATCH, detail, null, now);
             return;
         }
         payment.succeed(result.reference(), now);
+        record(payment, PaymentEvent.Kind.SUCCEEDED, "Gateway reference " + result.reference(), null, now);
         Bill bill = bills.lock(payment.getBill().getId()).orElseThrow();
         if (bill.getStatus() != BillStatus.DUE) {
             logger.error("Payment {} succeeded for a bill that is already {}. It must be refunded.", payment.getTxRef(), bill.getStatus());
+            String reason = bill.getStatus() == BillStatus.PAID
+                    ? "Paid twice: this bill was already paid (receipt " + bill.getReceiptNumber() + "). Refund this payment."
+                    : "Paid after the bill was voided. Refund this payment.";
+            payment.flag(reason);
+            record(payment, PaymentEvent.Kind.PAID_TWICE, reason, null, now);
             return;
         }
         String receipt = String.format(Locale.ROOT, "MC-%d-%06d", Year.now(ADDIS).getValue(), bills.nextReceiptNumber());
@@ -219,6 +286,42 @@ public class BillingService {
         notifier.patient(bill.getPatient(), "Payment received - receipt " + receipt,
                 "We received your payment of ETB " + expected.toPlainString() + ". Your receipt number is " + receipt + ".",
                 "billing");
+    }
+
+    /** Every payment on a patient's bills, newest first, with its history: for the clinic's billing staff. */
+    @Transactional(readOnly = true)
+    @PreAuthorize("@clinicalAccess.canBill(#patientId)")
+    public List<com.MyChart.dto.BillingDtos.PaymentRecord> paymentsFor(UUID patientId) {
+        return payments.findByBill_Patient_IdOrderByCreatedAtDesc(patientId).stream()
+                .map(payment -> com.MyChart.dto.BillingDtos.PaymentRecord.from(payment,
+                        events.findByPaymentIdOrderByOccurredAtAsc(payment.getId())))
+                .toList();
+    }
+
+    /**
+     * Billing staff record a refund made in the payment provider's dashboard, for a payment flagged for review.
+     * MyChart does not move money itself.
+     */
+    @PreAuthorize("@clinicalAccess.canBill(#patientId)")
+    public com.MyChart.dto.BillingDtos.PaymentRecord recordRefund(UUID patientId, String txRef, String reference, String note) {
+        Payment payment = payments.lockByTxRef(txRef)
+                .filter(found -> found.getBill().getPatient().getId().equals(patientId))
+                .orElseThrow(() -> new ResourceNotFoundException("Payment not found"));
+        if (!payment.isNeedsReview()) {
+            throw new BadRequestException("Only payments flagged for review are refunded here. Void or adjust the bill instead.");
+        }
+        if (reference == null || reference.isBlank()) throw new BadRequestException("Enter the refund reference from the payment provider");
+        Instant now = Instant.now();
+        UUID actor = access.currentAccount().getId();
+        payment.refund(reference.trim(), actor, now);
+        record(payment, PaymentEvent.Kind.REFUNDED, "Refund " + reference.trim() + (note == null || note.isBlank() ? "" : ": " + note.trim()), actor, now);
+        notifier.patient(payment.getBill().getPatient(), "Refund recorded",
+                "A refund of ETB " + etb(payment.getAmountSantim()).toPlainString() + " was recorded for you.", "billing");
+        return com.MyChart.dto.BillingDtos.PaymentRecord.from(payment, events.findByPaymentIdOrderByOccurredAtAsc(payment.getId()));
+    }
+
+    private void record(Payment payment, PaymentEvent.Kind kind, String detail, UUID actor, Instant at) {
+        events.save(new PaymentEvent(payment.getId(), kind, detail, actor, at));
     }
 
     private PaymentState state(Payment payment) {
