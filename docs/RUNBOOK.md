@@ -41,14 +41,16 @@ JDBC) and `MYCHART_JOBS_ENABLED=true` on only one instance.
 10. **Backups:** run the restore drill (section 5) once before real patients are added.
 
 The app refuses to start in production with unsafe settings. The log names the setting, for example:
-sandbox payments, a non-https address, or missing email.
+sandbox/test payments, logging-only SMS, missing privileged MFA roles, shared
+migration/runtime database credentials, a non-https address, or missing email.
 
 ## Staging
 
 A staging server is set up exactly like production (this runbook), with `MYCHART_PROFILE=staging` in `deploy/.env`.
 It has the same security settings as production, and also allows what production refuses, so complete journeys can be
 tested end to end: the payment sandbox (`MYCHART_PAYMENTS_PROVIDER=sandbox`), Chapa test keys, and the synthetic demo
-clinic (`MYCHART_DEMO_SEED=true`). **Never put real patient data on staging.** Use its own database, keys and email
+clinic (`MYCHART_DEMO_SEED=true`). Logging-only SMS and shared migration/runtime credentials warn in staging
+rather than preventing startup; privileged MFA roles are still required. **Never put real patient data on staging.** Use its own database, keys and email
 sender, never production's.
 
 ## Database accounts
@@ -76,10 +78,10 @@ All settings are environment variables in `deploy/.env`.
 | `MYCHART_SMTP_HOST`, `MYCHART_SMTP_PORT`, `MYCHART_SMTP_USERNAME`, `MYCHART_SMTP_PASSWORD`, `MYCHART_MAIL_FROM` | yes | Outgoing email. STARTTLS is required |
 | `MYCHART_PAYMENTS_PROVIDER` | yes | Must be `chapa` in production |
 | `CHAPA_SECRET_KEY`, `CHAPA_WEBHOOK_SECRET` | yes | From the Chapa dashboard. A `CHASECK_TEST-` key works for a staging server |
-| `MYCHART_SMS_PROVIDER` | yes | `afromessage`, or `log` to record texts without sending them |
+| `MYCHART_SMS_PROVIDER` | yes | `afromessage` in production; `log` is allowed only outside production |
 | `AFROMESSAGE_TOKEN`, `AFROMESSAGE_IDENTIFIER_ID`, `AFROMESSAGE_SENDER` | with AfroMessage | From the AfroMessage account. Check the adapter against the account before launch |
 | `MYCHART_TWO_STEP_KEY` | yes | 32 random bytes, Base64 (`openssl rand -base64 32`). Encrypts two-step sign-in secrets. Back it up separately from the database: losing it means everyone sets up two-step sign-in again |
-| `MYCHART_TWO_STEP_REQUIRED_ROLES` | no (`PROVIDER,STAFF,PLATFORM_ADMIN`) | Roles that must use two-step sign-in. Patients can turn it on themselves |
+| `MYCHART_TWO_STEP_REQUIRED_ROLES` | no (`PROVIDER,STAFF,PLATFORM_ADMIN`) | Must include all three privileged roles in production/staging. Patients can turn it on themselves |
 | `MYCHART_JOBS_ENABLED` | no (true) | Background jobs. True on exactly one instance |
 | `MYCHART_BOOTSTRAP_EMAIL`, `MYCHART_BOOTSTRAP_PASSWORD` | first start only | Creates the first administrator if none exists |
 | `BACKUP_KEEP_DAYS` | no (14) | Nightly backups kept on the server |

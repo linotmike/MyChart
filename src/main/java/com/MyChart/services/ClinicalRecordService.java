@@ -196,14 +196,17 @@ public class ClinicalRecordService {
     @PreAuthorize("@clinicalAccess.canWriteEncounter(#patientId)")
     @Audited(value = AccessAction.REFILL_DECIDE, patient = "#patientId", resource = "#refillId")
     public RefillRequestResponse decideRefill(UUID patientId, UUID refillId, RefillDecisionRequest request) {
-        RefillRequest refill = refills.findByIdAndPatientId(refillId, patientId)
+        UUID medicationId = refills.findMedicationId(refillId, patientId)
+                .orElseThrow(() -> new ResourceNotFoundException("Refill request not found"));
+        // All refill creation, decisions and medication status changes serialize on the medication first.
+        Medication medication = medication(patientId, medicationId);
+        RefillRequest refill = refills.findForUpdate(refillId, patientId)
                 .orElseThrow(() -> new ResourceNotFoundException("Refill request not found"));
         if (refill.getStatus() != RefillStatus.PENDING) throw new ConflictException("This refill request was already answered");
         if (refill.getMedication().isImported()) {
             throw new BadRequestException(refill.getMedication().getSourceFacility().getName() + " answers this request in its own system.");
         }
         String note = optional(request.note());
-        Medication medication = refill.getMedication();
         switch (request.decision()) {
             case APPROVED -> {
                 if (medication.getStatus() != MedicationStatus.ACTIVE) {
@@ -238,7 +241,7 @@ public class ClinicalRecordService {
     }
 
     private Medication medication(UUID patientId, UUID medicationId) {
-        return medications.findByIdAndPatient_Id(medicationId, patientId)
+        return medications.findForUpdate(medicationId, patientId)
                 .orElseThrow(() -> new ResourceNotFoundException("Medication not found"));
     }
 

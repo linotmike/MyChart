@@ -985,7 +985,7 @@ function TextAlerts({ patient, refresh, notify }: { patient: PatientSummary; ref
       <h3 className="sub">{t('Texts we sent you')}</h3>
       <ul className="rows">{texts.map((item) => <li key={item.id}><span><span>{item.body}</span>
         <span className="muted">{t('{date} at {time}', { date: shortDate(item.createdAt), time: time(item.createdAt) })}</span></span>
-        <span className={`badge ${item.status === 'SENT' ? 'ok' : item.status === 'FAILED' ? 'warn' : ''}`}>{t(item.status === 'SENT' ? 'Sent' : item.status === 'FAILED' ? 'Not delivered' : 'Sending')}</span></li>)}</ul>
+        <span className={`badge ${item.status === 'SENT' ? 'ok' : item.status === 'FAILED' ? 'warn' : ''}`}>{t(item.status === 'SENT' ? 'Sent' : item.status === 'FAILED' ? 'Not delivered' : item.status === 'CANCELLED' ? 'Canceled' : 'Sending')}</span></li>)}</ul>
     </>}
   </section>;
 }

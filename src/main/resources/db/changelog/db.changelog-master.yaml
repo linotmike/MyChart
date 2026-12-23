@@ -43,3 +43,5 @@ databaseChangeLog:
       file: db/changelog/db.changelog-organizations.yaml
   - include:
       file: db/changelog/db.changelog-doctor-dashboard.yaml
+  - include:
+      file: db/changelog/db.changelog-reminder-lifecycle.yaml

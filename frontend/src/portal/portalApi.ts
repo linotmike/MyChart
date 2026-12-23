@@ -45,7 +45,7 @@ export interface Bill {
   status: 'DUE' | 'PAID' | 'VOID'; dueDate: string; receipt: string | null; paidAt: string | null;
   voidReason: string | null; pendingTxRef: string | null;
 }
-export interface TextMessage { id: string; kind: 'APPOINTMENT_REMINDER' | 'NOTICE'; body: string; status: 'QUEUED' | 'SENT' | 'FAILED'; createdAt: string; sentAt: string | null }
+export interface TextMessage { id: string; kind: 'APPOINTMENT_REMINDER' | 'NOTICE'; body: string; status: 'QUEUED' | 'SENT' | 'FAILED' | 'CANCELLED'; createdAt: string; sentAt: string | null }
 export type ProxyRelationship = 'PARENT' | 'GUARDIAN' | 'SPOUSE' | 'CHILD' | 'SIBLING' | 'CAREGIVER' | 'OTHER';
 export interface Proxy {
   id: string; email: string; relationship: ProxyRelationship; state: 'PENDING' | 'ACTIVE' | 'EXPIRED' | 'REVOKED';

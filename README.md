@@ -2,6 +2,10 @@
 
 **Version 1.0.0.** See the [release notes](docs/RELEASE_NOTES.md) and the [production runbook](docs/RUNBOOK.md).
 
+Commercial-launch planning: [current-state assessment and prioritized backlog](docs/LAUNCH_READINESS.md)
+and [architecture, ERD, data dictionary and authorization matrix](docs/ARCHITECTURE.md).
+These distinguish implemented/tested features from partner validation and production approval.
+
 MyChart Ethiopia is a patient portal and clinic workspace for Ethiopia. Patients see their records, results, medications and bills, book visits, message their doctors, pay by telebirr, CBE Birr or card, and give family members access, in English or Amharic. Doctors and clinic staff run their day from an In Basket, chart, schedule and billing. Every access to a record is logged and visible to the patient. It is designed for low-bandwidth connections and shared devices.
 
 The code contains a local-only care workspace, administrator application review, provider-account linking, emailed patient/staff invitations, explicit care-team grants, and record-level clinical authorization. It is not a deployable service.
@@ -149,7 +153,7 @@ Before any real-world pilot in Ethiopia, confirm applicable health-data, privacy
 
 ## Local provider onboarding
 
-The React/TypeScript frontend is in `frontend/` and needs Node.js and npm. Start the backend with the local profile, then in a second terminal run:
+The React/TypeScript frontend is in `frontend/` and needs Node.js 20+ (22 recommended) and npm. Start the backend with the local profile, then in a second terminal run:
 
 ```powershell
 cd frontend
@@ -302,7 +306,10 @@ The separate `a_java_apps/cms` codebase is a home-services booking marketplace, 
   `RESOLVED` (still listed) and medications `STOPPED` (no longer listed).
 - Patients request refills with `POST .../medications/{id}/refill-requests` (one pending
   request per medication); `GET .../refill-requests` lists them for the care team.
-  Approving or denying refills is not implemented yet.
+  Providers answer native requests through `PUT .../refill-requests/{refillId}/decision`.
+  Request creation, decisions and medication status changes serialize on the medication:
+  competing requests/answers return `409` rather than creating duplicate pending requests
+  or consuming a refill twice.
 - Every read and change is in the access log.
 
 ## Patient identity
@@ -422,12 +429,16 @@ Set the Chapa webhook URL to `https://<your API host>/api/v1/payments/webhook`.
 - **Consent:** patients turn text alerts on themselves in their profile
   (`PUT /api/v1/patients/{id}/sms-preference`). The time of consent is kept, and changing the
   phone number turns texts off.
-- **What gets texted:** a reminder for each booked visit in the next 24 hours, sent once, and a
+- **What gets texted:** a reminder for each booked visit in the next 24 hours, once per scheduled start time, and a
   short alert for a new message, released result, refill answer, bill or payment receipt.
   **Texts never contain health details or provider names.**
 - **Outbox:** each text is stored with the change it announces and sent by a background job
   every 30 seconds. A failed send is retried up to 3 times. Patients and their primary doctor can
   see what was sent (`GET /api/v1/patients/{id}/texts`).
+  Before every attempt, consent and the destination number are rechecked. Reminders also
+  require the same future scheduled appointment. Ineligible texts become `CANCELLED`
+  without calling the gateway; rescheduled times can receive a fresh reminder.
+  `SENT` means the gateway accepted the text, not confirmed handset delivery.
 
 | Variable | Meaning |
 |---|---|

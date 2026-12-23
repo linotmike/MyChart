@@ -2,6 +2,25 @@
 
 ## 1.1 (in progress)
 
+- **Foundation reliability.** Production now rejects test payment keys, logging-only SMS,
+  shared/missing migration credentials and incomplete privileged MFA requirements.
+  A tracked [environment template](../deploy/.env.example) makes required settings explicit.
+  Staging retains synthetic-payment/SMS allowances with warnings.
+- **Safe reminder lifecycle.** Queued texts recheck consent and phone number before each
+  send. Reminders retain appointment/start-time snapshots; cancelled, rescheduled or
+  started visits are cancelled in the outbox. Each new scheduled start can receive one
+  reminder, and the patient UI distinguishes cancelled messages from messages still sending.
+- **Concurrent native refills.** Medication-first database locks serialize requests,
+  decisions and medication status changes. Competing requests/decisions return a conflict
+  instead of creating duplicates or overwriting the first decision.
+- **Frontend tooling.** Vite 6.4.6 and Playwright 1.66.1 replace the vulnerable versions;
+  CI now audits npm dependencies. Browser installation must be rerun after upgrading.
+- **Database upgrade:** the additive reminder migration adds nullable appointment snapshots
+  and a lookup index. Legacy queued reminders are cancelled and replaced by fresh eligible
+  reminders on the next scan. Sent/failed legacy reminders are conservatively associated
+  with the current appointment time to avoid duplicate sends; their original schedule
+  cannot be reconstructed. Back up before upgrading; schema rollback is not supplied.
+
 - **Two-step sign-in.** After the password, a 6-digit code from an authenticator app (Google Authenticator,
   Microsoft Authenticator and similar). Required for doctors, staff and administrators in production; patients can
   turn it on under Personal Information. 10 one-time recovery codes for a lost phone. Wrong codes count towards

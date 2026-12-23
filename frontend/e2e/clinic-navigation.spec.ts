@@ -189,3 +189,40 @@ test('clinic organization and sign-in security remain accessible alongside the d
   await page.getByRole('link', { name: 'Today', exact: true }).first().click();
   await expect(page.getByRole('heading', { name: "Today's schedule" })).toBeVisible();
 });
+
+test('cancelled patient reminders are not shown as still sending', async ({ page }) => {
+  const unexpected: string[] = [];
+  await page.route('**/api/v1/**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    const json = (body: unknown, status = 200) => route.fulfill({ status, json: body });
+    if (path === '/api/v1/auth/me') return json({ email: 'patient@example.test', roles: ['ROLE_PATIENT'] });
+    if (path === '/api/v1/auth/csrf') return json({ headerName: 'X-CSRF-TOKEN', token: 'synthetic' });
+    if (path === '/api/v1/auth/two-step') return json({ enabled: false, required: false, recoveryCodesRemaining: 0 });
+    if (path === '/api/v1/patients') return json({ content: [{
+      id: 'sms-patient', givenName: 'Synthetic', familyName: 'Patient', dateOfBirth: '1990-01-01',
+      nationalId: null, phoneNumber: '+251911234567', smsOptIn: false,
+    }] });
+    if (path === '/api/v1/patients/sms-patient/encounters') {
+      return json({ content: [], page: 0, size: 10, totalElements: 0, totalPages: 0 });
+    }
+    if (path === '/api/v1/patients/sms-patient/texts') return json([{
+      id: 'cancelled-reminder', kind: 'APPOINTMENT_REMINDER', body: 'Synthetic cancelled reminder',
+      status: 'CANCELLED', createdAt: '2026-12-22T08:00:00Z', sentAt: null,
+    }]);
+    if ([
+      '/api/v1/patients/sms-patient/appointments', '/api/v1/patients/sms-patient/results',
+      '/api/v1/patients/sms-patient/medications', '/api/v1/patients/sms-patient/allergies',
+      '/api/v1/patients/sms-patient/conditions', '/api/v1/patients/sms-patient/bills',
+      '/api/v1/patients/sms-patient/refill-requests', '/api/v1/patients/sms-patient/proxies',
+      '/api/v1/messages/threads', '/api/v1/access/patients/sms-patient/providers', '/api/v1/providers',
+    ].includes(path)) return json([]);
+    unexpected.push(path);
+    return json({ detail: `Unexpected test request: ${path}` }, 500);
+  });
+  await page.goto('/#profile');
+  await expect(page.getByRole('heading', { name: 'Personal Information', exact: true })).toBeVisible();
+  const reminder = page.getByRole('listitem').filter({ hasText: 'Synthetic cancelled reminder' });
+  await expect(reminder.locator('.badge')).toHaveText('Canceled');
+  await expect(reminder).not.toContainText('Sending');
+  expect(unexpected).toEqual([]);
+});

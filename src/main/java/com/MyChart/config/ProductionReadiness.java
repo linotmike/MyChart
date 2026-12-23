@@ -10,7 +10,10 @@ import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * Stops a production server from starting with settings that are only safe for development, such as the payment
@@ -68,12 +71,12 @@ public class ProductionReadiness implements BeanFactoryPostProcessor, Environmen
                 problems.add("Set CHAPA_WEBHOOK_SECRET to the secret configured in the Chapa dashboard.");
             }
             if (value(settings, "mychart.payments.chapa.secret-key").startsWith("CHASECK_TEST")) {
-                warnings.add("CHAPA_SECRET_KEY is a Chapa test key: no real money will move.");
+                (staging ? warnings : problems).add("CHAPA_SECRET_KEY is a Chapa test key: no real money will move.");
             }
         }
         String migrationUser = value(settings, "spring.liquibase.user");
-        if (!migrationUser.isBlank() && migrationUser.equals(value(settings, "spring.datasource.username"))) {
-            warnings.add("Migrations and the app use the same database account. Give the app its own account that can only "
+        if (migrationUser.isBlank() || migrationUser.equals(value(settings, "spring.datasource.username"))) {
+            (staging ? warnings : problems).add("Migrations need a separate database account. Give the app its own account that can only "
                     + "read and write rows (deploy/db-separate-roles.sql).");
         }
         if (value(settings, "mychart.demo.seed").equalsIgnoreCase("true")) {
@@ -93,11 +96,13 @@ public class ProductionReadiness implements BeanFactoryPostProcessor, Environmen
         } else if (!isAesKey(twoStepKey)) {
             problems.add("MYCHART_TWO_STEP_KEY must be 32 bytes, Base64 encoded (openssl rand -base64 32).");
         }
-        if (value(settings, "mychart.two-step.required-roles").isBlank()) {
-            warnings.add("MYCHART_TWO_STEP_REQUIRED_ROLES is empty: clinic staff can sign in with a password alone.");
+        Set<String> requiredRoles = Arrays.stream(value(settings, "mychart.two-step.required-roles").split(","))
+                .map(String::trim).collect(Collectors.toSet());
+        if (!requiredRoles.containsAll(Set.of("PROVIDER", "STAFF", "PLATFORM_ADMIN"))) {
+            problems.add("MYCHART_TWO_STEP_REQUIRED_ROLES must include PROVIDER,STAFF,PLATFORM_ADMIN.");
         }
         if (value(settings, "mychart.sms.provider").equalsIgnoreCase("log")) {
-            warnings.add("MYCHART_SMS_PROVIDER is 'log': text reminders are recorded but not sent.");
+            (staging ? warnings : problems).add("MYCHART_SMS_PROVIDER is 'log': text reminders are recorded but not sent.");
         }
         return problems;
     }

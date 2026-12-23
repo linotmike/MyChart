@@ -22,6 +22,8 @@ class ProductionReadinessTest {
         settings.put("mychart.sms.provider", "afromessage");
         settings.put("mychart.two-step.key", "c3ludGhldGljLXR3by1zdGVwLWtleS0zMi1ieXRlcyE=");
         settings.put("mychart.two-step.required-roles", "PROVIDER,STAFF,PLATFORM_ADMIN");
+        settings.put("spring.datasource.username", "mychart_app");
+        settings.put("spring.liquibase.user", "mychart_owner");
         return settings;
     }
 
@@ -44,30 +46,51 @@ class ProductionReadinessTest {
     }
 
     @Test
-    void chapaNeedsItsWebhookSecretAndTestKeysAndLogTextsOnlyWarn() {
+    void productionRejectsTestPaymentsAndLogTextsButStagingWarns() {
         Map<String, String> settings = ready();
         settings.remove("mychart.payments.chapa.webhook-secret");
         settings.put("mychart.payments.chapa.secret-key", "CHASECK_TEST-synthetic");
         settings.put("mychart.sms.provider", "log");
         List<String> warnings = new ArrayList<>();
         List<String> problems = ProductionReadiness.problems(settings::get, warnings);
-        assertEquals(1, problems.size());
+        assertEquals(3, problems.size());
         assertTrue(problems.get(0).contains("CHAPA_WEBHOOK_SECRET"));
+        assertEquals(List.of(), warnings);
+        warnings.clear();
+        assertEquals(1, ProductionReadiness.problems(settings::get, warnings, true).size());
         assertEquals(2, warnings.size());
     }
 
     @Test
-    void twoStepNeedsAProperKeyAndWarnsWhenNoRoleRequiresIt() {
+    void twoStepNeedsAProperKeyAndAllPrivilegedRoles() {
         Map<String, String> settings = ready();
         settings.put("mychart.two-step.key", "too-short");
         settings.put("mychart.two-step.required-roles", "");
         List<String> warnings = new ArrayList<>();
         List<String> problems = ProductionReadiness.problems(settings::get, warnings);
-        assertEquals(1, problems.size());
+        assertEquals(2, problems.size());
         assertTrue(problems.get(0).contains("MYCHART_TWO_STEP_KEY"));
-        assertTrue(warnings.get(0).contains("MYCHART_TWO_STEP_REQUIRED_ROLES"));
+        assertTrue(problems.get(1).contains("MYCHART_TWO_STEP_REQUIRED_ROLES"));
+        assertEquals(List.of(), warnings);
         settings.remove("mychart.two-step.key");
         assertTrue(ProductionReadiness.problems(settings::get, new ArrayList<>()).get(0).contains("openssl"));
+        settings = ready();
+        settings.put("mychart.two-step.required-roles", "PROVIDER,PLATFORM_ADMIN");
+        assertEquals(1, ProductionReadiness.problems(settings::get, new ArrayList<>(), true).size());
+    }
+
+    @Test
+    void productionRequiresSeparateMigrationCredentials() {
+        Map<String, String> settings = ready();
+        settings.put("spring.liquibase.user", "mychart_app");
+        List<String> problems = ProductionReadiness.problems(settings::get, new ArrayList<>());
+        assertEquals(1, problems.size());
+        assertTrue(problems.get(0).contains("separate database account"));
+        List<String> warnings = new ArrayList<>();
+        assertEquals(List.of(), ProductionReadiness.problems(settings::get, warnings, true));
+        assertEquals(1, warnings.size());
+        settings.remove("spring.liquibase.user");
+        assertEquals(1, ProductionReadiness.problems(settings::get, new ArrayList<>()).size());
     }
 
     @Test

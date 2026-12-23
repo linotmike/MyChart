@@ -110,7 +110,7 @@ class SmsIntegrationTest {
         call(put(base + "/sms-preference"), PATIENT, "PATIENT", Map.of("optIn", true)).andExpect(status().isOk());
         assertEquals(1, sms.queueReminders());
         assertEquals(0, sms.queueReminders(), "Each visit is reminded once");
-        String reminder = jdbc.queryForObject("SELECT body FROM sms_messages WHERE dedupe_key = ?", String.class, "reminder:" + soon);
+        String reminder = jdbc.queryForObject("SELECT body FROM sms_messages WHERE appointment_id = ?", String.class, soon);
         assertTrue(reminder.contains("Addis Ababa time"));
         assertFalse(reminder.contains("Dr. Owner"), "No provider names in texts");
 
@@ -129,6 +129,48 @@ class SmsIntegrationTest {
         for (int run = 0; run < 5; run++) sms.dispatch();
         verify(gateway, times(3)).send(anyString(), anyString());
         assertEquals("FAILED", jdbc.queryForObject("SELECT status FROM sms_messages", String.class));
+    }
+
+    @Test
+    void queuedTextsAreNotSentAfterOptOutOrPhoneChanges() throws Exception {
+        setPhone("0911234567");
+        call(put(base + "/sms-preference"), PATIENT, "PATIENT", Map.of("optIn", true)).andExpect(status().isOk());
+        appointment(Instant.now().plus(5, ChronoUnit.HOURS));
+        sms.queueReminders();
+        call(put(base + "/sms-preference"), PATIENT, "PATIENT", Map.of("optIn", false)).andExpect(status().isOk());
+        assertEquals(0, sms.dispatch());
+        verifyNoInteractions(gateway);
+        assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM sms_messages WHERE status = 'CANCELLED'", Integer.class));
+
+        call(put(base + "/sms-preference"), PATIENT, "PATIENT", Map.of("optIn", true)).andExpect(status().isOk());
+        setPhone("0922334455");
+        call(put(base + "/sms-preference"), PATIENT, "PATIENT", Map.of("optIn", true)).andExpect(status().isOk());
+        assertEquals(1, sms.dispatch(), "Only the new number's opt-in confirmation is eligible");
+        verify(gateway).send(eq("+251922334455"), anyString());
+        verify(gateway, never()).send(eq("+251911234567"), anyString());
+    }
+
+    @Test
+    void cancelledRescheduledAndStartedVisitsDoNotSendStaleReminders() throws Exception {
+        setPhone("0911234567");
+        call(put(base + "/sms-preference"), PATIENT, "PATIENT", Map.of("optIn", true)).andExpect(status().isOk());
+        UUID cancelled = appointment(Instant.now().plus(5, ChronoUnit.HOURS));
+        UUID moved = appointment(Instant.now().plus(6, ChronoUnit.HOURS));
+        UUID started = appointment(Instant.now().plus(7, ChronoUnit.HOURS));
+        assertEquals(3, sms.queueReminders());
+        call(post(base + "/appointments/" + cancelled + "/cancel"), PATIENT, "PATIENT", null).andExpect(status().isOk());
+        jdbc.update("UPDATE appointments SET starts_at = ? WHERE id = ?", Timestamp.from(Instant.now().plus(3, ChronoUnit.DAYS)), moved);
+        Timestamp past = Timestamp.from(Instant.now().minus(1, ChronoUnit.HOURS));
+        jdbc.update("UPDATE appointments SET starts_at = ? WHERE id = ?", past, started);
+        jdbc.update("UPDATE sms_messages SET appointment_starts_at = ? WHERE appointment_id = ?", past, started);
+        assertEquals(1, sms.dispatch(), "Only the opt-in confirmation remains eligible");
+        verify(gateway, times(1)).send(anyString(), anyString());
+        assertEquals(3, jdbc.queryForObject("SELECT COUNT(*) FROM sms_messages WHERE status = 'CANCELLED'", Integer.class));
+
+        jdbc.update("UPDATE appointments SET starts_at = ? WHERE id = ?", Timestamp.from(Instant.now().plus(10, ChronoUnit.HOURS)), moved);
+        assertEquals(1, sms.queueReminders(), "The rescheduled time needs a fresh reminder");
+        assertEquals(0, sms.queueReminders(), "The same rescheduled time is not queued twice");
+        assertEquals(1, sms.dispatch());
     }
 
     @Test
@@ -160,7 +202,7 @@ class SmsIntegrationTest {
         if (!visit.toInstant().isAfter(Instant.now())) visit = visit.plusDays(1);
         UUID id = appointment(visit.toInstant());
         assertEquals(1, sms.queueReminders());
-        String reminder = jdbc.queryForObject("SELECT body FROM sms_messages WHERE dedupe_key = ?", String.class, "reminder:" + id);
+        String reminder = jdbc.queryForObject("SELECT body FROM sms_messages WHERE appointment_id = ?", String.class, id);
         assertTrue(reminder.startsWith("MyChart ኢትዮጵያ"), reminder);
         assertTrue(reminder.contains("ጠዋት 3:30"), "Ethiopian clock: " + reminder);
         assertTrue(reminder.contains("9:30 AM"), "International time too: " + reminder);

@@ -49,6 +49,10 @@ public class SmsMessage {
     private Instant createdAt;
     @Column(name = "sent_at")
     private Instant sentAt;
+    @Column(name = "appointment_id", updatable = false)
+    private UUID appointmentId;
+    @Column(name = "appointment_starts_at", updatable = false)
+    private Instant appointmentStartsAt;
 
     protected SmsMessage() {}
 
@@ -59,6 +63,17 @@ public class SmsMessage {
         this.body = body;
         this.dedupeKey = dedupeKey;
         this.createdAt = at;
+    }
+
+    public SmsMessage(Appointment appointment, String body, String dedupeKey, Instant at) {
+        this(appointment.getPatient(), SmsKind.APPOINTMENT_REMINDER, body, dedupeKey, at);
+        this.appointmentId = appointment.getId();
+        this.appointmentStartsAt = appointment.getStartsAt();
+    }
+
+    public void cancel(String reason) {
+        this.status = SmsStatus.CANCELLED;
+        this.lastError = reason;
     }
 
     public void sent(String providerMessageId, Instant at) {
@@ -86,4 +101,6 @@ public class SmsMessage {
     public String getProviderMessageId() { return providerMessageId; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getSentAt() { return sentAt; }
+    public UUID getAppointmentId() { return appointmentId; }
+    public Instant getAppointmentStartsAt() { return appointmentStartsAt; }
 }
