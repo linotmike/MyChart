@@ -19,6 +19,7 @@ import {
 } from './portalApi';
 import './portal.css';
 import { DoctorReviewQueue, ReviewFlagForm } from './DoctorReviewQueue';
+import { Timeline } from './Timeline';
 
 // The clinic side: doctors, front-desk staff and platform administrators.
 
@@ -470,7 +471,7 @@ function Register({ onDone }: { onDone: (id?: string) => void }) {
 function Chart({ patient, me, directory, isProvider, notify, back }: {
   patient: ClinicPatient; me: Provider | null; directory: Provider[]; isProvider: boolean; notify: (t: string) => void; back: () => void;
 }) {
-  const [tab, setTab] = useState<'overview' | 'record' | 'results' | 'visits' | 'book' | 'billing' | 'sharing' | 'review'>('overview');
+  const [tab, setTab] = useState<'overview' | 'timeline' | 'record' | 'results' | 'visits' | 'book' | 'billing' | 'sharing' | 'review'>('overview');
   const [data, setData] = useState<{ appointments: Appointment[]; encounters: Encounter[]; team: Provider[]; booking: Provider[]; staff: Staff[] } | null>(null);
   const [version, setVersion] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -523,7 +524,7 @@ function Chart({ patient, me, directory, isProvider, notify, back }: {
         <button className="button" onClick={() => setActivation(null)}>Done</button></div>
     </section>}
     <div className="tabs" role="tablist">
-      {([['overview', 'Overview'], ['record', 'Health record'], ['results', 'Results'], ['visits', 'Visits'], ['book', 'Book appointment'], ['billing', 'Billing'], ['sharing', 'Care team']] as const).map(([id, label]) =>
+      {([['overview', 'Overview'], ['timeline', 'Timeline'], ['record', 'Health record'], ['results', 'Results'], ['visits', 'Visits'], ['book', 'Book appointment'], ['billing', 'Billing'], ['sharing', 'Care team']] as const).map(([id, label]) =>
         <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>{label}</button>)}
       <button role="tab" aria-selected={tab === 'review'} onClick={() => setTab('review')}>Flag for review</button>
     </div>
@@ -548,6 +549,7 @@ function Chart({ patient, me, directory, isProvider, notify, back }: {
           <span className="muted">{p.displayName.split(' · ')[1] ?? ''}{p.id === patient.ownerProviderId ? ' · Primary' : ''}</span></span></li>)}</ul></section>
       </div>}
 
+      {tab === 'timeline' && <Timeline patientId={patient.id} title={null} />}
       {tab === 'record' && <HealthRecord patientId={patient.id} canWrite={isProvider} notify={notify} />}
 
       {tab === 'results' && <Results patientId={patient.id} canWrite={isProvider} notify={notify} />}

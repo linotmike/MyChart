@@ -9,6 +9,7 @@ import { dateLocale, numberLocale, t } from '../i18n';
 import { LanguageSwitch } from '../i18n/LanguageSwitch';
 import { TwoStepSettings } from './TwoStep';
 import { SourceTag } from './SourceTag';
+import { Timeline } from './Timeline';
 
 export const ZONE = 'Africa/Addis_Ababa';
 // Formats follow the chosen language. Amharic dates use the Ethiopian calendar.
@@ -22,7 +23,7 @@ export const dateOnly = (value: string) => shortDate(`${value}T12:00:00+03:00`);
 export const errorText = (error: unknown) => error instanceof Error ? error.message : 'Something went wrong. Please try again.';
 export const todayInAddis = () => new Intl.DateTimeFormat('en-CA', { timeZone: ZONE }).format(new Date());
 
-type Page = 'home' | 'messages' | 'visits' | 'results' | 'medications' | 'billing' | 'health' | 'profile' | 'access';
+type Page = 'home' | 'messages' | 'visits' | 'results' | 'medications' | 'billing' | 'health' | 'timeline' | 'profile' | 'access';
 const PAGES: { id: Page; label: string; icon: IconName; shortcut: boolean }[] = [
   { id: 'messages', label: 'Messages', icon: 'messages', shortcut: true },
   { id: 'visits', label: 'Visits', icon: 'visits', shortcut: true },
@@ -30,6 +31,7 @@ const PAGES: { id: Page; label: string; icon: IconName; shortcut: boolean }[] = 
   { id: 'medications', label: 'Medications', icon: 'medications', shortcut: true },
   { id: 'billing', label: 'Billing', icon: 'billing', shortcut: true },
   { id: 'health', label: 'Health Summary', icon: 'health', shortcut: true },
+  { id: 'timeline', label: 'Timeline', icon: 'health', shortcut: false },
   { id: 'profile', label: 'Personal Information', icon: 'profile', shortcut: false },
   { id: 'access', label: 'Who Viewed My Record', icon: 'shield', shortcut: false },
 ];
@@ -159,6 +161,7 @@ export function PatientPortal({ session, onSignOut }: { session: Session; onSign
         {page === 'medications' && <Medications patient={patient} medications={chart.medications} refills={chart.refills} refresh={refresh} notify={notify} />}
         {page === 'billing' && <Billing patient={patient} bills={chart.bills} refresh={refresh} notify={notify} />}
         {page === 'health' && <HealthSummary chart={chart} />}
+        {page === 'timeline' && <Timeline patientId={patient.id} />}
         {page === 'profile' && <Profile patient={patient} session={session} refresh={refresh} notify={notify} />}
         {page === 'access' && <AccessLog patient={patient} />}
       </>}
@@ -800,6 +803,7 @@ function Receipt({ patient, bill, back }: { patient: PatientSummary; bill: Bill;
 function HealthSummary({ chart }: { chart: Chart }) {
   return <div>
     <PageTitle title={t('Health Summary')} icon="health" />
+    <p><a href="#timeline">{t('See everything in date order, from every connected facility')}</a></p>
     <div className="summary-grid">
       <section className="card"><h2>{t('Allergies')}</h2>
         {chart.allergies.length === 0 ? <p className="muted">{t('No known allergies on file.')}</p> : <ul className="rows">

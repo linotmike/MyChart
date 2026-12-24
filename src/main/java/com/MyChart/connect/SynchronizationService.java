@@ -129,6 +129,18 @@ public class SynchronizationService {
         }
     }
 
+    /**
+     * When the facility's system last delivered records successfully (fully or in part), or null if never.
+     * Callers check access to the patient whose timeline shows it.
+     */
+    @Transactional(readOnly = true)
+    public Instant lastReceived(UUID facility) {
+        return jdbc.query("""
+                SELECT MAX(finished_at) AS last FROM integration_imports
+                WHERE facility_id = ? AND status IN ('SUCCEEDED', 'PARTIAL')
+                """, rs -> rs.next() && rs.getTimestamp("last") != null ? rs.getTimestamp("last").toInstant() : null, facility);
+    }
+
     @Transactional(readOnly = true)
     @PreAuthorize("hasRole('PLATFORM_ADMIN')")
     public Overview overview(UUID facility) {

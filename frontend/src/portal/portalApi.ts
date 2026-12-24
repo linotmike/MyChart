@@ -107,6 +107,14 @@ async function planned<T>(path: string, empty: T, signal?: AbortSignal): Promise
 const base = (patient: string) => `/api/v1/patients/${encodeURIComponent(patient)}`;
 
 export type RequestStatus = 'REQUESTED' | 'ACCEPTED' | 'IN_PROGRESS' | 'COMPLETED' | 'REJECTED' | 'CANCELLED';
+export type TimelineKind = 'HEALTH_ISSUE' | 'ALLERGY' | 'MEDICATION' | 'RESULT' | 'VISIT' | 'APPOINTMENT';
+export interface TimelineEntry {
+  kind: TimelineKind; id: string; at: string | null; dateOnly: boolean; title: string | null; detail: string | null;
+  status: string; source: string | null;
+}
+export interface TimelineSource { facilityId: string; name: string; connected: boolean; lastReceivedAt: string | null }
+export interface TimelineData { upcoming: TimelineEntry[]; entries: TimelineEntry[]; sources: TimelineSource[] }
+
 export interface FacilityRequest {
   id: string; facility: string; kind: 'REFILL' | 'APPOINTMENT' | 'APPOINTMENT_CANCEL'; status: RequestStatus; about: string;
   details: string | null; responseNote: string | null; createdAt: string; updatedAt: string;
@@ -118,6 +126,7 @@ export const portalApi = {
   payments: (patient: string, signal: AbortSignal) => read<PaymentRecord[]>(`${base(patient)}/payments`, signal),
   recordRefund: async (patient: string, txRef: string, reference: string, note: string): Promise<PaymentRecord> =>
     (await send(`${base(patient)}/payments/${encodeURIComponent(txRef)}/refund`, 'POST', { reference, note })).json() as Promise<PaymentRecord>,
+  timeline: (patient: string, signal: AbortSignal) => read<TimelineData>(`${base(patient)}/timeline`, signal),
   connectedFacilities: (patient: string, signal: AbortSignal) => read<ConnectedFacility[]>(`${base(patient)}/connected-facilities`, signal),
   facilityRequests: (patient: string, signal: AbortSignal) => read<FacilityRequest[]>(`${base(patient)}/facility-requests`, signal),
   requestVisit: async (patient: string, facilityId: string, details: string): Promise<FacilityRequest> =>
