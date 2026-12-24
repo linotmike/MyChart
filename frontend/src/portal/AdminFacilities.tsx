@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from 'react';
-import { AdminProvider, Connection, Facility, FacilityCapabilities, FacilityType, IntegrationKey, OrganizationSummary, SynchronizationOverview, adminApi, organizationApi } from '../api';
+import { AdminProvider, Connection, Facility, FacilityCapabilities, WorkflowAuthority, FacilityType, IntegrationKey, OrganizationSummary, SynchronizationOverview, adminApi, organizationApi } from '../api';
 import { ConfirmButton, EmptyCard, Loading, PageTitle, errorText, shortDate } from './PatientPortal';
 import { Icon } from './icons';
 
@@ -107,7 +107,8 @@ function FacilityDetail({ facility, notify, back }: { facility: Facility; notify
   };
   if (!connection) return error ? <div className="banner error" role="alert">{error}</div> : <Loading />;
   const external = connection.capabilities
-    ? [connection.capabilities.clinical, connection.capabilities.scheduling, connection.capabilities.refills].includes('EXTERNAL')
+    ? [connection.capabilities.clinical, connection.capabilities.scheduling, connection.capabilities.refills,
+      connection.capabilities.results].includes('EXTERNAL')
     : connection.recordSystem === 'EXTERNAL';
   const endpoint = `${window.location.origin}/fhir/r4`;
 
@@ -144,19 +145,23 @@ function FacilityDetail({ facility, notify, back }: { facility: Facility; notify
         Independent native records without a facility are not reassigned by these settings.</p>
       <form className="form" key={JSON.stringify(connection.capabilities)} onSubmit={(event) => {
         event.preventDefault(); const f = new FormData(event.currentTarget);
-        const authority = (name: keyof FacilityCapabilities) => String(f.get(name)) as FacilityCapabilities[typeof name];
+        const authority = (name: keyof FacilityCapabilities) => String(f.get(name)) as WorkflowAuthority;
         void act(() => adminApi.saveCapabilities(facility.id, {
           clinical: authority('clinical'), scheduling: authority('scheduling'), refills: authority('refills'), billing: authority('billing'),
+          results: authority('results'),
         }), 'Workflow authority saved.');
       }}>
-        {(['clinical', 'scheduling', 'refills', 'billing'] as const).map((workflow) => <div key={workflow}>
-          <label htmlFor={`authority-${workflow}`}>{workflow === 'clinical' ? 'Clinical records' : workflow === 'refills' ? 'Refill requests' : workflow === 'billing' ? 'Billing' : 'Scheduling'}</label>
+        {(['clinical', 'results', 'scheduling', 'refills', 'billing'] as const).map((workflow) => <div key={workflow}>
+          <label htmlFor={`authority-${workflow}`}>{workflow === 'clinical' ? 'Clinical records (health issues, allergies, medications, visits)'
+            : workflow === 'results' ? 'Test results' : workflow === 'refills' ? 'Refill requests' : workflow === 'billing' ? 'Billing' : 'Scheduling'}</label>
           <select id={`authority-${workflow}`} name={workflow} defaultValue={connection.capabilities?.[workflow]} disabled={busy}>
             <option value="NATIVE">Native — MyChart</option>
             {workflow !== 'billing' && <option value="EXTERNAL">External — institution system</option>}
             <option value="DISABLED">Disabled</option>
           </select>
         </div>)}
+        <p className="hint">For a facility with its own laboratory system, set Test results to External and keep the rest Native.
+          MyChart doctors can't enter results for a facility whose own system sends them.</p>
         <p className="hint">External invoice processing is not implemented and cannot be enabled.</p>
         <div className="actions"><button className="button primary" disabled={busy}>Save workflow authority</button></div>
       </form>

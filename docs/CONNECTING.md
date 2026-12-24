@@ -175,7 +175,9 @@ MyChart doctors can also print a code from the patient's chart (**Activation cod
 
 Platform administrators set effective authority for `clinical`, `scheduling`, `refills` and `billing`:
 `NATIVE`, `EXTERNAL` or `DISABLED`, using
-`PUT /api/v1/admin/facilities/{facilityId}/capabilities`. All four fields are required.
+`PUT /api/v1/admin/facilities/{facilityId}/capabilities`. All four fields are required. An optional fifth,
+`results`, sets test results apart from other clinical records; left out, it follows `clinical`. A facility
+with its own laboratory system but charting in MyChart uses `clinical: NATIVE` and `results: EXTERNAL`.
 `EXTERNAL` billing is rejected: invoice/settlement integration is not implemented.
 
 Until explicitly overridden, clinical, scheduling and refills inherit the existing `MYCHART`/`EXTERNAL`
@@ -183,7 +185,9 @@ record-system choice; billing defaults to `NATIVE`. Saved overrides take precede
 
 - Patient/Practitioner imports require at least one external workflow.
 - Appointment imports and new appointment/cancellation Tasks require external scheduling.
+- DiagnosticReport and Observation imports require external results authority.
 - Other supported clinical imports require external clinical-record authority.
+- MyChart doctors cannot enter a result naming a facility whose results authority is external.
 - Imported-medication refill Tasks require external refill authority.
 - Imported records remain read-only even when authority changes. Independent native records without a
   facility association are not reassigned or institution-gated by these settings.

@@ -1,0 +1,12 @@
+databaseChangeLog:
+  - changeSet:
+      id: 67-facility-results-authority
+      author: mychart
+      comment: >
+        Who holds a facility's test results, separately from its other clinical records, for example a laboratory
+        system next to charting in MyChart. Null follows the clinical setting, so existing facilities are unchanged.
+      changes:
+        - addColumn:
+            tableName: facilities
+            columns:
+              - column: { name: results_authority, type: VARCHAR(20) }

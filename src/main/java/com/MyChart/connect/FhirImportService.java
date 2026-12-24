@@ -192,6 +192,7 @@ public class FhirImportService {
         boolean allowed = switch (type) {
             case "Patient", "Practitioner" -> facility.isConnected();
             case "Appointment" -> facility.getCapabilities().scheduling() == WorkflowAuthority.EXTERNAL;
+            case "DiagnosticReport", "Observation" -> facility.getCapabilities().resultsAuthority() == WorkflowAuthority.EXTERNAL;
             default -> facility.getCapabilities().clinical() == WorkflowAuthority.EXTERNAL;
         };
         if (!facility.isOperational() || !allowed) {

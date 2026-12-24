@@ -2,6 +2,9 @@
 
 ## 1.1 (in progress)
 
+- **Test results as their own workflow.** A facility can send test results from its own laboratory system while
+  everything else is charted in MyChart (**Facilities → Workflow authority → Test results**). Until set, results
+  follow the clinical records setting, so existing facilities are unchanged.
 - **Atomic database audit.** Required ALLOWED access events now commit with audited operations;
   audit-store failure rolls back clinical writes. Denials are independently recorded after rollback.
   Payment history/refund operations and facility-authority changes have explicit audit actions.

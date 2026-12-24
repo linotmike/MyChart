@@ -56,6 +56,10 @@ public class Facility {
     @Enumerated(EnumType.STRING)
     @Column(name = "billing_authority", length = 20)
     private WorkflowAuthority billingAuthority;
+    /** Null follows the clinical authority. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "results_authority", length = 20)
+    private WorkflowAuthority resultsAuthority;
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
     @Column(name = "updated_at", nullable = false)
@@ -116,16 +120,19 @@ public class Facility {
     public java.util.UUID getOrganizationId() { return organization == null ? null : organization.getId(); }
     public FacilityCapabilities getCapabilities() {
         WorkflowAuthority legacy = recordSystem == RecordSystem.EXTERNAL ? WorkflowAuthority.EXTERNAL : WorkflowAuthority.NATIVE;
-        return new FacilityCapabilities(clinicalAuthority == null ? legacy : clinicalAuthority,
+        WorkflowAuthority clinical = clinicalAuthority == null ? legacy : clinicalAuthority;
+        return new FacilityCapabilities(clinical,
                 schedulingAuthority == null ? legacy : schedulingAuthority,
                 refillAuthority == null ? legacy : refillAuthority,
-                billingAuthority == null ? WorkflowAuthority.NATIVE : billingAuthority);
+                billingAuthority == null ? WorkflowAuthority.NATIVE : billingAuthority,
+                resultsAuthority == null ? clinical : resultsAuthority);
     }
     public void setCapabilities(FacilityCapabilities capabilities) {
         clinicalAuthority = capabilities.clinical();
         schedulingAuthority = capabilities.scheduling();
         refillAuthority = capabilities.refills();
         billingAuthority = capabilities.billing();
+        resultsAuthority = capabilities.results();
     }
     public boolean isOperational() {
         return status == FacilityStatus.ACTIVE
