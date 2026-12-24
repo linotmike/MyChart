@@ -37,12 +37,18 @@ public final class BillingDtos {
 
     public record BillResponse(UUID id, String description, String facility, LocalDate serviceDate, BigDecimal amountEtb,
                                String currency, BillStatus status, LocalDate dueDate, String receipt, Instant paidAt,
-                               String voidReason, String pendingTxRef) {
+                               String voidReason, String pendingTxRef, boolean canManage, boolean paymentAllowed) {
         public static BillResponse from(Bill bill, String pendingTxRef) {
+            return from(bill, pendingTxRef, false);
+        }
+
+        public static BillResponse from(Bill bill, String pendingTxRef, boolean canManage) {
             return new BillResponse(bill.getId(), bill.getDescription(),
                     bill.getFacility() == null ? bill.getIssuerName() : bill.getFacility().getName(), bill.getServiceDate(),
                     etb(bill.getAmountSantim()), bill.getCurrency(), bill.getStatus(), bill.getDueDate(),
-                    bill.getReceiptNumber(), bill.getPaidAt(), bill.getVoidReason(), pendingTxRef);
+                    bill.getReceiptNumber(), bill.getPaidAt(), bill.getVoidReason(), pendingTxRef, canManage,
+                    bill.getFacility() == null || bill.getFacility().isOperational()
+                            && bill.getFacility().getCapabilities().billing() == com.MyChart.models.WorkflowAuthority.NATIVE);
         }
     }
 

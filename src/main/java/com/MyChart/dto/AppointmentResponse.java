@@ -13,7 +13,8 @@ public record AppointmentResponse(
         Instant startsAt,
         Instant endsAt,
         AppointmentStatus status,
-        String source
+        String source,
+        boolean cancellationAllowed
 ) {
     public static AppointmentResponse from(Appointment appointment) {
         return new AppointmentResponse(
@@ -24,7 +25,9 @@ public record AppointmentResponse(
                 appointment.getStartsAt(),
                 appointment.getEndsAt(),
                 appointment.getStatus(),
-                ClinicalRecordDtos.sourceName(appointment.getSourceFacility())
+                ClinicalRecordDtos.sourceName(appointment.getSourceFacility()),
+                appointment.getSourceFacility() == null || appointment.getSourceFacility().isOperational()
+                        && appointment.getSourceFacility().getCapabilities().scheduling() == com.MyChart.models.WorkflowAuthority.EXTERNAL
         );
     }
 }

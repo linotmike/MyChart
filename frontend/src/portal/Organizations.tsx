@@ -12,8 +12,9 @@ const KINDS: { id: OrganizationKind; label: string }[] = [
   { id: 'DIAGNOSTIC_IMAGING', label: 'Diagnostic imaging' }, { id: 'OTHER', label: 'Other' },
 ];
 const ROLES: { id: OrganizationRole; label: string; help: string }[] = [
-  { id: 'ADMIN', label: 'Administrator', help: 'Manages members and facility contact details' },
-  { id: 'CLINICIAN', label: 'Clinician', help: '' }, { id: 'FRONT_DESK', label: 'Front desk', help: '' }, { id: 'BILLING', label: 'Billing', help: '' },
+  { id: 'ADMIN', label: 'Administrator', help: 'Manages members, facility contacts and authorized institutional bills' },
+  { id: 'CLINICIAN', label: 'Clinician', help: '' }, { id: 'FRONT_DESK', label: 'Front desk', help: '' },
+  { id: 'BILLING', label: 'Billing', help: 'Manages institutional bills for patients already accessible' },
 ];
 const kindLabel = (kind: OrganizationKind) => KINDS.find((k) => k.id === kind)?.label ?? kind;
 const roleLabel = (role: OrganizationRole) => ROLES.find((r) => r.id === role)?.label ?? role;
@@ -171,7 +172,7 @@ function OrganizationPanel({ organizationId, platformAdmin, notify, back }: {
 
     <section className="card"><h2>Members</h2>
       <p className="muted">People with a MyChart doctor or staff account. Membership does not open any patient record:
-        that still depends on each patient's care team.</p>
+        that still depends on each patient's care team. Administrator and Billing members can manage institutional bills only for patients they already have access to.</p>
       {members.length === 0 ? <p className="muted">No members yet. Add an administrator first.</p>
         : <ul className="rows">{members.map((m) => <li key={m.id} data-testid="organization-member">
           <span><strong>{m.name ?? m.email}</strong><span className="muted">{m.name ? `${m.email} · ` : ''}

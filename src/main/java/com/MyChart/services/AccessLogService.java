@@ -32,9 +32,18 @@ public class AccessLogService {
         this.accounts = accounts;
     }
 
-    /** Commits on its own, independent of (and unaffected by) the caller's transaction. */
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    /** Required events commit with the authorized business operation, or neither commits. */
+    @Transactional(propagation = Propagation.MANDATORY)
     public void record(AccessAction action, AccessOutcome outcome, UUID patientId, UUID resourceId) {
+        write(action, outcome, patientId, resourceId);
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void denied(AccessAction action, UUID patientId, UUID resourceId) {
+        write(action, AccessOutcome.DENIED, patientId, resourceId);
+    }
+
+    private void write(AccessAction action, AccessOutcome outcome, UUID patientId, UUID resourceId) {
         UUID actorId = null;
         String actorEmail = null;
         String actorRole = null;

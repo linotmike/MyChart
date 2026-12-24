@@ -1,0 +1,28 @@
+databaseChangeLog:
+  - changeSet:
+      id: 64-reminder-appointment-snapshot
+      author: mychart
+      changes:
+        - addColumn:
+            tableName: sms_messages
+            columns:
+              - column: { name: appointment_id, type: UUID }
+              - column: { name: appointment_starts_at, type: TIMESTAMP WITH TIME ZONE }
+        - createIndex:
+            tableName: sms_messages
+            indexName: idx_sms_appointment_start
+            columns:
+              - column: { name: appointment_id }
+              - column: { name: appointment_starts_at }
+        - sql:
+            comment: Conservatively associate completed legacy reminders with the current schedule to avoid duplicate sends on upgrade.
+            sql: |
+              UPDATE sms_messages SET
+                appointment_id = (SELECT a.id FROM appointments a WHERE sms_messages.dedupe_key = 'reminder:' || CAST(a.id AS VARCHAR(36))),
+                appointment_starts_at = (SELECT a.starts_at FROM appointments a WHERE sms_messages.dedupe_key = 'reminder:' || CAST(a.id AS VARCHAR(36)))
+              WHERE kind = 'APPOINTMENT_REMINDER' AND status IN ('SENT', 'FAILED');
+        - sql:
+            comment: Queued legacy reminders have no trustworthy schedule snapshot; cancel them so the next scan can queue fresh eligible reminders.
+            sql: |
+              UPDATE sms_messages SET status = 'CANCELLED', last_error = 'Legacy reminder replaced by schedule-aware eligibility checks'
+              WHERE kind = 'APPOINTMENT_REMINDER' AND status = 'QUEUED';

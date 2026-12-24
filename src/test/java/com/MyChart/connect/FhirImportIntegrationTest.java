@@ -17,14 +17,21 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.Mockito.doThrow;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -54,13 +61,15 @@ class FhirImportIntegrationTest {
     @Autowired private ProviderFacilityAffiliationRepository affiliations;
     @Autowired private PasswordHasher hasher;
     @MockitoBean private JavaMailSender mail;
+    @MockitoSpyBean private SynchronizationService synchronization;
+    @Autowired private FhirImportService imports;
 
     private UUID hospital;
     private String key;
 
     @BeforeEach
     void setUp() throws Exception {
-        for (String table : new String[] {"doctor_review_items", "patient_merges", "patient_identity_matches", "lab_result_components", "lab_results", "refill_requests", "medications",
+        for (String table : new String[] {"integration_imports", "integration_resource_versions", "doctor_review_items", "patient_merges", "patient_identity_matches", "lab_result_components", "lab_results", "refill_requests", "medications",
                 "conditions", "allergies", "appointments", "encounters", "patient_identifiers", "integration_clients",
                 "patient_provider_grants", "access_events", "provider_facility_affiliations", "patients", "providers",
                 "facilities", "accounts"}) {
@@ -75,6 +84,131 @@ class FhirImportIntegrationTest {
         doctor = providers.saveAndFlush(doctor);
         affiliations.saveAndFlush(new ProviderFacilityAffiliation(doctor.getId(), hospital));
         key = connect(hospital);
+    }
+
+    @Test
+    void sourceVersionsRejectStaleAndAmbiguousUpdatesAndRecordFailedAttempts() throws Exception {
+        String initial = versionedBundle("active", "v2", "2026-12-22T08:00:00Z");
+        fhir(key, initial.replace("\"resourceType\":\"Condition\",\"id\":\"cond-1\"",
+                "\"id\":\"cond-1\",\"resourceType\":\"Condition\"")).andExpect(status().isOk());
+        fhir(key, initial).andExpect(status().isOk());
+        assertEquals(1, count("conditions"));
+        fhir(key, versionedBundle("resolved", "v1", "2026-12-21T08:00:00Z"))
+                .andExpect(status().isConflict());
+        fhir(key, versionedBundle("resolved", "v2", "2026-12-23T08:00:00Z"))
+                .andExpect(status().isConflict());
+        fhir(key, versionedBundle("resolved", "v3", "2026-12-22T08:00:00Z"))
+                .andExpect(status().isConflict());
+        assertEquals("ACTIVE", jdbc.queryForObject("SELECT status FROM conditions", String.class));
+        fhir(key, versionedBundle("resolved", "v3", "2026-12-23T08:00:00Z"))
+                .andExpect(status().isOk());
+        assertEquals("RESOLVED", jdbc.queryForObject("SELECT status FROM conditions", String.class));
+        fhir(key, bundle("transaction", "active")).andExpect(status().isConflict());
+        assertEquals(4, jdbc.queryForObject("SELECT COUNT(*) FROM integration_imports WHERE status = 'FAILED'", Integer.class));
+        mvc.perform(get("/api/v1/admin/facilities/" + hospital + "/synchronization").with(ADMIN))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.attempts.length()").value(7));
+        mvc.perform(get("/api/v1/admin/facilities/" + hospital + "/synchronization").with(DOCTOR_USER))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void batchProgressRemainsAccurateIfFinalizationFailsAfterEntriesCommit() throws Exception {
+        JsonNode payload = mapper.readTree(bundle("batch", "active"));
+        doThrow(new IllegalStateException("Synthetic completion failure")).when(synchronization)
+                .finish(any(UUID.class), anyInt(), anyInt());
+        assertThrows(IllegalStateException.class, () -> imports.importBundle(hospital, payload));
+        assertEquals(1, count("patients"));
+        assertEquals(payload.path("entry").size(), jdbc.queryForObject(
+                "SELECT accepted_count FROM integration_imports WHERE status = 'FAILED'", Integer.class));
+    }
+
+    @Test
+    void opaqueVersionWithoutATimestampRequiresAnExplicitConflictResolution() throws Exception {
+        String initial = versionedBundle("active", "opaque-first", null);
+        fhir(key, initial).andExpect(status().isOk());
+        fhir(key, initial).andExpect(status().isOk());
+        fhir(key, versionedBundle("resolved", "opaque-next", "2026-12-23T08:00:00Z"))
+                .andExpect(status().isConflict());
+        assertEquals("ACTIVE", jdbc.queryForObject("SELECT status FROM conditions", String.class));
+    }
+
+    @Test
+    void aBatchCannotApplyAReportUsingAnOlderObservation() throws Exception {
+        String initial = bundle("transaction", "active").replace("\"id\":\"obs-1\",\"status\"",
+                "\"id\":\"obs-1\",\"meta\":{\"versionId\":\"v2\",\"lastUpdated\":\"2026-12-22T08:00:00Z\"},\"status\"");
+        fhir(key, initial).andExpect(status().isOk());
+        String stale = initial.replace("\"type\":\"transaction\"", "\"type\":\"batch\"")
+                .replace("\"v2\"", "\"v1\"").replace("2026-12-22T08:00:00Z", "2026-12-21T08:00:00Z")
+                .replace("\"value\":212", "\"value\":77");
+        JsonNode response = json(fhir(key, stale).andExpect(status().isOk()));
+        assertEquals("409 Conflict", response.at("/entry/0/response/status").asText());
+        assertEquals("409 Conflict", response.at("/entry/1/response/status").asText());
+        assertEquals("212", jdbc.queryForObject("SELECT result_value FROM lab_result_components WHERE name = 'Total cholesterol'", String.class));
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM integration_imports WHERE status = 'PARTIAL' AND rejected_count = 2", Integer.class));
+        String invalidDependency = initial.replace("\"type\":\"transaction\"", "\"type\":\"batch\"")
+                .replace("\"id\":\"obs-1\"", "\"id\":\"\"").replace("\"value\":212", "\"value\":77");
+        JsonNode invalidResponse = json(fhir(key, invalidDependency).andExpect(status().isOk()));
+        assertEquals("400 Bad Request", invalidResponse.at("/entry/0/response/status").asText());
+        assertEquals("400 Bad Request", invalidResponse.at("/entry/1/response/status").asText());
+        assertEquals("212", jdbc.queryForObject("SELECT result_value FROM lab_result_components WHERE name = 'Total cholesterol'", String.class));
+    }
+
+    @Test
+    void concurrentIdenticalImportsDoNotDuplicateClinicalRows() throws Exception {
+        String payload = versionedBundle("active", "v1", "2026-12-22T08:00:00Z");
+        try (var workers = Executors.newFixedThreadPool(2)) {
+            CountDownLatch start = new CountDownLatch(1);
+            var first = workers.submit(() -> {
+                start.await();
+                return fhir(key, payload).andReturn().getResponse().getStatus();
+            });
+            var second = workers.submit(() -> {
+                start.await();
+                return fhir(key, payload).andReturn().getResponse().getStatus();
+            });
+            start.countDown();
+            assertEquals(200, first.get(20, TimeUnit.SECONDS));
+            assertEquals(200, second.get(20, TimeUnit.SECONDS));
+        }
+        assertEquals(1, count("patients"));
+        assertEquals(1, count("conditions"));
+        assertEquals(3, count("lab_result_components"));
+        assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM integration_imports WHERE status = 'SUCCEEDED'", Integer.class));
+    }
+
+    @Test
+    void workflowOverridesRejectOnlyTheDisabledExternalDomain() throws Exception {
+        mvc.perform(put("/api/v1/admin/facilities/" + hospital + "/capabilities").with(DOCTOR_USER).with(csrf())
+                        .contentType("application/json").content("""
+                                {"clinical":"DISABLED","scheduling":"EXTERNAL","refills":"DISABLED","billing":"NATIVE"}
+                                """)).andExpect(status().isForbidden());
+        mvc.perform(put("/api/v1/admin/facilities/" + hospital + "/capabilities").with(ADMIN).with(csrf())
+                        .contentType("application/json").content("""
+                                {"clinical":"DISABLED","scheduling":"EXTERNAL","refills":"DISABLED","billing":"NATIVE"}
+                                """)).andExpect(status().isOk());
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM access_events WHERE action = 'FACILITY_CAPABILITY_UPDATE' AND outcome = 'ALLOWED'", Integer.class));
+        fhir(key, bundle("transaction", "active")).andExpect(status().isBadRequest());
+        assertEquals(0, count("patients"), "A failed transaction must roll back identity and clinical rows");
+        assertEquals(0, count("integration_resource_versions"));
+        fhir(key, """
+                {"resourceType":"Bundle","type":"transaction","entry":[
+                  {"resource":{"resourceType":"Patient","id":"p-scheduling","name":[{"given":["Synthetic"],"family":"Patient"}],"birthDate":"1990-01-01"}}]}
+                """).andExpect(status().isOk());
+        mvc.perform(put("/api/v1/admin/facilities/" + hospital + "/capabilities").with(ADMIN).with(csrf())
+                        .contentType("application/json").content("""
+                                {"clinical":"EXTERNAL","scheduling":"NATIVE","refills":"EXTERNAL","billing":"EXTERNAL"}
+                                """)).andExpect(status().isBadRequest());
+    }
+
+    private String versionedBundle(String status, String version, String updated) throws Exception {
+        var json = mapper.readTree(bundle("transaction", status));
+        for (JsonNode entry : json.path("entry")) {
+            if ("Condition".equals(entry.path("resource").path("resourceType").asText())) {
+                ((com.fasterxml.jackson.databind.node.ObjectNode) entry.get("resource")).putObject("meta")
+                        .put("versionId", version).put("lastUpdated", updated);
+            }
+        }
+        return mapper.writeValueAsString(json);
     }
 
     @Test
@@ -223,7 +357,8 @@ class FhirImportIntegrationTest {
         mvc.perform(get("/api/v1/dashboard/providers/" + provider + "/review-items").with(DOCTOR_USER))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.content[0].patientId").value(hospitalPatient.toString()));
         // Later updates from the clinic now land on the one record.
-        fhir(clinicKey, atClinic).andExpect(status().isOk());
+        fhir(clinicKey, atClinic).andExpect(status().isOk())
+                .andExpect(jsonPath("$.entry[0].response.location").value("Patient/" + hospitalPatient));
         assertEquals(2, count("patients"));
         assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM allergies WHERE patient_id = ?", Integer.class, hospitalPatient));
 
@@ -235,6 +370,8 @@ class FhirImportIntegrationTest {
         assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM patients WHERE merged_into_id IS NULL", Integer.class));
         assertEquals(clinicPatient, jdbc.queryForObject(
                 "SELECT patient_id FROM doctor_review_items WHERE id = ?", UUID.class, reviewItem));
+        fhir(clinicKey, atClinic).andExpect(status().isOk())
+                .andExpect(jsonPath("$.entry[0].response.location").value("Patient/" + clinicPatient));
     }
 
     private UUID facility(String name) {

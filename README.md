@@ -2,6 +2,10 @@
 
 **Version 1.0.0.** See the [release notes](docs/RELEASE_NOTES.md) and the [production runbook](docs/RUNBOOK.md).
 
+Commercial-launch planning: [current-state assessment and prioritized backlog](docs/LAUNCH_READINESS.md)
+and [architecture, ERD, data dictionary and authorization matrix](docs/ARCHITECTURE.md).
+These distinguish implemented/tested features from partner validation and production approval.
+
 MyChart Ethiopia is a patient portal and clinic workspace for Ethiopia. Patients see their records, results, medications and bills, book visits, message their doctors, pay by telebirr, CBE Birr or card, and give family members access, in English or Amharic. Doctors and clinic staff run their day from an In Basket, chart, schedule and billing. Every access to a record is logged and visible to the patient. It is designed for low-bandwidth connections and shared devices.
 
 The code contains a local-only care workspace, administrator application review, provider-account linking, emailed patient/staff invitations, explicit care-team grants, and record-level clinical authorization. It is not a deployable service.
@@ -149,7 +153,7 @@ Before any real-world pilot in Ethiopia, confirm applicable health-data, privacy
 
 ## Local provider onboarding
 
-The React/TypeScript frontend is in `frontend/` and needs Node.js and npm. Start the backend with the local profile, then in a second terminal run:
+The React/TypeScript frontend is in `frontend/` and needs Node.js 20+ (22 recommended) and npm. Start the backend with the local profile, then in a second terminal run:
 
 ```powershell
 cd frontend
@@ -302,7 +306,10 @@ The separate `a_java_apps/cms` codebase is a home-services booking marketplace, 
   `RESOLVED` (still listed) and medications `STOPPED` (no longer listed).
 - Patients request refills with `POST .../medications/{id}/refill-requests` (one pending
   request per medication); `GET .../refill-requests` lists them for the care team.
-  Approving or denying refills is not implemented yet.
+  Providers answer native requests through `PUT .../refill-requests/{refillId}/decision`.
+  Request creation, decisions and medication status changes serialize on the medication:
+  competing requests/answers return `409` rather than creating duplicate pending requests
+  or consuming a refill twice.
 - Every read and change is in the access log.
 
 ## Patient identity
@@ -395,6 +402,14 @@ status (active or suspended). A provider can work at several facilities.
 - Doctors and clinic staff with access bill a patient (`POST /api/v1/patients/{id}/bills`):
   description, service and due dates, amount in birr (stored as whole santim). Unpaid bills can
   be voided with a reason the patient sees. Bills are never deleted.
+- Institutional bills additionally require active **ADMIN or BILLING** membership in the
+  facility's active organization. Membership never grants patient access. Clinic bill/payment
+  lists, voids, checks and recorded refunds respect this bill-level permission. Bills without
+  a facility remain independent, manageable only by their original issuer; patients/accepted
+  proxies retain access to their own bills. The clinic chooses from authorized institutions
+  using `GET /api/v1/patients/{id}/bills/facilities`.
+- Disabling a facility's billing workflow stops new institutional invoices and checkouts,
+  not settlement of existing payments or authorized financial reconciliation.
 - The patient pays through a hosted checkout (`POST …/bills/{billId}/payments`):
   **Chapa** in production (telebirr, CBE Birr, M-Pesa, cards and banks on Chapa's page), or a
   **sandbox** test checkout inside MyChart for development and CI. MyChart never sees a PIN or
@@ -422,12 +437,16 @@ Set the Chapa webhook URL to `https://<your API host>/api/v1/payments/webhook`.
 - **Consent:** patients turn text alerts on themselves in their profile
   (`PUT /api/v1/patients/{id}/sms-preference`). The time of consent is kept, and changing the
   phone number turns texts off.
-- **What gets texted:** a reminder for each booked visit in the next 24 hours, sent once, and a
+- **What gets texted:** a reminder for each booked visit in the next 24 hours, once per scheduled start time, and a
   short alert for a new message, released result, refill answer, bill or payment receipt.
   **Texts never contain health details or provider names.**
 - **Outbox:** each text is stored with the change it announces and sent by a background job
   every 30 seconds. A failed send is retried up to 3 times. Patients and their primary doctor can
   see what was sent (`GET /api/v1/patients/{id}/texts`).
+  Before every attempt, consent and the destination number are rechecked. Reminders also
+  require the same future scheduled appointment. Ineligible texts become `CANCELLED`
+  without calling the gateway; rescheduled times can receive a fresh reminder.
+  `SENT` means the gateway accepted the text, not confirmed handset delivery.
 
 | Variable | Meaning |
 |---|---|
@@ -480,16 +499,30 @@ key (`Authorization: Bearer mcfk_…`). Administrators set a facility to **Uses 
 **Facilities**. Imported entries keep their source facility and the EMR's id, and are read-only in MyChart. The
 integration guide for hospital IT teams is [docs/CONNECTING.md](docs/CONNECTING.md).
 
+Platform administrators can override clinical-record, scheduling, refill and billing authority
+independently under **Facilities** (`NATIVE`, `EXTERNAL`, `DISABLED`; external billing is not
+implemented and is rejected). Until configured, clinical/scheduling/refills inherit the
+facility's record-system default, and billing remains native. Imported records stay read-only.
+These settings do not assign a facility to independent native records.
+
+FHIR imports now record durable attempt outcomes and latest per-resource source versions.
+Identical resources replay safely; changed versioned resources require unambiguous, strictly
+newer source timestamps. Facility administration shows recent attempts and freshness metadata.
+See the [version and retry contract](docs/CONNECTING.md#10-workflow-authority-and-reliable-imports)
+for limits, conflicts and source-side resubmission.
+
 ## Access log
 
-Every read or change of patient data through the service layer is written to the
+Service operations marked `@Audited` write to the
 append-only `access_events` table: who (account, email, role), what (action), which
 patient and record, when, from which client IP, and whether it was ALLOWED or DENIED.
-Denied attempts are recorded too. Service methods opt in with `@Audited`.
+Denied method-authorization attempts on those operations are recorded too.
 
-- Entries are committed in their own transaction, so they survive a rollback of the
-  audited work. If an allowed access cannot be logged, the request fails instead of
-  returning data without a log entry.
+- An ALLOWED event commits in the **same database transaction** as the audited work.
+  If audit persistence fails, both the mutation and event roll back; a failed operation
+  does not leave a committed ALLOWED event. DENIED events use a separate transaction
+  after rollback. Failure to record a denial is logged without hiding the denial.
+  This does not make external gateway calls or other remote side effects transactional.
 - On PostgreSQL a trigger rejects UPDATE, DELETE and TRUNCATE on `access_events`.
   The log has no foreign keys, so it outlives the records it describes.
 - `GET /api/v1/patients/{patientId}/access-log?page=0&size=50` returns the newest

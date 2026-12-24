@@ -4,5 +4,6 @@ package com.MyChart.models;
 public enum SmsStatus {
     QUEUED,
     SENT,
-    FAILED
+    FAILED,
+    CANCELLED
 }

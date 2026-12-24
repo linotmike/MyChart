@@ -2,6 +2,44 @@
 
 ## 1.1 (in progress)
 
+- **Atomic database audit.** Required ALLOWED access events now commit with audited operations;
+  audit-store failure rolls back clinical writes. Denials are independently recorded after rollback.
+  Payment history/refund operations and facility-authority changes have explicit audit actions.
+- **Institutional financial permissions.** Active organization Administrator/Billing membership
+  is required in addition to existing patient access for institutional bills and their payment history,
+  checks, voids and recorded refunds. Independent facility-less bills stay original-issuer managed.
+  Patients/proxies retain their own bill access. The clinic explicitly selects an authorized institution.
+- **Per-workflow authority.** Facilities can independently use Native/External/Disabled clinical,
+  scheduling, refill and billing workflows. External billing remains unsupported. Existing defaults
+  are preserved until overridden; patient controls reflect disabled external requests/checkouts.
+  Disabling new billing does not stop reconciliation of existing payments.
+- **Version-aware synchronization.** Durable import attempts, per-resource latest versions,
+  canonical duplicate handling and conservative timestamp checks protect against stale overwrites.
+  Facility administration shows attempt failures/partial completion and source freshness.
+  Retry is source-side resubmission, not an automatic vendor connector or payload queue.
+- **Institutional upgrade:** additive capability columns and two synchronization tables, with
+  no destructive backfill or reassignment of existing patients/clinical records. Historical source
+  versions cannot be reconstructed; the first post-upgrade delivery establishes the baseline.
+  Back up before applying the migration; PostgreSQL upgrade/concurrency verification remains a release gate.
+- **Foundation reliability.** Production now rejects test payment keys, logging-only SMS,
+  shared/missing migration credentials and incomplete privileged MFA requirements.
+  A tracked [environment template](../deploy/.env.example) makes required settings explicit.
+  Staging retains synthetic-payment/SMS allowances with warnings.
+- **Safe reminder lifecycle.** Queued texts recheck consent and phone number before each
+  send. Reminders retain appointment/start-time snapshots; cancelled, rescheduled or
+  started visits are cancelled in the outbox. Each new scheduled start can receive one
+  reminder, and the patient UI distinguishes cancelled messages from messages still sending.
+- **Concurrent native refills.** Medication-first database locks serialize requests,
+  decisions and medication status changes. Competing requests/decisions return a conflict
+  instead of creating duplicates or overwriting the first decision.
+- **Frontend tooling.** Vite 6.4.6 and Playwright 1.66.1 replace the vulnerable versions;
+  CI now audits npm dependencies. Browser installation must be rerun after upgrading.
+- **Database upgrade:** the additive reminder migration adds nullable appointment snapshots
+  and a lookup index. Legacy queued reminders are cancelled and replaced by fresh eligible
+  reminders on the next scan. Sent/failed legacy reminders are conservatively associated
+  with the current appointment time to avoid duplicate sends; their original schedule
+  cannot be reconstructed. Back up before upgrading; schema rollback is not supplied.
+
 - **Two-step sign-in.** After the password, a 6-digit code from an authenticator app (Google Authenticator,
   Microsoft Authenticator and similar). Required for doctors, staff and administrators in production; patients can
   turn it on under Personal Information. 10 one-time recovery codes for a lost phone. Wrong codes count towards
@@ -10,7 +48,7 @@
 - **Connected mode.** A facility that keeps its own EMR (Tena Care, Orbit Health and others) sends its records to
   MyChart as FHIR R4 bundles, with a key an administrator issues under **Facilities**. Patients see those records
   next to everything else, marked with where they came from; in MyChart they are read-only. One record per person
-  across facilities, matched by the EMR's own id, the facility's record number, or the Fayda number. See
+  across facilities, matched by the EMR's own id or facility record number; Fayda matches are reviewed, not automatically linked. See
   [CONNECTING.md](CONNECTING.md).
 - **Requests back to connected hospitals.** Patients ask a connected hospital for a refill of a medicine it
   prescribed, a new visit, or to cancel a visit it booked. The hospital's EMR collects these as FHIR Tasks and
@@ -30,7 +68,8 @@
   staff, under **Organization** in the clinic portal) add and remove members, set roles (Administrator, Clinician,
   Front desk, Billing) and keep their facilities' contact details current. They cannot see or change any other
   organization, and an organization always keeps at least one administrator. Membership does not open patient
-  records: access still follows each patient's care team. Only the Administrator role carries powers so far.
+  records: access still follows each patient's care team. Administrator and Billing memberships authorize
+  institutional finance only when existing patient access also permits it.
 - **Facilities screen for administrators:** add facilities, choose how each keeps its records, issue and revoke EMR
   keys, and list the MyChart doctors who work there.
 - **Demo clinic for local development** (`MYCHART_DEMO_SEED=true`).

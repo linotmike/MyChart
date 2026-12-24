@@ -53,6 +53,53 @@ class BillingIntegrationTest {
     private static final String OWNER = "owner@example.test", STRANGER = "stranger@example.test", PATIENT = "patient@example.test";
 
     @Test
+    void institutionalFinanceRequiresMembershipAsWellAsPatientAccess() throws Exception {
+        accounts.saveAndFlush(new Account("admin@example.test", "synthetic", AccountRole.PLATFORM_ADMIN));
+        var facility = mapper.readTree(call(post("/api/v1/admin/facilities"), "admin@example.test", "PLATFORM_ADMIN",
+                Map.of("name", "Synthetic Institution", "type", "CLINIC", "ownership", "PRIVATE", "region", "Addis Ababa", "city", "Addis Ababa"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
+        String institution = facility.get("organizationId").asText();
+        Map<String, Object> invoice = Map.of("description", "Institution invoice", "serviceDate", LocalDate.now().toString(),
+                "dueDate", LocalDate.now().toString(), "amountEtb", "100", "facilityId", facility.get("id").asText());
+        call(post(base), OWNER, "PROVIDER", invoice).andExpect(status().isForbidden());
+        String member = json(call(post("/api/v1/organizations/" + institution + "/members"), "admin@example.test", "PLATFORM_ADMIN",
+                Map.of("email", OWNER, "role", "BILLING")).andExpect(status().isCreated()), "id");
+        String bill = json(call(post(base), OWNER, "PROVIDER", invoice).andExpect(status().isCreated()), "id");
+        String txRef = json(call(post(base + "/" + bill + "/payments"), PATIENT, "PATIENT", null)
+                .andExpect(status().isCreated()), "txRef");
+        call(put("/api/v1/admin/facilities/" + facility.get("id").asText() + "/capabilities"), "admin@example.test", "PLATFORM_ADMIN",
+                Map.of("clinical", "NATIVE", "scheduling", "NATIVE", "refills", "NATIVE", "billing", "DISABLED"))
+                .andExpect(status().isOk());
+        call(post(base), OWNER, "PROVIDER", invoice).andExpect(status().isBadRequest());
+        call(post(base + "/" + bill + "/payments"), PATIENT, "PATIENT", null).andExpect(status().isBadRequest());
+        call(get(base + "/facilities"), OWNER, "PROVIDER", null).andExpect(jsonPath("$.length()").value(0));
+        call(get(base), PATIENT, "PATIENT", null).andExpect(jsonPath("$[0].paymentAllowed").value(false));
+        ((com.MyChart.payments.SandboxGateway) gateway).complete(txRef, true);
+        billing.reconcile(txRef);
+        call(get(base), PATIENT, "PATIENT", null).andExpect(jsonPath("$[0].status").value("PAID"));
+        call(post("/api/v1/organizations/" + institution + "/members"), "admin@example.test", "PLATFORM_ADMIN",
+                Map.of("email", STRANGER, "role", "BILLING")).andExpect(status().isCreated());
+        call(get(base), STRANGER, "PROVIDER", null).andExpect(status().isForbidden());
+        String strangerProvider = providers.findByAccount_Email(STRANGER).orElseThrow().getId().toString();
+        call(put("/api/v1/access/patients/" + patientId + "/providers/" + strangerProvider), OWNER, "PROVIDER", null)
+                .andExpect(status().isNoContent());
+        call(get(base), STRANGER, "PROVIDER", null).andExpect(jsonPath("$.length()").value(1));
+        String independent = bill("50");
+        call(put(base + "/" + independent + "/void"), STRANGER, "PROVIDER", Map.of("reason", "Not my bill"))
+                .andExpect(status().isForbidden());
+        call(delete("/api/v1/organizations/" + institution + "/members/" + member), "admin@example.test", "PLATFORM_ADMIN", null)
+                .andExpect(status().isNoContent());
+        call(put(base + "/" + bill + "/void"), OWNER, "PROVIDER", Map.of("reason", "Membership revoked"))
+                .andExpect(status().isForbidden());
+        call(get("/api/v1/patients/" + patientId), OWNER, "PROVIDER", null).andExpect(status().isOk());
+        call(get(base), PATIENT, "PATIENT", null).andExpect(jsonPath("$.length()").value(2));
+        call(get(base), OWNER, "PROVIDER", null).andExpect(jsonPath("$.length()").value(1));
+        jdbc.update("UPDATE organizations SET status = 'SUSPENDED' WHERE id = CAST(? AS UUID)", institution);
+        call(put(base + "/" + bill + "/void"), STRANGER, "PROVIDER", Map.of("reason", "Institution suspended"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
     void cliniciansBillAndOnlyThePatientPays() throws Exception {
         call(post(base), PATIENT, "PATIENT", Map.of("description", "x", "serviceDate", LocalDate.now().toString(),
                 "dueDate", LocalDate.now().toString(), "amountEtb", "10")).andExpect(status().isForbidden());
@@ -204,7 +251,7 @@ class BillingIntegrationTest {
 
     @BeforeEach
     void setUp() throws Exception {
-        for (String table : new String[] {"payment_events", "payments", "bills", "lab_result_components", "lab_results", "messages",
+        for (String table : new String[] {"organization_members", "payment_events", "payments", "bills", "lab_result_components", "lab_results", "messages",
                 "message_threads", "refill_requests", "medications", "conditions", "allergies", "provider_facility_affiliations",
                 "facilities", "access_events", "invitations", "password_reset_tokens", "staff_assignments", "staff_memberships",
                 "patient_provider_grants", "appointments", "encounters", "patients", "provider_time_off",

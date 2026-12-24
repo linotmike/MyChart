@@ -189,3 +189,136 @@ test('clinic organization and sign-in security remain accessible alongside the d
   await page.getByRole('link', { name: 'Today', exact: true }).first().click();
   await expect(page.getByRole('heading', { name: "Today's schedule" })).toBeVisible();
 });
+
+test('patient controls respect disabled workflows and cancelled reminder history', async ({ page }) => {
+  const unexpected: string[] = [];
+  await page.route('**/api/v1/**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    const json = (body: unknown, status = 200) => route.fulfill({ status, json: body });
+    if (path === '/api/v1/auth/me') return json({ email: 'patient@example.test', roles: ['ROLE_PATIENT'] });
+    if (path === '/api/v1/auth/csrf') return json({ headerName: 'X-CSRF-TOKEN', token: 'synthetic' });
+    if (path === '/api/v1/auth/two-step') return json({ enabled: false, required: false, recoveryCodesRemaining: 0 });
+    if (path === '/api/v1/patients') return json({ content: [{
+      id: 'sms-patient', givenName: 'Synthetic', familyName: 'Patient', dateOfBirth: '1990-01-01',
+      nationalId: null, phoneNumber: '+251911234567', smsOptIn: false,
+    }] });
+    if (path === '/api/v1/patients/sms-patient/encounters') {
+      return json({ content: [], page: 0, size: 10, totalElements: 0, totalPages: 0 });
+    }
+    if (path === '/api/v1/patients/sms-patient/texts') return json([{
+      id: 'cancelled-reminder', kind: 'APPOINTMENT_REMINDER', body: 'Synthetic cancelled reminder',
+      status: 'CANCELLED', createdAt: '2026-12-22T08:00:00Z', sentAt: null,
+    }]);
+    if (path === '/api/v1/patients/sms-patient/medications') return json([{
+      id: 'external-medication', name: 'Synthetic medication', dose: '5 mg', instructions: 'Synthetic instructions',
+      prescribedBy: 'Synthetic clinician', startedOn: '2026-01-01', refillsLeft: 1, source: 'Synthetic facility', refillAllowed: false,
+    }]);
+    if (path === '/api/v1/patients/sms-patient/appointments') return json([{
+      id: 'external-appointment', providerId: 'doctor-a', patientId: 'sms-patient', startsAt: '2031-01-01T08:00:00Z',
+      endsAt: '2031-01-01T08:30:00Z', status: 'SCHEDULED', source: 'Synthetic facility', cancellationAllowed: false,
+    }]);
+    if (path === '/api/v1/patients/sms-patient/bills') return json([{
+      id: 'disabled-checkout', description: 'Synthetic invoice', facility: 'Synthetic facility', serviceDate: '2026-01-01',
+      dueDate: '2031-01-01', amountEtb: 100, currency: 'ETB', status: 'DUE', paymentAllowed: false,
+    }]);
+    if ([
+      '/api/v1/patients/sms-patient/appointments', '/api/v1/patients/sms-patient/results',
+      '/api/v1/patients/sms-patient/medications', '/api/v1/patients/sms-patient/allergies',
+      '/api/v1/patients/sms-patient/conditions', '/api/v1/patients/sms-patient/bills',
+      '/api/v1/patients/sms-patient/refill-requests', '/api/v1/patients/sms-patient/proxies',
+      '/api/v1/patients/sms-patient/connected-facilities', '/api/v1/patients/sms-patient/facility-requests',
+      '/api/v1/messages/threads', '/api/v1/access/patients/sms-patient/providers', '/api/v1/providers',
+    ].includes(path)) return json([]);
+    unexpected.push(path);
+    return json({ detail: `Unexpected test request: ${path}` }, 500);
+  });
+  await page.goto('/#profile');
+  await expect(page.getByRole('heading', { name: 'Personal Information', exact: true })).toBeVisible();
+  const reminder = page.getByRole('listitem').filter({ hasText: 'Synthetic cancelled reminder' });
+  await expect(reminder.locator('.badge')).toHaveText('Canceled');
+  await expect(reminder).not.toContainText('Sending');
+  await page.getByRole('link', { name: 'Medications', exact: true }).first().click();
+  await expect(page.getByRole('button', { name: 'Request refill', exact: true })).toBeDisabled();
+  await page.getByRole('link', { name: 'Visits', exact: true }).first().click();
+  await expect(page.getByRole('button', { name: 'Ask to cancel', exact: true })).toBeDisabled();
+  await page.getByRole('link', { name: 'Billing', exact: true }).first().click();
+  await expect(page.getByRole('button', { name: 'Pay now', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Pay', exact: true })).toBeDisabled();
+  expect(unexpected).toEqual([]);
+});
+
+test('clinic billing selects an authorized institution and respects bill management permission', async ({ page }) => {
+  await clinic(page);
+  let created: unknown;
+  await page.route('**/api/v1/patients/Patient12/bills**', async (route) => {
+    const request = route.request();
+    if (new URL(request.url()).pathname.endsWith('/facilities')) return route.fulfill({ json: [{ id: 'institution-a', name: 'Authorized institution' }] });
+    if (request.method() === 'POST') {
+      created = request.postDataJSON();
+      return route.fulfill({ status: 201, json: { id: 'created' } });
+    }
+    return route.fulfill({ json: [
+      { id: 'owned', description: 'Manageable invoice', facility: 'Authorized institution', serviceDate: '2026-01-01',
+        dueDate: '2031-01-01', amountEtb: 100, currency: 'ETB', status: 'DUE', canManage: true },
+      { id: 'not-owned', description: 'Unmanageable invoice', facility: 'Other institution', serviceDate: '2026-01-01',
+        dueDate: '2031-01-01', amountEtb: 50, currency: 'ETB', status: 'DUE', canManage: false },
+    ] });
+  });
+  await page.route('**/api/v1/patients/Patient12/payments', (route) => route.fulfill({ json: [] }));
+  await page.getByRole('button', { name: /Patient12 Synthetic/ }).click();
+  await page.getByRole('tab', { name: 'Billing', exact: true }).click();
+  await expect(page.getByRole('listitem').filter({ hasText: 'Manageable invoice' }).getByRole('button', { name: 'Void…' })).toBeVisible();
+  await expect(page.getByRole('listitem').filter({ hasText: 'Unmanageable invoice' }).getByRole('button', { name: 'Void…' })).toHaveCount(0);
+  await page.getByLabel('Billing institution', { exact: true }).selectOption('institution-a');
+  await page.getByLabel('Description', { exact: true }).fill('Institution service');
+  await page.getByLabel('Amount (ETB)', { exact: true }).fill('75');
+  await page.getByRole('button', { name: 'Create bill', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('Bill created.');
+  expect(created).toMatchObject({ facilityId: 'institution-a', description: 'Institution service', amountEtb: '75' });
+});
+
+test('administrators configure workflow authority and see synchronization failures without hiding load errors', async ({ page }) => {
+  const unexpected: string[] = [];
+  let failHistory = true;
+  let capabilities = { clinical: 'EXTERNAL', scheduling: 'EXTERNAL', refills: 'EXTERNAL', billing: 'NATIVE' };
+  const facility = { id: 'facility-a', name: 'Synthetic connected clinic', type: 'CLINIC', ownership: 'PRIVATE',
+    region: 'Addis Ababa', city: 'Addis Ababa', status: 'ACTIVE', recordSystem: 'EXTERNAL', organizationId: null };
+  await page.route('**/api/v1/**', async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const json = (body: unknown, status = 200) => route.fulfill({ status, json: body });
+    if (path === '/api/v1/auth/me') return json({ email: 'admin@example.test', roles: ['ROLE_PLATFORM_ADMIN'] });
+    if (path === '/api/v1/auth/csrf') return json({ headerName: 'X-CSRF-TOKEN', token: 'synthetic' });
+    if (path === '/api/v1/auth/two-step') return json({ enabled: false, required: false, recoveryCodesRemaining: 0 });
+    if (path === '/api/v1/onboarding/provider-applications') return json({ content: [], totalElements: 0 });
+    if (path === '/api/v1/admin/organizations' || path === '/api/v1/admin/providers') return json([]);
+    if (path === '/api/v1/admin/facilities') return json({ content: [facility], totalElements: 1 });
+    if (path === '/api/v1/facilities/facility-a') return json({ facility, providers: [] });
+    if (path.endsWith('/connection')) return json({ facilityId: facility.id, recordSystem: 'EXTERNAL', capabilities });
+    if (path.endsWith('/capabilities')) { capabilities = request.postDataJSON(); return json({ facilityId: facility.id, recordSystem: 'EXTERNAL', capabilities }); }
+    if (path.endsWith('/integration-keys')) return json([]);
+    if (path.endsWith('/synchronization')) return failHistory ? json({ detail: 'Synthetic history unavailable' }, 503)
+      : json({ attempts: [{ id: 'failed-attempt', bundleType: 'transaction', status: 'FAILED', startedAt: '2026-12-22T08:00:00Z',
+        finishedAt: '2026-12-22T08:01:00Z', accepted: 0, rejected: 0, errorCode: 'conflict' }],
+        resources: [{ resourceType: 'Condition', externalId: 'external-condition', version: 'v2', sourceUpdatedAt: '2026-12-21T08:00:00Z', importedAt: '2026-12-22T08:00:00Z' }] });
+    unexpected.push(path);
+    return json({ detail: `Unexpected test request: ${path}` }, 500);
+  });
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Facilities', exact: true }).first().click();
+  await page.getByRole('button', { name: 'Manage', exact: true }).click();
+  const history = page.getByTestId('synchronization');
+  await expect(history.getByRole('alert')).toHaveText('Synthetic history unavailable');
+  await expect(history).not.toContainText('No import attempts yet.');
+  failHistory = false;
+  await history.getByRole('button', { name: 'Refresh history' }).click();
+  await expect(history).toContainText('transaction · FAILED');
+  await expect(history).toContainText('Error: conflict');
+  await expect(history).toContainText('Condition/external-condition');
+  await page.getByLabel('Refill requests', { exact: true }).selectOption('DISABLED');
+  await expect(page.getByLabel('Billing', { exact: true }).locator('option[value="EXTERNAL"]')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Save workflow authority', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('Workflow authority saved.');
+  expect(capabilities.refills).toBe('DISABLED');
+  expect(unexpected).toEqual([]);
+});

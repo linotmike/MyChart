@@ -25,10 +25,10 @@ public class ConnectionAdminController {
                                     boolean autoReleaseResults) {}
 
     public record ConnectionResponse(UUID facilityId, RecordSystem recordSystem, String externalSystemName,
-                                     boolean autoReleaseResults) {
+                                     boolean autoReleaseResults, com.MyChart.models.FacilityCapabilities capabilities) {
         static ConnectionResponse from(Facility facility) {
             return new ConnectionResponse(facility.getId(), facility.getRecordSystem(), facility.getExternalSystemName(),
-                    facility.isAutoReleaseResults());
+                    facility.isAutoReleaseResults(), facility.getCapabilities());
         }
     }
 
@@ -36,10 +36,18 @@ public class ConnectionAdminController {
 
     private final FacilityRepository facilities;
     private final IntegrationKeyService keys;
+    private final SynchronizationService synchronization;
 
-    public ConnectionAdminController(FacilityRepository facilities, IntegrationKeyService keys) {
+    public ConnectionAdminController(FacilityRepository facilities, IntegrationKeyService keys, SynchronizationService synchronization) {
         this.facilities = facilities;
         this.keys = keys;
+        this.synchronization = synchronization;
+    }
+
+    @GetMapping("/synchronization")
+    public SynchronizationService.Overview synchronization(@PathVariable UUID facilityId) {
+        facility(facilityId);
+        return synchronization.overview(facilityId);
     }
 
     @GetMapping("/connection")
@@ -57,6 +65,20 @@ public class ConnectionAdminController {
                 : request.externalSystemName().trim();
         facility.setExternalSystemName(request.recordSystem() == RecordSystem.EXTERNAL ? name : null);
         facility.setAutoReleaseResults(request.recordSystem() == RecordSystem.EXTERNAL && request.autoReleaseResults());
+        return ConnectionResponse.from(facility);
+    }
+
+    @PutMapping("/capabilities")
+    @Transactional
+    @org.springframework.security.access.prepost.PreAuthorize("hasRole('PLATFORM_ADMIN')")
+    @com.MyChart.audit.Audited(value = com.MyChart.models.AccessAction.FACILITY_CAPABILITY_UPDATE, resource = "#facilityId")
+    public ConnectionResponse capabilities(@PathVariable UUID facilityId,
+            @Valid @RequestBody com.MyChart.models.FacilityCapabilities request) {
+        if (request.billing() == com.MyChart.models.WorkflowAuthority.EXTERNAL) {
+            throw new com.MyChart.exceptions.BadRequestException("External invoice and settlement integration is not implemented; use NATIVE or DISABLED billing");
+        }
+        Facility facility = facility(facilityId);
+        facility.setCapabilities(request);
         return ConnectionResponse.from(facility);
     }
 

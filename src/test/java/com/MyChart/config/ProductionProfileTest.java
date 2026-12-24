@@ -25,12 +25,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /** The production profile serves the API with security headers and health probes. */
 @SpringBootTest(properties = {
-        "spring.datasource.url=jdbc:h2:mem:prod-profile-test;MODE=PostgreSQL;DB_CLOSE_DELAY=-1",
+        "spring.datasource.url=jdbc:h2:mem:prod-profile-test;MODE=PostgreSQL;DB_CLOSE_DELAY=-1;INIT=CREATE USER IF NOT EXISTS sa PASSWORD '' ADMIN",
         "spring.datasource.username=sa", "spring.datasource.password=",
+        "spring.liquibase.user=migration", "spring.liquibase.password=",
         "MYCHART_BOOTSTRAP_EMAIL=", "MYCHART_BOOTSTRAP_PASSWORD=",
         "spring.mail.host=smtp.example.test", "mychart.mail.from=sender@example.test",
         "mychart.frontend-url=https://mychart.example.test",
-        "mychart.payments.provider=chapa", "mychart.payments.chapa.secret-key=CHASECK_TEST-synthetic",
+        "mychart.payments.provider=chapa", "mychart.payments.chapa.secret-key=CHASECK-live-synthetic",
+        "mychart.sms.provider=afromessage",
         "mychart.payments.chapa.webhook-secret=synthetic-webhook-secret", "mychart.jobs.enabled=false",
         "mychart.two-step.key=c3ludGhldGljLXR3by1zdGVwLWtleS0zMi1ieXRlcyE="
 })
@@ -41,6 +43,7 @@ class ProductionProfileTest {
     @Autowired private AccountRepository accounts;
     @Autowired private ProviderRepository providers;
     @MockitoBean private JavaMailSender mail;
+    @MockitoBean private com.MyChart.sms.SmsGateway sms;
 
     @Test
     void theApiAnswersWithSecurityHeaders() throws Exception {

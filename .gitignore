@@ -39,6 +39,7 @@ build/
 ### Local credentials ###
 .env
 .env.*
+!deploy/.env.example
 application-secrets.yml
 application-secrets.yaml
 application-secrets.properties

@@ -20,6 +20,8 @@ import org.springframework.expression.ExpressionParser;
 import org.springframework.expression.spel.standard.SpelExpressionParser;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.lang.reflect.Method;
 import java.util.Map;
@@ -31,8 +33,8 @@ import java.util.concurrent.ConcurrentHashMap;
  *
  * <p>It runs outside Spring Security's method interceptors (see {@link #ORDER}), so it sees the
  * {@link AccessDeniedException} that a failed {@code @PreAuthorize} throws and records it as DENIED.
- * It also runs outside the method's own transaction, so the entry is committed separately and
- * survives a rollback of the audited work.
+ * It opens a transaction shared by the audited work and its ALLOWED event. DENIED events are
+ * written in a separate transaction after the failed work rolls back.
  *
  * <p>Failing closed: if an allowed access cannot be logged, the request fails rather than returning
  * data without a log entry. A failure to log a denial is reported but never hides the denial itself.
@@ -48,12 +50,14 @@ public class AccessAuditAspect {
     static final int ORDER = Ordered.HIGHEST_PRECEDENCE + 10;
     private static final Logger logger = LoggerFactory.getLogger(AccessAuditAspect.class);
     private final AccessLogService log;
+    private final TransactionTemplate transaction;
     private final ExpressionParser parser = new SpelExpressionParser();
     private final ParameterNameDiscoverer parameterNames = new DefaultParameterNameDiscoverer();
     private final Map<String, Expression> expressions = new ConcurrentHashMap<>();
 
-    public AccessAuditAspect(AccessLogService log) {
+    public AccessAuditAspect(AccessLogService log, PlatformTransactionManager transactions) {
         this.log = log;
+        this.transaction = new TransactionTemplate(transactions);
     }
 
     @Around("@annotation(com.MyChart.audit.Audited)")
@@ -62,21 +66,34 @@ public class AccessAuditAspect {
         Audited audited = AnnotationUtils.findAnnotation(method, Audited.class);
         if (audited == null) return call.proceed();
         Object[] args = call.getArgs();
-        Object result;
         try {
-            result = call.proceed();
+            return transaction.execute(status -> {
+                try {
+                    Object result = call.proceed();
+                    log.record(audited.value(), AccessOutcome.ALLOWED,
+                            uuid(audited.patient(), method, args, result), uuid(audited.resource(), method, args, result));
+                    return result;
+                } catch (RuntimeException | Error failure) {
+                    throw failure;
+                } catch (Throwable failure) {
+                    throw new InvocationFailure(failure);
+                }
+            });
         } catch (AccessDeniedException denied) {
             try {
-                log.record(audited.value(), AccessOutcome.DENIED,
+                log.denied(audited.value(),
                         uuid(audited.patient(), method, args, null), uuid(audited.resource(), method, args, null));
             } catch (RuntimeException failure) {
                 logger.error("Could not record denied {} in the access log", audited.value(), failure);
             }
             throw denied;
+        } catch (InvocationFailure failure) {
+            throw failure.getCause();
         }
-        log.record(audited.value(), AccessOutcome.ALLOWED,
-                uuid(audited.patient(), method, args, result), uuid(audited.resource(), method, args, result));
-        return result;
+    }
+
+    private static final class InvocationFailure extends RuntimeException {
+        InvocationFailure(Throwable cause) { super(cause); }
     }
 
     private UUID uuid(String source, Method method, Object[] args, Object result) {

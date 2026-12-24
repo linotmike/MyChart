@@ -36,6 +36,11 @@ public class BillingController {
         return service.list(patientId);
     }
 
+    @GetMapping("/facilities")
+    public List<com.MyChart.dto.FacilityResponse> facilities(@PathVariable UUID patientId) {
+        return service.billingFacilities(patientId);
+    }
+
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public BillResponse create(@PathVariable UUID patientId, @Valid @RequestBody CreateBillRequest request) {

@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from 'react';
-import { AdminProvider, Connection, Facility, FacilityType, IntegrationKey, OrganizationSummary, adminApi, organizationApi } from '../api';
+import { AdminProvider, Connection, Facility, FacilityCapabilities, FacilityType, IntegrationKey, OrganizationSummary, SynchronizationOverview, adminApi, organizationApi } from '../api';
 import { ConfirmButton, EmptyCard, Loading, PageTitle, errorText, shortDate } from './PatientPortal';
 import { Icon } from './icons';
 
@@ -48,7 +48,7 @@ export function AdminFacilities({ notify }: { notify: (text: string) => void }) 
     <PageTitle back={false} title="Facilities" icon="home">
       <button className="button primary" onClick={() => setAdding(!adding)}><Icon name="plus" size={18} />Add a facility</button>
     </PageTitle>
-    <p className="muted">Hospitals, clinics, labs and pharmacies on MyChart Ethiopia. A facility either charts in MyChart, or keeps its own EMR and sends its records here.</p>
+    <p className="muted">Hospitals, clinics, labs and pharmacies on MyChart Ethiopia. Configure workflow authority and connect the external systems each facility uses.</p>
     {error && <div className="banner error" role="alert">{error}</div>}
     {adding && <section className="card"><h2>Add a facility</h2>
       <form className="form" onSubmit={(event) => void create(event)}>
@@ -86,6 +86,8 @@ function FacilityDetail({ facility, notify, back }: { facility: Facility; notify
   const [doctors, setDoctors] = useState<{ id: string; displayName: string }[]>([]);
   const [directory, setDirectory] = useState<AdminProvider[]>([]);
   const [issued, setIssued] = useState<string | null>(null);
+  const [synchronization, setSynchronization] = useState<SynchronizationOverview | null>(null);
+  const [synchronizationError, setSynchronizationError] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [version, setVersion] = useState(0);
@@ -94,6 +96,9 @@ function FacilityDetail({ facility, notify, back }: { facility: Facility; notify
     Promise.all([adminApi.connection(facility.id, s), adminApi.keys(facility.id, s), adminApi.facility(facility.id, s), adminApi.providers(s)])
       .then(([c, k, detail, all]) => { setConnection(c); setKeys(k); setDoctors(detail.providers); setDirectory(all); })
       .catch((failure: unknown) => { if (!s.aborted) setError(errorText(failure)); });
+    setSynchronizationError('');
+    adminApi.synchronization(facility.id, s).then(setSynchronization)
+      .catch((failure: unknown) => { if (!s.aborted) setSynchronizationError(errorText(failure)); });
     return () => controller.abort();
   }, [facility.id, version]);
   const act = async (work: () => Promise<unknown>, done?: string) => {
@@ -101,7 +106,9 @@ function FacilityDetail({ facility, notify, back }: { facility: Facility; notify
     try { await work(); if (done) notify(done); setVersion((v) => v + 1); } catch (failure) { setError(errorText(failure)); } finally { setBusy(false); }
   };
   if (!connection) return error ? <div className="banner error" role="alert">{error}</div> : <Loading />;
-  const external = connection.recordSystem === 'EXTERNAL';
+  const external = connection.capabilities
+    ? [connection.capabilities.clinical, connection.capabilities.scheduling, connection.capabilities.refills].includes('EXTERNAL')
+    : connection.recordSystem === 'EXTERNAL';
   const endpoint = `${window.location.origin}/fhir/r4`;
 
   return <div>
@@ -110,7 +117,8 @@ function FacilityDetail({ facility, notify, back }: { facility: Facility; notify
     <p className="muted">{typeLabel(facility.type)} · {facility.city}{facility.phone ? ` · ${facility.phone}` : ''}</p>
     {error && <div className="banner error" role="alert">{error}</div>}
 
-    <section className="card" data-testid="record-system"><h2>Where this facility keeps its records</h2>
+    <section className="card" data-testid="record-system"><h2>Facility-wide record defaults</h2>
+      <p className="muted">Workflow overrides below take precedence. Changing these defaults does not clear saved overrides.</p>
       <form className="form" onSubmit={(event) => {
         event.preventDefault(); const f = new FormData(event.currentTarget);
         void act(() => adminApi.saveConnection(facility.id, {
@@ -118,9 +126,9 @@ function FacilityDetail({ facility, notify, back }: { facility: Facility; notify
           externalSystemName: String(f.get('emr') ?? '').trim() || null, autoReleaseResults: f.get('release') === 'on',
         }), 'Saved.');
       }}>
-        <label className="check"><input type="radio" name="system" value="MYCHART" defaultChecked={!external} disabled={busy} />
+        <label className="check"><input type="radio" name="system" value="MYCHART" defaultChecked={connection.recordSystem === 'MYCHART'} disabled={busy} />
           <span><strong>Charts in MyChart.</strong> Doctors here use the MyChart clinic workspace.</span></label>
-        <label className="check"><input type="radio" name="system" value="EXTERNAL" defaultChecked={external} disabled={busy} />
+        <label className="check"><input type="radio" name="system" value="EXTERNAL" defaultChecked={connection.recordSystem === 'EXTERNAL'} disabled={busy} />
           <span><strong>Uses its own EMR.</strong> The EMR sends records to MyChart, where they are read-only. Patients see them alongside everything else.</span></label>
         <label htmlFor="emr-name">EMR name <span className="muted inline">e.g. Tena Care, Orbit Health</span></label>
         <input id="emr-name" name="emr" maxLength={80} defaultValue={connection.externalSystemName ?? ''} disabled={busy} />
@@ -129,6 +137,30 @@ function FacilityDetail({ facility, notify, back }: { facility: Facility; notify
         <div className="actions"><button className="button primary" disabled={busy}>Save</button></div>
       </form>
     </section>
+
+    {connection.capabilities && <section className="card"><h2>Workflow authority</h2>
+      <p className="muted">Overrides the facility-wide defaults. Imported records stay read-only.
+        Disabling a workflow stops new work, not access to existing records or financial reconciliation.
+        Independent native records without a facility are not reassigned by these settings.</p>
+      <form className="form" key={JSON.stringify(connection.capabilities)} onSubmit={(event) => {
+        event.preventDefault(); const f = new FormData(event.currentTarget);
+        const authority = (name: keyof FacilityCapabilities) => String(f.get(name)) as FacilityCapabilities[typeof name];
+        void act(() => adminApi.saveCapabilities(facility.id, {
+          clinical: authority('clinical'), scheduling: authority('scheduling'), refills: authority('refills'), billing: authority('billing'),
+        }), 'Workflow authority saved.');
+      }}>
+        {(['clinical', 'scheduling', 'refills', 'billing'] as const).map((workflow) => <div key={workflow}>
+          <label htmlFor={`authority-${workflow}`}>{workflow === 'clinical' ? 'Clinical records' : workflow === 'refills' ? 'Refill requests' : workflow === 'billing' ? 'Billing' : 'Scheduling'}</label>
+          <select id={`authority-${workflow}`} name={workflow} defaultValue={connection.capabilities?.[workflow]} disabled={busy}>
+            <option value="NATIVE">Native — MyChart</option>
+            {workflow !== 'billing' && <option value="EXTERNAL">External — institution system</option>}
+            <option value="DISABLED">Disabled</option>
+          </select>
+        </div>)}
+        <p className="hint">External invoice processing is not implemented and cannot be enabled.</p>
+        <div className="actions"><button className="button primary" disabled={busy}>Save workflow authority</button></div>
+      </form>
+    </section>}
 
     {external && <section className="card" data-testid="integration-keys"><h2>EMR connection keys</h2>
       <p>The EMR (or its integration engine) sends FHIR R4 bundles to <code>{endpoint}</code> with a key in the header
@@ -153,6 +185,25 @@ function FacilityDetail({ facility, notify, back }: { facility: Facility; notify
         <div className="actions"><button className="button primary" disabled={busy}>Create key</button></div>
       </form>
     </section>}
+
+    <section className="card" data-testid="synchronization"><h2>Synchronization history</h2>
+      <p className="muted">Latest 50 attempts and 100 resource versions. To retry, the source system resubmits its original bundle.
+        Identical resources are safe to replay; stale or ambiguous updates are rejected. Raw payloads are not retained, and no automatic source polling is configured.</p>
+      <button className="button small" disabled={busy} onClick={() => setVersion((v) => v + 1)}>Refresh history</button>
+      {synchronizationError ? <div className="banner error" role="alert">{synchronizationError}</div> : !synchronization ? <Loading /> : <>
+        {synchronization.attempts.length === 0 ? <p className="muted">No import attempts yet.</p>
+          : <ul className="rows">{synchronization.attempts.map((attempt) => <li key={attempt.id}>
+            <span><strong>{attempt.bundleType} · {attempt.status}</strong>
+              <span className="muted">{new Date(attempt.startedAt).toLocaleString()} · {attempt.accepted} accepted · {attempt.rejected} rejected</span>
+              {attempt.errorCode && <span className="muted">Error: {attempt.errorCode}</span>}
+              <span className="muted">Attempt {attempt.id}{attempt.finishedAt ? ` · finished ${new Date(attempt.finishedAt).toLocaleString()}` : ' · completion not recorded'}</span>
+            </span></li>)}</ul>}
+        {synchronization.resources.length > 0 && <><h3>Source freshness</h3><ul className="rows">{synchronization.resources.map((resource) =>
+          <li key={`${resource.resourceType}/${resource.externalId}`}><span><strong>{resource.resourceType}/{resource.externalId}</strong>
+            <span className="muted">Version {resource.version ?? 'not supplied'} · source updated {resource.sourceUpdatedAt ? new Date(resource.sourceUpdatedAt).toLocaleString() : 'not supplied'}</span>
+            <span className="muted">Imported {new Date(resource.importedAt).toLocaleString()}</span></span></li>)}</ul></>}
+      </>}
+    </section>
 
     <section className="card"><h2>MyChart doctors who work here</h2>
       <p className="muted">{external ? 'When the EMR names one of these doctors (by email), they get access to that patient in MyChart.'

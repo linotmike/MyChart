@@ -1,0 +1,51 @@
+databaseChangeLog:
+  - changeSet:
+      id: 65-facility-workflow-authority
+      author: mychart
+      comment: Null overrides preserve the existing record-system defaults; external invoice processing is not enabled.
+      changes:
+        - addColumn:
+            tableName: facilities
+            columns:
+              - column: { name: clinical_authority, type: VARCHAR(20) }
+              - column: { name: scheduling_authority, type: VARCHAR(20) }
+              - column: { name: refill_authority, type: VARCHAR(20) }
+              - column: { name: billing_authority, type: VARCHAR(20) }
+  - changeSet:
+      id: 66-integration-import-history
+      author: mychart
+      changes:
+        - createTable:
+            tableName: integration_imports
+            columns:
+              - column: { name: id, type: UUID, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: facility_id, type: UUID, constraints: { nullable: false, foreignKeyName: fk_import_facility, references: facilities(id) } }
+              - column: { name: bundle_type, type: VARCHAR(20), constraints: { nullable: false } }
+              - column: { name: status, type: VARCHAR(20), constraints: { nullable: false } }
+              - column: { name: started_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+              - column: { name: finished_at, type: TIMESTAMP WITH TIME ZONE }
+              - column: { name: accepted_count, type: INT, defaultValueNumeric: 0, constraints: { nullable: false } }
+              - column: { name: rejected_count, type: INT, defaultValueNumeric: 0, constraints: { nullable: false } }
+              - column: { name: error_code, type: VARCHAR(40) }
+        - createIndex:
+            tableName: integration_imports
+            indexName: idx_import_facility_time
+            columns:
+              - column: { name: facility_id }
+              - column: { name: started_at }
+        - createTable:
+            tableName: integration_resource_versions
+            columns:
+              - column: { name: id, type: UUID, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: facility_id, type: UUID, constraints: { nullable: false, foreignKeyName: fk_version_facility, references: facilities(id) } }
+              - column: { name: resource_type, type: VARCHAR(40), constraints: { nullable: false } }
+              - column: { name: external_id, type: VARCHAR(160), constraints: { nullable: false } }
+              - column: { name: source_version, type: VARCHAR(160) }
+              - column: { name: source_updated_at, type: TIMESTAMP WITH TIME ZONE }
+              - column: { name: content_hash, type: VARCHAR(64), constraints: { nullable: false } }
+              - column: { name: location, type: VARCHAR(240) }
+              - column: { name: imported_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+        - addUniqueConstraint:
+            tableName: integration_resource_versions
+            columnNames: facility_id, resource_type, external_id
+            constraintName: uq_integration_source_version

@@ -24,6 +24,10 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import static org.hamcrest.Matchers.contains;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -149,6 +153,52 @@ class ClinicalRecordIntegrationTest {
     void sectionsWithoutAnEndpointAnswer404NotForbidden() throws Exception {
         call(get(base + "/imaging"), PATIENT, "PATIENT", null).andExpect(status().isNotFound());
         call(get(base + "/invoices"), OWNER, "PROVIDER", null).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void concurrentRefillRequestsCreateOnlyOnePendingRequest() throws Exception {
+        String medication = prescribeForRefill();
+        String path = base + "/medications/" + medication + "/refill-requests";
+        List<Integer> statuses = concurrentStatuses(path, PATIENT, "PATIENT", null);
+        assertEquals(List.of(201, 409), statuses.stream().sorted().toList());
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM refill_requests", Integer.class));
+    }
+
+    @Test
+    void concurrentRefillDecisionsConsumeOneRefillAndKeepTheFirstAnswer() throws Exception {
+        String medication = prescribeForRefill();
+        String refill = json(call(post(base + "/medications/" + medication + "/refill-requests"), PATIENT, "PATIENT", null)
+                .andExpect(status().isCreated()), "id");
+        List<Integer> statuses = concurrentStatuses(base + "/refill-requests/" + refill + "/decision",
+                OWNER, "PROVIDER", Map.of("decision", "APPROVED"));
+        assertEquals(List.of(200, 409), statuses.stream().sorted().toList());
+        assertEquals(1, jdbc.queryForObject("SELECT refills_left FROM medications", Integer.class));
+        assertEquals(1, count("REFILL_DECIDE", "ALLOWED"));
+        call(put(base + "/refill-requests/" + refill + "/decision"), OWNER, "PROVIDER",
+                Map.of("decision", "DENIED", "note", "Synthetic competing answer")).andExpect(status().isConflict());
+        assertEquals("APPROVED", jdbc.queryForObject("SELECT status FROM refill_requests", String.class));
+    }
+
+    private String prescribeForRefill() throws Exception {
+        return json(call(post(base + "/medications"), OWNER, "PROVIDER", Map.of("name", "Synthetic medication", "dose", "Synthetic dose",
+                "instructions", "Synthetic instructions", "startedOn", "2026-03-14", "refills", 2))
+                .andExpect(status().isCreated()), "id");
+    }
+
+    private List<Integer> concurrentStatuses(String path, String email, String role, Object body) throws Exception {
+        try (var workers = Executors.newFixedThreadPool(2)) {
+            CountDownLatch start = new CountDownLatch(1);
+            var first = workers.submit(() -> {
+                start.await();
+                return call(body == null ? post(path) : put(path), email, role, body).andReturn().getResponse().getStatus();
+            });
+            var second = workers.submit(() -> {
+                start.await();
+                return call(body == null ? post(path) : put(path), email, role, body).andReturn().getResponse().getStatus();
+            });
+            start.countDown();
+            return List.of(first.get(20, TimeUnit.SECONDS), second.get(20, TimeUnit.SECONDS));
+        }
     }
 
     private int count(String action, String outcome) {

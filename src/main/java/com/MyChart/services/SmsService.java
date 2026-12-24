@@ -6,6 +6,7 @@ import com.MyChart.exceptions.BadRequestException;
 import com.MyChart.exceptions.ResourceNotFoundException;
 import com.MyChart.models.AccessAction;
 import com.MyChart.models.Appointment;
+import com.MyChart.models.AppointmentStatus;
 import com.MyChart.models.Patient;
 import com.MyChart.models.SmsKind;
 import com.MyChart.models.SmsMessage;
@@ -132,13 +133,14 @@ public class SmsService {
         return "am".equals(patient.getPreferredLanguage());
     }
 
-    /** Queues a reminder for each booked visit in the next 24 hours. Each visit is reminded once. */
+    /** Queues a reminder for each booked visit in the next 24 hours, once per scheduled start time. */
     public int queueReminders() {
         Instant now = Instant.now();
         int queued = 0;
         for (Appointment appointment : appointments.remindable(now, now.plus(REMINDER_WINDOW))) {
-            String key = "reminder:" + appointment.getId();
-            if (outbox.existsByDedupeKey(key)) continue;
+            Instant start = appointment.getStartsAt();
+            String key = "reminder:" + appointment.getId() + ":" + start.getEpochSecond() + ":" + start.getNano();
+            if (outbox.existsByAppointmentIdAndAppointmentStartsAt(appointment.getId(), start)) continue;
             var when = appointment.getStartsAt().atZone(zone);
             String body = amharic(appointment.getPatient())
                     // Ethiopian calendar and clock, with the international time too, since both are in everyday use.
@@ -147,7 +149,7 @@ public class SmsService {
                     + ")። ለመሰረዝ ወይም ለማዛወር ወደ MyChart ይግቡ።"
                     : "MyChart Ethiopia: Reminder of your appointment on " + WHEN.format(when)
                     + " (Addis Ababa time). To cancel or reschedule, log in to MyChart.";
-            queue(appointment.getPatient(), SmsKind.APPOINTMENT_REMINDER, body, key);
+            outbox.save(new SmsMessage(appointment, body, key, now));
             queued++;
         }
         return queued;
@@ -157,6 +159,12 @@ public class SmsService {
     public int dispatch() {
         int sent = 0;
         for (SmsMessage message : outbox.findByStatusOrderByCreatedAtAsc(SmsStatus.QUEUED, PageRequest.of(0, 50))) {
+            String ineligible = ineligibleReason(message, Instant.now());
+            if (ineligible != null) {
+                message.cancel(ineligible);
+                logger.info("Text message {} cancelled: {}", message.getId(), ineligible);
+                continue;
+            }
             try {
                 message.sent(gateway.send(message.getToPhone(), message.getBody()), Instant.now());
                 sent++;
@@ -166,6 +174,23 @@ public class SmsService {
             }
         }
         return sent;
+    }
+
+    private String ineligibleReason(SmsMessage message, Instant now) {
+        Patient patient = message.getPatient();
+        if (!patient.textable()) return "Text alerts are no longer enabled for this patient";
+        if (!message.getToPhone().equals(patient.getPhoneNumber())) return "The destination phone number changed";
+        if (message.getKind() != SmsKind.APPOINTMENT_REMINDER) return null;
+        if (message.getAppointmentId() == null || message.getAppointmentStartsAt() == null) {
+            return "The reminder has no verified appointment snapshot";
+        }
+        Appointment appointment = appointments.findByIdAndPatient_Id(message.getAppointmentId(), patient.getId()).orElse(null);
+        if (appointment == null || appointment.getStatus() != AppointmentStatus.SCHEDULED) {
+            return "The appointment is no longer scheduled";
+        }
+        if (!appointment.getStartsAt().equals(message.getAppointmentStartsAt())) return "The appointment was rescheduled";
+        if (!appointment.getStartsAt().isAfter(now)) return "The appointment already started";
+        return null;
     }
 
     private void queue(Patient patient, SmsKind kind, String body, String dedupeKey) {

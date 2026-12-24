@@ -77,8 +77,7 @@ public class IntegrationKeyService {
         if (key == null || !key.startsWith(PREFIX) || key.length() > 100) return Optional.empty();
         return clients.findByKeyHash(hash(key))
                 .filter(IntegrationClient::isActive)
-                .filter(client -> client.getFacility().isConnected()
-                        && client.getFacility().getStatus() == FacilityStatus.ACTIVE)
+                .filter(client -> client.getFacility().isConnected() && client.getFacility().isOperational())
                 .map(client -> {
                     Instant now = Instant.now();
                     if (client.getLastUsedAt() == null || client.getLastUsedAt().isBefore(now.minus(Duration.ofMinutes(1)))) {
