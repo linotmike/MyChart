@@ -1,0 +1,16 @@
+databaseChangeLog:
+  - changeSet:
+      id: 68-facility-register-id
+      author: mychart
+      comment: >
+        The facility's ID in the Ministry of Health's Master Facility Register, entered by a platform
+        administrator. Optional; at most one facility per ID.
+      changes:
+        - addColumn:
+            tableName: facilities
+            columns:
+              - column: { name: register_id, type: VARCHAR(60) }
+        - addUniqueConstraint:
+            tableName: facilities
+            columnNames: register_id
+            constraintName: uk_facilities_register_id

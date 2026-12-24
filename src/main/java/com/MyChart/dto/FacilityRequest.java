@@ -19,6 +19,8 @@ public record FacilityRequest(
         @Pattern(regexp = "^$|^\\+?[0-9 ()-]{7,30}$") String phone,
         @Size(max = 60) String licenseNumber,
         /** Optional on create: the organization that runs it. Without one, a new organization of the same name is made. Ignored on update. */
-        java.util.UUID organizationId
+        java.util.UUID organizationId,
+        /** Master Facility Register ID. Left out on update, it stays as it is; blank clears it. */
+        @Pattern(regexp = "^[A-Za-z0-9_-]{0,60}$", message = "Use the ID exactly as the Master Facility Register shows it") String registerId
 ) {
 }

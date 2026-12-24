@@ -2,6 +2,9 @@
 
 ## 1.1 (in progress)
 
+- **Master Facility Register ID.** Each facility can record its ID in the Ministry of Health's Master
+  Facility Register (**Facilities → Add a facility**, or on the facility's page), at most one facility per ID.
+  The live register connection follows once API access is granted.
 - **Test results as their own workflow.** A facility can send test results from its own laboratory system while
   everything else is charted in MyChart (**Facilities → Workflow authority → Test results**). Until set, results
   follow the clinical records setting, so existing facilities are unchanged.

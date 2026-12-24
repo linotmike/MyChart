@@ -54,9 +54,14 @@ public class FacilityService {
         if (license != null && facilities.existsByLicenseNumberIgnoreCase(license)) {
             throw new ConflictException("A facility with this license number already exists");
         }
+        String registerId = optional(request.registerId());
+        if (registerId != null && facilities.existsByRegisterIdIgnoreCase(registerId)) {
+            throw new ConflictException("Another facility already has this Master Facility Register ID");
+        }
         Facility facility = new Facility(request.name().trim(), request.type(), request.ownership(),
                 request.region().trim(), request.city().trim());
         apply(facility, request, license);
+        facility.setRegisterId(registerId);
         facility.setOrganization(request.organizationId() == null
                 ? organizations.save(new com.MyChart.organizations.Organization(facility.getName(),
                         com.MyChart.organizations.OrganizationKind.valueOf(request.type().name())))
@@ -79,6 +84,13 @@ public class FacilityService {
         facility.setRegion(request.region().trim());
         facility.setCity(request.city().trim());
         apply(facility, request, license);
+        if (request.registerId() != null) {
+            String registerId = optional(request.registerId());
+            if (registerId != null && facilities.existsByRegisterIdIgnoreCaseAndIdNot(registerId, id)) {
+                throw new ConflictException("Another facility already has this Master Facility Register ID");
+            }
+            facility.setRegisterId(registerId);
+        }
         return FacilityResponse.from(facility);
     }
 
