@@ -18,6 +18,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.time.Instant;
@@ -25,6 +26,9 @@ import java.util.Map;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -51,6 +55,7 @@ class AccessAuditIntegrationTest {
     @Autowired private PasswordHasher hasher;
     @Autowired private JdbcTemplate jdbc;
     @MockitoBean private JavaMailSender mail;
+    @MockitoSpyBean private com.MyChart.repositories.AccessEventRepository events;
     private Provider owner;
     private Provider other;
     private UUID patient;
@@ -105,6 +110,17 @@ class AccessAuditIntegrationTest {
         assertEquals(other.getId(), jdbc.queryForObject(
                 "SELECT resource_id FROM access_events WHERE action = 'SHARE_GRANT' AND outcome = 'ALLOWED'",
                 UUID.class));
+    }
+
+    @Test
+    void auditFailureRollsBackTheClinicalWrite() {
+        doThrow(new org.springframework.dao.DataAccessResourceFailureException("Synthetic audit failure"))
+                .when(events).save(any(com.MyChart.models.AccessEvent.class));
+        assertThrows(jakarta.servlet.ServletException.class, () -> body(
+                post("/api/v1/patients/" + patient + "/encounters"), "owner@example.test", "PROVIDER",
+                Map.of("encounterAt", Instant.now().toString(), "visitType", "Must roll back", "status", "COMPLETED"), 201));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM encounters WHERE patient_id = ?", Integer.class, patient));
+        assertEquals(0, count("ENCOUNTER_CREATE", "ALLOWED", "owner@example.test"));
     }
 
     @Test

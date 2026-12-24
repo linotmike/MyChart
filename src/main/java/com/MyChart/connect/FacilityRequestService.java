@@ -31,7 +31,7 @@ public class FacilityRequestService {
     private static final Set<FacilityRequest.Status> OPEN = EnumSet.of(FacilityRequest.Status.REQUESTED,
             FacilityRequest.Status.ACCEPTED, FacilityRequest.Status.IN_PROGRESS);
 
-    public record ConnectedFacility(UUID id, String name, String phone) {}
+    public record ConnectedFacility(UUID id, String name, String phone, FacilityCapabilities capabilities) {}
 
     public record RequestResponse(UUID id, String facility, FacilityRequest.Kind kind, FacilityRequest.Status status,
                                   String about, String details, String responseNote, Instant createdAt, Instant updatedAt,
@@ -68,8 +68,8 @@ public class FacilityRequestService {
         Map<UUID, ConnectedFacility> found = new LinkedHashMap<>();
         for (PatientIdentifier identifier : identifiers.findByPatient_Id(patientId)) {
             Facility facility = identifier.getFacility();
-            if (facility.isConnected() && facility.getStatus() == FacilityStatus.ACTIVE) {
-                found.putIfAbsent(facility.getId(), new ConnectedFacility(facility.getId(), facility.getName(), facility.getPhone()));
+            if (facility.isOperational() && facility.getCapabilities().scheduling() == WorkflowAuthority.EXTERNAL) {
+                found.putIfAbsent(facility.getId(), new ConnectedFacility(facility.getId(), facility.getName(), facility.getPhone(), facility.getCapabilities()));
             }
         }
         return List.copyOf(found.values());
@@ -84,7 +84,8 @@ public class FacilityRequestService {
     @Transactional
     @PreAuthorize("@clinicalAccess.isPatientSelf(#patientId)")
     public RequestResponse requestAppointment(UUID patientId, UUID facilityId, String details) {
-        Facility facility = facilities.findById(facilityId).filter(Facility::isConnected)
+        Facility facility = facilities.findById(facilityId).filter(Facility::isOperational)
+                .filter(found -> found.getCapabilities().scheduling() == WorkflowAuthority.EXTERNAL)
                 .filter(found -> identifiers.existsByPatient_IdAndFacility_Id(patientId, found.getId()))
                 .orElseThrow(() -> new ResourceNotFoundException("Facility not found"));
         String text = required(details, "Say what the visit is for and when suits you");
@@ -101,6 +102,10 @@ public class FacilityRequestService {
                 .filter(found -> found.getPatient().getId().equals(patientId))
                 .orElseThrow(() -> new ResourceNotFoundException("Appointment not found"));
         if (!appointment.isImported()) throw new BadRequestException("Cancel this visit directly");
+        if (!appointment.getSourceFacility().isOperational()
+                || appointment.getSourceFacility().getCapabilities().scheduling() != WorkflowAuthority.EXTERNAL) {
+            throw new BadRequestException("External appointment requests are disabled at this institution");
+        }
         if (appointment.getStatus() != AppointmentStatus.SCHEDULED || !appointment.getStartsAt().isAfter(Instant.now())) {
             throw new BadRequestException("Only future scheduled visits can be cancelled");
         }
@@ -116,6 +121,10 @@ public class FacilityRequestService {
     /** A refill of a medicine a connected facility prescribed goes to that facility. */
     @Transactional(propagation = Propagation.MANDATORY)
     public void refill(Medication medication, RefillRequest refill, UUID accountId) {
+        if (!medication.getSourceFacility().isOperational()
+                || medication.getSourceFacility().getCapabilities().refills() != WorkflowAuthority.EXTERNAL) {
+            throw new BadRequestException("External refill requests are disabled at this institution");
+        }
         FacilityRequest request = new FacilityRequest(medication.getSourceFacility(), medication.getPatient(),
                 FacilityRequest.Kind.REFILL, null, accountId);
         request.forRefill(medication, refill);

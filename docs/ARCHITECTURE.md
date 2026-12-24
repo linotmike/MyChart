@@ -1,6 +1,9 @@
 # MyChart Ethiopia: architecture, ERD and data dictionary
 
 Baseline: `develop` at `9b34127`, assessed **2026-12-22**.
+Updated for the reliability and institutional-foundation implementations based on `ede8474`.
+Current local verification: 161 backend tests (one PostgreSQL-only skip), eight mocked-API browser
+scenarios and frontend production build. These are not production/partner acceptance.
 These diagrams describe the inspected implementation, not a completed commercial
 target. Proposed additions are labeled separately. Exact physical columns,
 foreign keys and indexes remain defined by the
@@ -20,9 +23,9 @@ flowchart TB
     UI[React and TypeScript portals]
     Session[Spring session and CSRF security]
     API[Versioned API controllers]
-    Auth[ClinicalAccess and OrganizationAccess]
+    Auth[ClinicalAccess, OrganizationAccess and BillingAccess]
     Domains[Transactional services and repositories]
-    Audit[Audit aspect and independent access log transaction]
+    Audit[Shared business and ALLOWED audit transaction; independent DENIED log]
     DB[(PostgreSQL)]
     EMR[Connected institution EMR]
     FHIR[Stateless facility-key FHIR R4 API]
@@ -72,9 +75,12 @@ sequenceDiagram
     A->>D: Configure EXTERNAL facility and hashed integration key
     E->>F: Bearer key and transaction or batch Bundle
     F->>I: Authenticated facility context
+    I->>D: Start durable import attempt
+    I->>D: Lock facility; check workflow authority and latest source version
     I->>D: Match facility identifiers and source resource IDs
     I->>D: Propose identity review rather than merge by Fayda or name
-    I->>D: Store mapped records with source facility
+    I->>D: Atomically store mapped records and latest source state
+    I->>D: Record completion or separate failure
     I-->>E: Response Bundle or OperationOutcome
     P->>D: Authorized API reads through services
     D-->>P: Source-tagged records and pending requests
@@ -179,6 +185,8 @@ Encounter author/clinical-provider attribution is not a complete signed-note mod
 ```mermaid
 erDiagram
     facilities ||--o{ integration_clients : integration_keys
+    facilities ||--o{ integration_imports : attempt_history
+    facilities ||--o{ integration_resource_versions : latest_source_state
     facilities ||--o{ facility_requests : owning_institution
     patients ||--o{ facility_requests : requested_for
     appointments ||--o{ facility_requests : cancellation_context
@@ -199,7 +207,7 @@ all of those as live object relationships. Receipt numbers use the separate
 
 ## 4. Current data dictionary and relationship inventory
 
-There are **40 application tables** in the inspected included changelogs,
+There are **42 application tables** in the included changelogs (40 at the assessed baseline),
 including the lab component collection table; Liquibase bookkeeping is excluded.
 The linked changelogs contain the exact column types, nullability and all
 constraints/indexes. This dictionary summarizes every table, its principal links
@@ -213,7 +221,7 @@ and authority; it is not a proposed additional schema.
 | `provider_applications` | Disabled applicant account, application status and review metadata | [onboarding](../src/main/resources/db/changelog/db.changelog-provider-onboarding.yaml) |
 | `organizations` | Institution/operator group, kind/status; administrative boundary | [organizations](../src/main/resources/db/changelog/db.changelog-organizations.yaml) |
 | `organization_members` | Unique organization/account, role/active, addition/removal metadata | [organizations](../src/main/resources/db/changelog/db.changelog-organizations.yaml) |
-| `facilities` | Operator organization, type/ownership/geography/license/status, facility-wide record system and result-release configuration | [facilities](../src/main/resources/db/changelog/db.changelog-facilities.yaml), [connected](../src/main/resources/db/changelog/db.changelog-connected-mode.yaml), [organizations](../src/main/resources/db/changelog/db.changelog-organizations.yaml) |
+| `facilities` | Operator organization, type/ownership/geography/license/status, record-system defaults/result release and nullable clinical/scheduling/refill/billing authority overrides | [facilities](../src/main/resources/db/changelog/db.changelog-facilities.yaml), [connected](../src/main/resources/db/changelog/db.changelog-connected-mode.yaml), [organizations](../src/main/resources/db/changelog/db.changelog-organizations.yaml), [institutional foundations](../src/main/resources/db/changelog/db.changelog-institutional-foundations.yaml) |
 | `provider_facility_affiliations` | Provider/facility relationship; supports directory and external clinician mapping, not patient permission | [facilities](../src/main/resources/db/changelog/db.changelog-facilities.yaml) |
 | `patient_provider_grants` | Unique patient/provider explicit additional care relationship | [clinical access](../src/main/resources/db/changelog/db.changelog-clinical-access.yaml) |
 | `staff_memberships` | Unique provider/staff-account clinic membership, distinct from patient assignment | [clinical access](../src/main/resources/db/changelog/db.changelog-clinical-access.yaml) |
@@ -228,6 +236,8 @@ and authority; it is not a proposed additional schema.
 | `patient_merges` | Match, source/target patient IDs, moved-row history, deciding/undo actor/time | [identity review](../src/main/resources/db/changelog/db.changelog-identity-review.yaml) |
 | `activation_codes` | Patient-bound hashed activation code and expiry/use; no email invitation required to obtain a code | [connected requests](../src/main/resources/db/changelog/db.changelog-connected-requests.yaml) |
 | `integration_clients` | Facility-scoped issued key hash/prefix, usage/revocation; no generic vendor connection/job ledger | [connected](../src/main/resources/db/changelog/db.changelog-connected-mode.yaml) |
+| `integration_imports` | Facility FK, Bundle type, PROCESSING/SUCCEEDED/PARTIAL/FAILED, start/finish times, durable accepted/rejected counters and safe error code; no payload archive | [institutional foundations](../src/main/resources/db/changelog/db.changelog-institutional-foundations.yaml) |
+| `integration_resource_versions` | Facility FK and unique facility/type/external-id source state, opaque version, optional source timestamp, canonical hash, mapped location and import time; latest state only | [institutional foundations](../src/main/resources/db/changelog/db.changelog-institutional-foundations.yaml) |
 | `facility_requests` | Facility/patient, request kind/state/details/answer and optional appointment/medication/refill; outbound Task state | [connected requests](../src/main/resources/db/changelog/db.changelog-connected-requests.yaml) |
 | `provider_availability` | Provider, weekday/local-time recurring slot window | [core](../src/main/resources/db/changelog/db.changelog-core.yaml) |
 | `provider_time_off` | Provider, bounded blocked interval and reason | [core](../src/main/resources/db/changelog/db.changelog-core.yaml) |
@@ -242,7 +252,7 @@ and authority; it is not a proposed additional schema.
 | `doctor_review_items` | Provider/patient, optional appointment, manual priority/context, immutable creator/reviewer timestamps | [dashboard](../src/main/resources/db/changelog/db.changelog-doctor-dashboard.yaml) |
 | `message_threads` | Patient/provider conversation, subject/read state; authorization follows active care relationship | [messaging](../src/main/resources/db/changelog/db.changelog-messaging.yaml) |
 | `messages` | Thread, author/account/time and message body; clinical content stays in authenticated portal | [messaging](../src/main/resources/db/changelog/db.changelog-messaging.yaml) |
-| `sms_messages` | Patient/phone snapshot, kind/body/dedupe/status/attempt/error/provider ID and timestamps; database outbox, not confirmed-delivery ledger | [SMS](../src/main/resources/db/changelog/db.changelog-sms.yaml) |
+| `sms_messages` | Patient/phone and reminder appointment/start snapshots, kind/body/dedupe/status/attempt/error/provider ID and timestamps; database outbox, not confirmed-delivery ledger | [SMS](../src/main/resources/db/changelog/db.changelog-sms.yaml), [reminder lifecycle](../src/main/resources/db/changelog/db.changelog-reminder-lifecycle.yaml) |
 | `bills` | Patient, optional facility, issuer, description/date, santim amount/currency/status and receipt | [billing](../src/main/resources/db/changelog/db.changelog-billing.yaml) |
 | `payments` | Bill/account, unique gateway reference, santim/currency, checkout/state/check/review/refund metadata | [billing](../src/main/resources/db/changelog/db.changelog-billing.yaml), [payment integrity](../src/main/resources/db/changelog/db.changelog-payment-integrity.yaml) |
 | `payment_events` | Payment, event/detail/logical actor/time; append-only PostgreSQL history | [payment integrity](../src/main/resources/db/changelog/db.changelog-payment-integrity.yaml) |
@@ -264,8 +274,13 @@ and authority; it is not a proposed additional schema.
 - Scheduling queries and lock-based overlap checks use provider and interval
   indexes; manual flags use provider/review-state indexes. No blanket claim of a
   PostgreSQL exclusion constraint or refill pending uniqueness is made.
-- SMS dedupe keys are unique, with patient/status indexes; the current reminder
-  key is appointment-only, which needs lifecycle review.
+- SMS dedupe keys are unique, with patient/status and reminder appointment/start
+  indexes; reminder keys distinguish scheduled start times.
+- Source-version uniqueness and facility-row locking serialize imports. Atomic bundles
+  commit chart rows, latest versions and successful journal completion together.
+  Batches commit each accepted entry and progress count together; failures remain visible.
+- ALLOWED access events share the audited database transaction; DENIED events are
+  independently recorded after rollback. This does not roll back remote side effects.
 - Payment references and receipts are unique. PostgreSQL permits at most one
   pending payment per bill via a partial unique index. Payment/access history
   has update/delete/truncate-blocking triggers.
@@ -293,21 +308,26 @@ with an active organization ADMIN membership, not a new global account role.
 | Family grant/revoke | Strict patient owner | Owning provider | No | No | No extra access | No |
 | SMS/language preference | `isPatientSelf` currently includes proxies; policy review needed | No | No | No | No extra access | No |
 | Patient access-log read | Own/represented under existing self check | Owning provider | No | No routine clinical access | No extra access | No |
-| Bill/void/refund recorded workflow | No | Accessible patient and applicable bill rules | Accessible assigned patient and applicable bill rules | No routine clinical access | No extra access; tenant finance gap | No external invoice route |
-| Start patient payment | Own/represented patient and open bill | No | No | No | No extra access | No payment-confirmation route |
+| Bill/void/refund recorded workflow | Own/represented bill reads, not clinic mutations | Patient access plus active ADMIN/BILLING membership in bill facility's active organization; independent bills issuer-only | Same bill-level policy plus assigned patient access | No routine clinical access | ADMIN/BILLING membership adds financial authority, never patient access | No external invoice route |
+| Start patient payment | Own/represented patient, open bill and operational native billing facility (or independent bill) | No | No | No | No extra access | No payment-confirmation route |
 | Patient messaging | Own/represented thread | Thread provider with active patient relationship | No | No | No extra access | No external Communication route |
 | Provider availability/time off | Read/book-linked context, not modify | Own provider | Active provider membership | No routine schedule management | No extra access | Imported appointment subset only |
 | Provider/organization onboarding | Apply/accept supported invitations | Apply/accept supported invitations | Accept supported invitations | Review applications/create organizations/manage facilities | Own organization members/contact | No |
-| Integration keys/facility record mode | No | No | No | Issue/revoke/configure | No automatic integration administration | Use own active key only |
+| Integration keys/facility authority/history | No | No | No | Issue/revoke/configure and metadata history | No automatic integration administration | Own active key; operational organization/facility with an external workflow |
 | Identity match link/unlink | No | No | No | Restricted metadata and administrative decision | No extra access | Import may propose matches; never decide |
 | Organization membership/contact | No | Active own-org ADMIN or platform policy | Active own-org ADMIN or platform policy | Platform administration | Own active organization only | No |
 | Task read/search/update | Patient-facing own/represented request API | Existing patient-facing care access | Existing patient-facing care access | No browser Task exchange | No extra access | Owning facility only |
 
-This matrix does not claim department/purpose/resource-sensitive consent or full
-financial tenant isolation. Those are release-gated design gaps, not permission
-to broaden current access.
+This matrix does not claim department/purpose/resource-sensitive consent, institution-specific
+merchant routing or settlement accounting. Facility-less native clinical/scheduling records do not
+acquire facility ownership from these capabilities. Those remain explicit scope/release gates.
 
-## 6. Proposed target additions (not implemented)
+## 6. Proposed target additions (partially implemented)
+
+Per-workflow authority, durable import-attempt metadata, latest source versions and admin freshness
+are implemented. The broader diagram still includes unimplemented payload archives, automatic retry/
+dead-letter processing, partner-profile validation and institution-acknowledged integration contracts.
+See [the exact implemented import contract](CONNECTING.md#10-workflow-authority-and-reliable-imports).
 
 ```mermaid
 flowchart LR

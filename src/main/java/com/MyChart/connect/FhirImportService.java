@@ -59,6 +59,7 @@ public class FhirImportService {
     private final ObjectMapper mapper;
     private final TransactionTemplate transaction;
     private final com.MyChart.identity.IdentityMatchRepository matches;
+    private final SynchronizationService synchronization;
 
     public FhirImportService(FacilityRepository facilities, PatientRepository patients, PatientIdentifierRepository identifiers,
                              ProviderRepository providers, ProviderFacilityAffiliationRepository affiliations,
@@ -66,7 +67,8 @@ public class FhirImportService {
                              AllergyRepository allergies, MedicationRepository medications, LabResultRepository results,
                              EncounterRepository encounters, AppointmentRepository appointments, Notifier notifier,
                              ObjectMapper mapper, PlatformTransactionManager transactions,
-                             com.MyChart.identity.IdentityMatchRepository matches) {
+                             com.MyChart.identity.IdentityMatchRepository matches, SynchronizationService synchronization) {
+        this.synchronization = synchronization;
         this.matches = matches;
         this.facilities = facilities;
         this.patients = patients;
@@ -87,10 +89,29 @@ public class FhirImportService {
     }
 
     /** One processed entry: its HTTP-style status, where it lives in MyChart, and any problem. */
-    record Outcome(String status, String location, String problem) {}
+    record Outcome(String status, String location, String problem, String code) {
+        Outcome(String status, String location, String problem) {
+            this(status, location, problem, problem == null ? null : "invalid");
+        }
+    }
 
     /** Accepts a Bundle of type transaction or batch and returns the matching response Bundle. */
     public ObjectNode importBundle(UUID facilityId, JsonNode bundle) {
+        UUID attempt = synchronization.start(facilityId, text(bundle, "type"));
+        try {
+            return processBundle(facilityId, bundle, attempt).put("id", attempt.toString());
+        } catch (RuntimeException failure) {
+            try {
+                synchronization.failed(attempt, failure instanceof FhirImportException fhir ? fhir.code() : "exception");
+            } catch (RuntimeException journalFailure) {
+                failure.addSuppressed(journalFailure);
+                logger.error("Could not finalize failed import {}", attempt, journalFailure);
+            }
+            throw failure;
+        }
+    }
+
+    private ObjectNode processBundle(UUID facilityId, JsonNode bundle, UUID attempt) {
         if (bundle == null || !"Bundle".equals(text(bundle, "resourceType"))) {
             throw new FhirImportException("structure", "Send a FHIR Bundle of type transaction or batch");
         }
@@ -107,8 +128,12 @@ public class FhirImportService {
         for (JsonNode entry : entries) {
             JsonNode resource = entry.path("resource");
             String key = text(resource, "resourceType") + "/" + text(resource, "id");
-            byTypeAndId.put(key, resource);
-            if (entry.hasNonNull("fullUrl")) byFullUrl.put(entry.get("fullUrl").asText(), resource);
+            if (byTypeAndId.putIfAbsent(key, resource) != null) {
+                throw new FhirImportException("conflict", "A bundle must not repeat a resource type/id");
+            }
+            if (entry.hasNonNull("fullUrl") && byFullUrl.putIfAbsent(entry.get("fullUrl").asText(), resource) != null) {
+                throw new FhirImportException("conflict", "A bundle must not repeat fullUrl");
+            }
         }
         for (JsonNode entry : entries) {
             JsonNode resource = entry.path("resource");
@@ -135,15 +160,24 @@ public class FhirImportService {
                                 "Entry " + i + ": " + failure.getMessage());
                     }
                 }
+                synchronization.finish(attempt, entries.size(), 0);
             });
         } else {
             for (int i : order) {
                 try {
-                    outcomes[i] = transaction.execute(status -> apply(context, entries.get(i), observationsInReports));
+                    outcomes[i] = transaction.execute(status -> {
+                        Outcome outcome = apply(context, entries.get(i), observationsInReports);
+                        synchronization.processed(attempt, true);
+                        return outcome;
+                    });
                 } catch (FhirImportException failure) {
-                    outcomes[i] = new Outcome("400 Bad Request", null, failure.getMessage());
+                    synchronization.processed(attempt, false);
+                    outcomes[i] = new Outcome("conflict".equals(failure.code()) ? "409 Conflict" : "400 Bad Request",
+                            null, failure.getMessage(), failure.code());
                 }
             }
+            int rejected = (int) Arrays.stream(outcomes).filter(outcome -> outcome.problem() != null).count();
+            synchronization.finish(attempt, entries.size() - rejected, rejected);
         }
         logger.info("Imported a {} of {} entries from facility {}", type, entries.size(), facilityId);
         return response(atomic ? "transaction-response" : "batch-response", outcomes);
@@ -153,12 +187,35 @@ public class FhirImportService {
         JsonNode resource = entry.path("resource");
         String type = text(resource, "resourceType");
         if (type == null) throw new FhirImportException("Each entry needs a resource with a resourceType");
-        String id = text(resource, "id");
-        if (id == null || id.isBlank() || id.length() > 160) {
-            throw new FhirImportException("Each " + type + " needs its id from your system (resource.id, at most 160 characters)");
-        }
+        String id = sourceId(resource, type);
         Facility facility = context.facility();
-        return switch (type) {
+        boolean allowed = switch (type) {
+            case "Patient", "Practitioner" -> facility.isConnected();
+            case "Appointment" -> facility.getCapabilities().scheduling() == WorkflowAuthority.EXTERNAL;
+            default -> facility.getCapabilities().clinical() == WorkflowAuthority.EXTERNAL;
+        };
+        if (!facility.isOperational() || !allowed) {
+            throw new FhirImportException("not-supported", "This resource's external workflow is disabled at the facility");
+        }
+        List<JsonNode> dependencies = new ArrayList<>();
+        if ("DiagnosticReport".equals(type)) {
+            for (JsonNode reference : resource.path("result")) {
+                JsonNode observation = context.resolve(text(reference, "reference"));
+                if (observation != null) {
+                    String observationId = sourceId(observation, "Observation");
+                    var observationVersion = synchronization.incoming(observation, List.of());
+                    synchronization.validate(synchronization.previous(facility.getId(), "Observation", observationId), observationVersion);
+                    dependencies.add(observation);
+                }
+            }
+        }
+        var incoming = synchronization.incoming(resource, dependencies);
+        var previous = synchronization.previous(facility.getId(), type, id);
+        synchronization.validate(previous, incoming);
+        if (previous != null && previous.contentHash().equals(incoming.hash()) && !"Patient".equals(type)) {
+            return new Outcome("200 OK", previous.location(), null);
+        }
+        Outcome outcome = switch (type) {
             case "Patient" -> patient(context, facility, resource);
             case "Practitioner" -> {
                 Provider provider = practitioner(facility, id, resource);
@@ -178,6 +235,16 @@ public class FhirImportService {
             }
             default -> throw new FhirImportException("not-supported", type + " is not accepted. See docs/CONNECTING.md for the list.");
         };
+        synchronization.store(facility.getId(), type, id, incoming, outcome.location());
+        return outcome;
+    }
+
+    private static String sourceId(JsonNode resource, String type) {
+        String id = text(resource, "id");
+        if (id == null || id.isBlank() || id.length() > 160) {
+            throw new FhirImportException("Each " + type + " needs its id from your system (resource.id, at most 160 characters)");
+        }
+        return id;
     }
 
     /* --------------------------------------------------------------- Patient */
@@ -639,7 +706,7 @@ public class FhirImportService {
             if (outcome.location() != null) response.put("location", outcome.location());
             if (outcome.problem() != null) {
                 ObjectNode issue = response.putObject("outcome").put("resourceType", "OperationOutcome").putArray("issue").addObject();
-                issue.put("severity", "error").put("code", "invalid").put("diagnostics", outcome.problem());
+                issue.put("severity", "error").put("code", outcome.code()).put("diagnostics", outcome.problem());
             }
         }
         return bundle;
@@ -749,7 +816,7 @@ public class FhirImportService {
 
         /** Loaded in the current transaction (a batch runs one transaction per entry). */
         Facility facility() {
-            return facilities.findById(facilityId).orElseThrow();
+            return facilities.lock(facilityId).orElseThrow();
         }
 
         JsonNode resolve(String reference) {

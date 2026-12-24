@@ -748,6 +748,7 @@ function ResultForm({ patientId, onSaved, onCancel }: { patientId: string; onSav
 function Billing({ patientId, notify }: { patientId: string; notify: (t: string) => void }) {
   const [bills, setBills] = useState<Bill[] | null>(null);
   const [payments, setPayments] = useState<PaymentRecord[]>([]);
+  const [billingFacilities, setBillingFacilities] = useState<{ id: string; name: string }[]>([]);
   const [version, setVersion] = useState(0);
   const [voiding, setVoiding] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -756,7 +757,10 @@ function Billing({ patientId, notify }: { patientId: string; notify: (t: string)
     const controller = new AbortController();
     portalApi.bills(patientId, controller.signal).then(setBills)
       .catch((failure: unknown) => { if (!controller.signal.aborted) setError(errorText(failure)); });
-    portalApi.payments(patientId, controller.signal).then(setPayments).catch(() => setPayments([]));
+    portalApi.payments(patientId, controller.signal).then(setPayments)
+      .catch((failure: unknown) => { if (!controller.signal.aborted) setError(errorText(failure)); });
+    portalApi.billingFacilities(patientId, controller.signal).then(setBillingFacilities)
+      .catch((failure: unknown) => { if (!controller.signal.aborted) setError(errorText(failure)); });
     return () => controller.abort();
   }, [patientId, version]);
   const review = payments.filter((p) => p.needsReview);
@@ -788,7 +792,12 @@ function Billing({ patientId, notify }: { patientId: string; notify: (t: string)
     <section className="card"><h2>New bill</h2>
       <form className="form" onSubmit={(event) => { event.preventDefault(); const form = event.currentTarget; const f = new FormData(form);
         void act(() => portalApi.createBill(patientId, { description: String(f.get('description')).trim(), serviceDate: String(f.get('service')),
-          dueDate: String(f.get('due')), amountEtb: String(f.get('amount')).trim() }), 'Bill created. The patient was notified.', () => form.reset()); }}>
+          dueDate: String(f.get('due')), amountEtb: String(f.get('amount')).trim(), facilityId: String(f.get('facility') ?? '') || null }), 'Bill created. The patient was notified.', () => form.reset()); }}>
+        <label htmlFor="bill-facility">Billing institution</label>
+        <select id="bill-facility" name="facility" disabled={busy}>
+          <option value="">Independent bill — you are the issuer</option>
+          {billingFacilities.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+        </select>
         <label htmlFor="bill-desc">Description</label>
         <input id="bill-desc" name="description" maxLength={200} required disabled={busy} placeholder="e.g. Office visit and lipid panel" />
         <div className="two-col">
@@ -809,7 +818,7 @@ function Billing({ patientId, notify }: { patientId: string; notify: (t: string)
           : b.status === 'VOID' ? `Voided: ${b.voidReason}` : `Due ${dateOnly(b.dueDate)}`}</span></span>
         <span className="row-end"><strong className={b.status === 'VOID' ? 'struck' : ''}>{birr.format(b.amountEtb)}</strong>
           <span className={`badge ${b.status === 'PAID' ? 'ok' : b.status === 'DUE' ? 'warn' : ''}`}>{b.status === 'DUE' ? (b.pendingTxRef ? 'Paying' : 'Due') : title(b.status)}</span>
-          {b.status === 'DUE' && !b.pendingTxRef && voiding !== b.id && <button className="button small danger" disabled={busy} onClick={() => setVoiding(b.id)}>Void…</button>}</span>
+          {b.canManage && b.status === 'DUE' && !b.pendingTxRef && voiding !== b.id && <button className="button small danger" disabled={busy} onClick={() => setVoiding(b.id)}>Void…</button>}</span>
         {voiding === b.id && <form className="form inline-form" onSubmit={(event) => { event.preventDefault();
           void act(() => portalApi.voidBill(patientId, b.id, String(new FormData(event.currentTarget).get('reason')).trim()), 'Bill voided.', () => setVoiding(null)); }}>
           <label htmlFor={`void-${b.id}`}>Reason (the patient sees this)</label>

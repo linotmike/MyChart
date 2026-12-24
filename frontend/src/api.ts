@@ -32,6 +32,7 @@ export interface Appointment {
   providerName?: string;
   /** The facility whose own record system this came from; null when made in MyChart. */
   source?: string | null;
+  cancellationAllowed?: boolean;
 }
 
 export type ReviewPriority = 'NORMAL' | 'HIGH';
@@ -161,14 +162,22 @@ export interface Facility {
   id: string; name: string; type: FacilityType; ownership: 'PUBLIC' | 'PRIVATE' | 'NGO'; region: string; city: string;
   subCity: string | null; addressLine: string | null; phone: string | null; licenseNumber: string | null;
   status: 'ACTIVE' | 'SUSPENDED'; recordSystem: RecordSystem; externalSystemName: string | null; organizationId: string | null;
+  capabilities?: FacilityCapabilities;
 }
 export interface FacilityInput {
   name: string; type: FacilityType; ownership: Facility['ownership']; region: string; city: string;
   subCity?: string; addressLine?: string; phone?: string; licenseNumber?: string;
   organizationId?: string | null;
 }
-export interface Connection { facilityId: string; recordSystem: RecordSystem; externalSystemName: string | null; autoReleaseResults: boolean }
+export type WorkflowAuthority = 'NATIVE' | 'EXTERNAL' | 'DISABLED';
+export interface FacilityCapabilities { clinical: WorkflowAuthority; scheduling: WorkflowAuthority; refills: WorkflowAuthority; billing: WorkflowAuthority }
+export interface Connection { facilityId: string; recordSystem: RecordSystem; externalSystemName: string | null; autoReleaseResults: boolean; capabilities?: FacilityCapabilities }
 export interface IntegrationKey { id: string; name: string; keyPrefix: string; createdAt: string; lastUsedAt: string | null; revokedAt: string | null }
+export interface SynchronizationOverview {
+  attempts: { id: string; bundleType: string; status: 'PROCESSING' | 'SUCCEEDED' | 'PARTIAL' | 'FAILED';
+    startedAt: string; finishedAt: string | null; accepted: number; rejected: number; errorCode: string | null }[];
+  resources: { resourceType: string; externalId: string; version: string | null; sourceUpdatedAt: string | null; importedAt: string }[];
+}
 export interface AdminProvider { id: string; displayName: string; email: string }
 
 /** Platform administration: facilities, how they keep their records, and the keys their EMRs use. */
@@ -181,7 +190,10 @@ export const adminApi = {
   connection: (id: string, signal: AbortSignal) => read<Connection>(`/api/v1/admin/facilities/${id}/connection`, signal),
   saveConnection: async (id: string, input: Omit<Connection, 'facilityId'>): Promise<Connection> =>
     (await mutate(`/api/v1/admin/facilities/${id}/connection`, json(input), 'application/json', 'PUT')).json() as Promise<Connection>,
+  saveCapabilities: async (id: string, input: FacilityCapabilities): Promise<Connection> =>
+    (await mutate(`/api/v1/admin/facilities/${id}/capabilities`, json(input), 'application/json', 'PUT')).json() as Promise<Connection>,
   keys: (id: string, signal: AbortSignal) => read<IntegrationKey[]>(`/api/v1/admin/facilities/${id}/integration-keys`, signal),
+  synchronization: (id: string, signal: AbortSignal) => read<SynchronizationOverview>(`/api/v1/admin/facilities/${id}/synchronization`, signal),
   issueKey: async (id: string, name: string): Promise<IntegrationKey & { key: string }> =>
     (await mutate(`/api/v1/admin/facilities/${id}/integration-keys`, json({ name }), 'application/json')).json() as Promise<IntegrationKey & { key: string }>,
   revokeKey: async (id: string, keyId: string): Promise<void> => {

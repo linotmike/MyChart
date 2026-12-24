@@ -143,6 +143,31 @@ docker compose start app
   - `Text message ... not sent`, repeated: check the AfroMessage balance and token
   - `Password reset email could not be sent` and `Notice email could not be sent`: check SMTP
 - **Disk:** keep at least 20% free for the database volume and backups.
+- **Imports:** platform administrators inspect **Facilities → Manage → Synchronization history**.
+  FAILED/PARTIAL attempts need source-side investigation and safe resubmission; PROCESSING without a finish
+  is incomplete, not proof of success. The view is bounded to 50 attempts/100 latest source versions.
+  Alerting, payload retention and automatic retries are not implemented. See [the import contract](CONNECTING.md#10-workflow-authority-and-reliable-imports).
+
+### Institutional configuration and upgrade
+
+Back up before applying the additive workflow-authority/import-history migration. Existing workflow defaults,
+global patient UUIDs and clinical grants are preserved. No historical source version is fabricated.
+Test the nonempty upgrade and concurrent import/refill cases on PostgreSQL before a production rollout;
+local H2 tests are not PostgreSQL evidence.
+
+Institutional finance requires an active ADMIN/BILLING membership **and** existing patient access.
+Check both before treating an empty clinic billing list as missing data. Facility-less bills remain
+original-issuer managed. Moving a facility to another organization changes which organization membership
+authorizes management of its bills; it does not rewrite the recorded issuer or transfer money.
+
+Capability changes are platform-admin-only and audited. Review pending Tasks before disabling all external
+workflows, which also disables key authentication. Disabling billing stops new invoices/checkouts, not
+verification/settlement of existing payments. Do not turn imported records into editable native records
+to work around an outage. There is no automatic override endpoint for ambiguous source-version conflicts.
+
+Required ALLOWED audit events share the business database transaction. An audit persistence failure must
+fail the operation, not be bypassed; inspect database availability/permissions. External gateway side effects
+cannot be rolled back by that database transaction and still require provider-side reconciliation.
 
 ## 7. Common incidents
 
@@ -155,6 +180,8 @@ docker compose start app
 | Emails not arriving | Check SMTP credentials and the provider's sending limits. Invitations and resets can be sent again |
 | The site is down | `docker compose ps`; `docker compose logs --tail=200 app db caddy`; check disk space; `docker compose up -d` |
 | A suspected account compromise | Have the person reset their password (this ends the lockout and changes the password). Review their record's **access log** with them |
+| An import is rejected with `conflict` | Compare the current resource/version with the source EMR; do not forge a newer timestamp. Resubmit only after the authoritative source is reconciled |
+| A patient request/checkout is disabled | Check facility/organization status and the specific workflow authority; existing chart visibility and payment reconciliation are separate |
 
 ## 8. Security checklist
 

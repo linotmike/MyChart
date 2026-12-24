@@ -75,12 +75,15 @@ public class BillingService {
     private final String frontendUrl;
     private final com.MyChart.repositories.PaymentEventRepository events;
     private final java.time.Duration checkoutValidity;
+    private final BillingAccess billingAccess;
 
     public BillingService(BillRepository bills, PaymentRepository payments, PatientRepository patients,
                           FacilityRepository facilities, ClinicalAccess access, PaymentGateway gateway, Notifier notifier,
                           @Value("${mychart.frontend-url}") String frontendUrl,
                           com.MyChart.repositories.PaymentEventRepository events,
-                          @Value("${mychart.payments.checkout-valid-minutes:30}") long checkoutValidMinutes) {
+                          @Value("${mychart.payments.checkout-valid-minutes:30}") long checkoutValidMinutes,
+                          BillingAccess billingAccess) {
+        this.billingAccess = billingAccess;
         this.events = events;
         this.checkoutValidity = java.time.Duration.ofMinutes(checkoutValidMinutes);
         this.bills = bills;
@@ -97,7 +100,17 @@ public class BillingService {
     @PreAuthorize("@clinicalAccess.canReadPatient(#patientId)")
     @Audited(value = AccessAction.BILL_LIST, patient = "#patientId")
     public List<BillResponse> list(UUID patientId) {
-        return bills.findByPatient_IdOrderByServiceDateDescCreatedAtDesc(patientId).stream().map(this::response).toList();
+        boolean patient = access.isPatientSelf(patientId);
+        return bills.findByPatient_IdOrderByServiceDateDescCreatedAtDesc(patientId).stream()
+                .filter(bill -> patient || billingAccess.canManage(bill)).map(this::response).toList();
+    }
+
+    @Transactional(readOnly = true)
+    @PreAuthorize("@clinicalAccess.canBill(#patientId)")
+    public List<com.MyChart.dto.FacilityResponse> billingFacilities(UUID patientId) {
+        return facilities.billableFor(access.currentAccount().getId()).stream()
+                .filter(facility -> facility.getCapabilities().billing() == com.MyChart.models.WorkflowAuthority.NATIVE)
+                .map(com.MyChart.dto.FacilityResponse::from).toList();
     }
 
     @PreAuthorize("@clinicalAccess.canBill(#patientId)")
@@ -110,12 +123,16 @@ public class BillingService {
                 .filter(found -> found.getStatus() == FacilityStatus.ACTIVE)
                 .orElseThrow(() -> new BadRequestException("Choose an active facility"));
         Account issuer = access.currentAccount();
+        if (facility != null && !billingAccess.canIssueAt(facility)) {
+            throw new AccessDeniedException("Billing membership in this institution is required");
+        }
+        requireNativeBilling(facility);
         String issuerName = issuer.getRole() == AccountRole.PROVIDER ? access.currentProvider().getDisplayName() : issuer.getEmail();
         long santim = request.amountEtb().movePointRight(2).longValueExact();
         Bill bill = bills.save(new Bill(patient(patientId), facility, issuer.getId(), issuerName,
                 request.description().trim(), request.serviceDate(), request.dueDate(), santim));
         notifier.patient(bill.getPatient(), "You have a new bill", "A new bill is ready.", "billing");
-        return BillResponse.from(bill, null);
+        return response(bill);
     }
 
     @PreAuthorize("@clinicalAccess.canBill(#patientId)")
@@ -123,6 +140,7 @@ public class BillingService {
     public BillResponse voidBill(UUID patientId, UUID billId, VoidBillRequest request) {
         bills.findByIdAndPatient_Id(billId, patientId).orElseThrow(() -> new ResourceNotFoundException("Bill not found"));
         Bill bill = bills.lock(billId).orElseThrow();
+        billingAccess.requireManage(bill);
         if (bill.getStatus() != BillStatus.DUE) throw new ConflictException("Only an unpaid bill can be voided");
         if (payments.findFirstByBill_IdAndStatusOrderByCreatedAtDesc(billId, PaymentStatus.PENDING).isPresent()) {
             throw new ConflictException("The patient has started paying this bill. Try again once the payment is settled.");
@@ -139,6 +157,7 @@ public class BillingService {
         // The bill row is locked, so two "Pay" presses for one bill are handled one after the other.
         Bill bill = bills.lock(billId).orElseThrow();
         if (bill.getStatus() != BillStatus.DUE) throw new ConflictException("This bill is not open for payment");
+        requireNativeBilling(bill.getFacility());
         Account account = access.currentAccount();
         Instant now = Instant.now();
 
@@ -183,7 +202,7 @@ public class BillingService {
     public PaymentState check(String txRef) {
         Payment payment = payments.findByTxRef(txRef).orElseThrow(() -> new ResourceNotFoundException("Payment not found"));
         UUID patientId = payment.getBill().getPatient().getId();
-        if (!access.isPatientSelf(patientId) && !access.canBill(patientId)) throw new AccessDeniedException("Access denied");
+        if (!access.isPatientSelf(patientId)) billingAccess.requireManage(payment.getBill());
         return settle(txRef);
     }
 
@@ -291,8 +310,10 @@ public class BillingService {
     /** Every payment on a patient's bills, newest first, with its history: for the clinic's billing staff. */
     @Transactional(readOnly = true)
     @PreAuthorize("@clinicalAccess.canBill(#patientId)")
+    @Audited(value = AccessAction.PAYMENT_LIST, patient = "#patientId")
     public List<com.MyChart.dto.BillingDtos.PaymentRecord> paymentsFor(UUID patientId) {
         return payments.findByBill_Patient_IdOrderByCreatedAtDesc(patientId).stream()
+                .filter(payment -> billingAccess.canManage(payment.getBill()))
                 .map(payment -> com.MyChart.dto.BillingDtos.PaymentRecord.from(payment,
                         events.findByPaymentIdOrderByOccurredAtAsc(payment.getId())))
                 .toList();
@@ -303,10 +324,12 @@ public class BillingService {
      * MyChart does not move money itself.
      */
     @PreAuthorize("@clinicalAccess.canBill(#patientId)")
+    @Audited(value = AccessAction.PAYMENT_REFUND, patient = "#patientId")
     public com.MyChart.dto.BillingDtos.PaymentRecord recordRefund(UUID patientId, String txRef, String reference, String note) {
         Payment payment = payments.lockByTxRef(txRef)
                 .filter(found -> found.getBill().getPatient().getId().equals(patientId))
                 .orElseThrow(() -> new ResourceNotFoundException("Payment not found"));
+        billingAccess.requireManage(payment.getBill());
         if (!payment.isNeedsReview()) {
             throw new BadRequestException("Only payments flagged for review are refunded here. Void or adjust the bill instead.");
         }
@@ -324,6 +347,13 @@ public class BillingService {
         events.save(new PaymentEvent(payment.getId(), kind, detail, actor, at));
     }
 
+    private static void requireNativeBilling(com.MyChart.models.Facility facility) {
+        if (facility != null && (!facility.isOperational()
+                || facility.getCapabilities().billing() != com.MyChart.models.WorkflowAuthority.NATIVE)) {
+            throw new BadRequestException("New billing and checkout are disabled at this institution");
+        }
+    }
+
     private PaymentState state(Payment payment) {
         return new PaymentState(payment.getTxRef(), payment.getStatus(), payment.getFailureReason(),
                 payment.getBill().getPatient().getId(), response(payment.getBill()));
@@ -333,7 +363,7 @@ public class BillingService {
         String pending = bill.getStatus() == BillStatus.DUE
                 ? payments.findFirstByBill_IdAndStatusOrderByCreatedAtDesc(bill.getId(), PaymentStatus.PENDING).map(Payment::getTxRef).orElse(null)
                 : null;
-        return BillResponse.from(bill, pending);
+        return BillResponse.from(bill, pending, billingAccess.canManage(bill));
     }
 
     private Patient patient(UUID id) {

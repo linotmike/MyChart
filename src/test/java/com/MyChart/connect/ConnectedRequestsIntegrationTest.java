@@ -63,7 +63,7 @@ class ConnectedRequestsIntegrationTest {
 
     @BeforeEach
     void setUp() throws Exception {
-        for (String table : new String[] {"patient_merges", "patient_identity_matches", "activation_codes", "facility_requests", "lab_result_components", "lab_results",
+        for (String table : new String[] {"integration_imports", "integration_resource_versions", "patient_merges", "patient_identity_matches", "activation_codes", "facility_requests", "lab_result_components", "lab_results",
                 "refill_requests", "medications", "conditions", "allergies", "appointments", "encounters", "patient_identifiers",
                 "integration_clients", "patient_provider_grants", "access_events", "provider_facility_affiliations", "patients",
                 "providers", "facilities", "accounts"}) {
@@ -155,6 +155,31 @@ class ConnectedRequestsIntegrationTest {
         assertEquals(0, json(fhir(get("/fhir/r4/Task"), otherKey, null)).get("total").asInt());
         fhir(get("/fhir/r4/Task/" + visitTaskId), otherKey, null).andExpect(status().isNotFound());
         fhir(put("/fhir/r4/Task/" + visitTaskId), otherKey, "{\"resourceType\":\"Task\",\"status\":\"completed\"}").andExpect(status().isNotFound());
+    }
+
+    @Test
+    void disabledWorkflowsKeepRecordsVisibleButRejectNewExternalRequests() throws Exception {
+        link(patient, PATIENT);
+        String base = "/api/v1/patients/" + patient;
+        String medication = jdbc.queryForObject("SELECT CAST(id AS VARCHAR) FROM medications", String.class);
+        String appointment = jdbc.queryForObject("SELECT CAST(id AS VARCHAR) FROM appointments", String.class);
+        mvc.perform(put("/api/v1/admin/facilities/" + hospital + "/capabilities").with(ADMIN).with(csrf())
+                .contentType("application/json").content("""
+                        {"clinical":"EXTERNAL","scheduling":"DISABLED","refills":"DISABLED","billing":"NATIVE"}
+                        """)).andExpect(status().isOk());
+        mvc.perform(get(base + "/medications").with(PATIENT_USER)).andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].refillAllowed").value(false));
+        mvc.perform(get(base + "/appointments").with(PATIENT_USER)).andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].cancellationAllowed").value(false));
+        mvc.perform(get(base + "/connected-facilities").with(PATIENT_USER)).andExpect(jsonPath("$.length()").value(0));
+        mvc.perform(post(base + "/medications/" + medication + "/refill-requests").with(PATIENT_USER).with(csrf()))
+                .andExpect(status().isBadRequest());
+        send(post(base + "/appointments/" + appointment + "/cancellation-request"), PATIENT_USER, Map.of("details", "Synthetic request"))
+                .andExpect(status().isBadRequest());
+        send(post(base + "/facility-requests/appointment"), PATIENT_USER, Map.of("facilityId", hospital.toString(), "details", "Synthetic visit"))
+                .andExpect(status().isNotFound());
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM refill_requests", Integer.class));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM facility_requests", Integer.class));
     }
 
     @Test

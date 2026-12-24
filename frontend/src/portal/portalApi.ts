@@ -20,7 +20,7 @@ export interface RecordResult {
 }
 export interface Medication {
   id: string; name: string; dose: string; instructions: string; prescribedBy: string; startedOn: string; refillsLeft: number;
-  status?: 'ACTIVE' | 'STOPPED' | 'ENTERED_IN_ERROR'; refillPending?: boolean; source?: string | null;
+  status?: 'ACTIVE' | 'STOPPED' | 'ENTERED_IN_ERROR'; refillPending?: boolean; source?: string | null; refillAllowed?: boolean;
 }
 export type Severity = 'MILD' | 'MODERATE' | 'SEVERE';
 export interface Allergy { id: string; substance: string; reaction: string | null; severity: Severity; recordedBy?: string | null; source?: string | null }
@@ -43,7 +43,7 @@ export interface ThreadDetail {
 export interface Bill {
   id: string; description: string; facility: string; serviceDate: string; amountEtb: number; currency: string;
   status: 'DUE' | 'PAID' | 'VOID'; dueDate: string; receipt: string | null; paidAt: string | null;
-  voidReason: string | null; pendingTxRef: string | null;
+  voidReason: string | null; pendingTxRef: string | null; canManage?: boolean; paymentAllowed?: boolean;
 }
 export interface TextMessage { id: string; kind: 'APPOINTMENT_REMINDER' | 'NOTICE'; body: string; status: 'QUEUED' | 'SENT' | 'FAILED' | 'CANCELLED'; createdAt: string; sentAt: string | null }
 export type ProxyRelationship = 'PARENT' | 'GUARDIAN' | 'SPOUSE' | 'CHILD' | 'SIBLING' | 'CAREGIVER' | 'OTHER';
@@ -183,7 +183,9 @@ export const portalApi = {
     (await send(`/api/v1/payments/${encodeURIComponent(txRef)}/check`, 'POST')).json() as Promise<PaymentState>,
   completeSandbox: async (txRef: string, success: boolean) =>
     (await send(`/api/v1/payments/sandbox/${encodeURIComponent(txRef)}`, 'POST', { success })).json() as Promise<PaymentState>,
-  createBill: async (patient: string, body: { description: string; serviceDate: string; dueDate: string; amountEtb: string }) =>
+  billingFacilities: (patient: string, signal: AbortSignal) =>
+    read<{ id: string; name: string }[]>(`${base(patient)}/bills/facilities`, signal),
+  createBill: async (patient: string, body: { description: string; serviceDate: string; dueDate: string; amountEtb: string; facilityId?: string | null }) =>
     (await send(`${base(patient)}/bills`, 'POST', body)).json() as Promise<Bill>,
   voidBill: async (patient: string, bill: string, reason: string) =>
     (await send(`${base(patient)}/bills/${bill}/void`, 'PUT', { reason })).json() as Promise<Bill>,

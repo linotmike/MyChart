@@ -106,9 +106,47 @@ This advances parts of L02/L03, not the remaining institutional authorization,
 audit-consistency, integration, recovery or external release gates. Legacy
 reminder upgrade limitations are documented in [release notes](RELEASE_NOTES.md).
 
-## 3. Current-state and missing-feature inventory
+### Institutional foundation implementation (2026-12-22)
 
-References identify the implementation inspected, not commercial approval.
+Implemented on `feature/institutional-foundations`, based on `ede8474`;
+not partner validated:
+
+- **Audit:** required ALLOWED events share the audited database transaction.
+  Failure injection proves clinical-write rollback when audit persistence fails.
+  DENIED attempts remain independently recorded. Remote payment side effects are
+  not made transactional by this database invariant.
+- **Institutional finance:** active ADMIN/BILLING organization membership is layered
+  on existing patient access for institutional bills/payment history/checks/voids/refunds.
+  Independent bills remain original-issuer managed; patient/proxy access is retained.
+  Revocation/suspension and membership-without-patient-access negatives are tested.
+- **Capabilities:** explicit clinical/scheduling/refill/billing authority, preserving
+  legacy defaults until overridden. External billing is rejected. Imported records
+  remain read-only; patient request/checkout controls honor availability.
+  Native records without a facility are not silently reassigned or tenant-gated.
+- **Synchronization:** durable attempt/progress history, latest source versions,
+  canonical idempotency, conservative timestamp/conflict enforcement and admin
+  history/freshness. Tests cover concurrent identical imports, stale report dependencies,
+  failed atomic imports, failed batch finalization and identity-link/unlink replay.
+  This is not a raw-payload retry queue, automatic vendor connector or complete
+  historical source-version archive.
+- Added two application tables (now **42**), plus nullable capability columns.
+  Historical source versions are not reconstructed; the first accepted replay seeds them.
+- Full isolated-H2 backend `verify`: **161 tests, zero failures/errors, one skipped**
+  (160 executed). The skipped append-only test requires PostgreSQL. **Eight**
+  mocked-API browser scenarios pass; frontend typecheck/production build and `npm audit`
+  pass with zero advisories. Initial admin-browser failure was a fixture using the
+  wrong existing facility-detail endpoint; the corrected complete suite passes.
+
+This advances L04/L05/L07's stated foundations, not partner/legal/clinical approval,
+PostgreSQL upgrade/concurrency evidence, backup recovery, complete audit-event coverage,
+automatic replay/backoff/dead-letter operations or national API access.
+
+## 3. Assessed baseline inventory and missing features
+
+References identify the implementation inspected at `9b34127`, not commercial approval.
+For changes after that baseline, use the engineering progress above and the updated
+[architecture/authorization matrix](ARCHITECTURE.md); baseline gaps below are not claims
+that those subsequent implementations are absent.
 
 | Area | Current scope/status | Missing or incomplete scope | Priority/evidence |
 |---|---|---|---|
@@ -184,7 +222,11 @@ References identify the implementation inspected, not commercial approval.
 | 34. Instructions for the development agent | Assessment deliverables, status vocabulary, migrations and reviewed incremental work |
 | 35. Final commercial objective | Section 1 decision and section 5 authority; no production claim |
 
-## 4. Code-level concerns requiring targeted verification
+## 4. Baseline code-level concerns and verification targets
+
+These are assessment findings at `9b34127`. The progress section records which
+failures/invariants have since been reproduced and addressed; unresolved policy,
+PostgreSQL and external acceptance work remains separately gated.
 
 These are not reproduced exploit reports or newly fixed bugs.
 
@@ -264,12 +306,12 @@ starting. Dependencies are actual prerequisites, not an assumed serial schedule.
 | ID | Priority/status | Work and acceptance outcome | Prerequisites |
 |---|---|---|---|
 | L01 | P0 / Blocked by external requirements | Agree pilot institution(s), feature exclusions, authoritative systems, data-sharing, identity/consent, merchant/clinical policies, RTO/RPO and synchronization targets | Responsible business/clinical/legal contacts |
-| L02 | P0 / Not started | Restore tracked safe environment template, explicit local/shared-dev/staging/prod guidance, configuration gates, dependency triage/upgrades; full CI passing | No partner access needed for initial work |
-| L03 | P0 / In progress (assessment only) | Demonstrate and correct reminder/refill races; fresh consent/phone/appointment checks, stale suppression and one decision/consumption; focused PostgreSQL tests | Existing baseline; L01 for representative/notification policy |
-| L04 | P0 / Not started | Prove business-write/audit invariant, revocation/suspension, proxy-sensitive actions and institution financial isolation; negative tests | L01 policy; retain existing care access |
-| L05 | P0 / Not started | Minimal facility capabilities/resource authority and UI gating; preserve existing records and read-only imports | L01; L04 boundary design |
+| L02 | P0 / Implemented; local checks passing, branch CI pending | Safe template, stronger production guards and tooling upgrades completed; require current-branch CI before release | No partner access needed for initial work |
+| L03 | P0 / Implemented for reminders/native refills; PostgreSQL evidence pending | Consent/phone/schedule rechecks and medication-first native locking pass H2/browser regressions; verify PostgreSQL races and agreed Connected behavior | L01 representative/notification policy; dedicated PostgreSQL |
+| L04 | P0 / In progress; audit/finance foundations tested | Atomic audited DB writes and membership-plus-patient finance controls implemented; complete proxy-sensitive policy, integration/admin event inventory and PostgreSQL evidence | L01 policy; retain existing care access |
+| L05 | P0 / Implemented for supported workflows; acceptance pending | Capability configuration, import/request/billing enforcement and UI controls tested; no implicit facility ownership for independent native records | L01 authority acceptance; L04 boundary design |
 | L06 | P0 / Blocked by external requirements | Select partner FHIR profile/version/terminology; validate imported shapes/statuses, identifiers and capability/Task contract | Authorized partner specification |
-| L07 | P0 / Not started | Add version-aware inbound event ledger, transactional processing, replay/backoff/dead-letter state, conflict and freshness visibility | L06 contract; L05 authority |
+| L07 | P0 / In progress; journal/version/replay core tested | Durable attempt/latest-version ledger, transactional mapping, safe source-side resubmission and admin conflict/freshness implemented; automatic backoff/dead-letter/payload replay not implemented | L06 contract; L05 authority; retention and retry policy |
 | L08 | P0 / Blocked by external requirements | Test an actual authorized EMR end to end, including duplicate/out-of-order/correction/withdrawal, outages and request acknowledgement | L05-L07; partner sandbox/access |
 | L09 | P0 / Not started | Prove clean/existing-database upgrades, restricted roles and encrypted/off-server backup restoration; record RTO/RPO and key recovery | L02 configuration; approved scratch environment, never production |
 | L10 | P0 / Not started | Shared-device/mobile/slow-network/error accessibility acceptance; no sensitive record cache or false payment confirmation | Approved pilot feature/language scope |

@@ -32,18 +32,19 @@ Content-Type: application/fhir+json
 - FHIR **R4**, JSON only. `GET /fhir/r4/metadata` returns the CapabilityStatement and needs no key.
 - Send a **Bundle** of type `transaction` (all entries or none) or `batch` (each entry on its own; the response
   says which failed). At most 500 entries per bundle.
-- Each resource needs its **`id` in your EMR**. Sending a resource again with the same id updates it; nothing is
-  duplicated. Ids are scoped to your facility, so they never clash with another facility's.
+- Each resource needs its **`id` in your EMR**. Source ids are scoped to your facility.
+  Identical deliveries do not duplicate records; changed resources follow the version rules in section 10.
 - References may use `ResourceType/id` (your id) or the `fullUrl` of another entry in the same bundle. Send a
   Patient before, or in the same bundle as, anything that refers to it.
 - The response is a `transaction-response` or `batch-response` Bundle. Each entry has `201 Created` or `200 OK`,
   and a `location` with the MyChart id. Errors come back as an `OperationOutcome` with a plain-English message.
-- Wrong or revoked key: `401`. Malformed bundle or an entry MyChart cannot accept: `400` (`409` for an identifier
-  that belongs to another patient).
+- Wrong/revoked key or inactive/disconnected institution: `401`. Malformed bundle or an entry MyChart cannot
+  accept: `400`; identifier/version conflicts: `409`. A batch reports these codes per entry.
 
 ## 3. What MyChart reads
 
-Only the fields below are used; anything else is accepted and ignored.
+The fields below are mapped into the chart. `meta.versionId` and `meta.lastUpdated` also govern synchronization.
+Other fields are not mapped, but remain part of the resource's replay fingerprint.
 
 | Resource | Fields used |
 |---|---|
@@ -167,3 +168,72 @@ the instruction: *Go to MyChart Ethiopia, choose "Sign up with an activation cod
 birth.* A new code replaces the previous one. A patient who already has MyChart gets `409`.
 
 MyChart doctors can also print a code from the patient's chart (**Activation code**).
+
+## 10. Workflow authority and reliable imports
+
+### Facility configuration
+
+Platform administrators set effective authority for `clinical`, `scheduling`, `refills` and `billing`:
+`NATIVE`, `EXTERNAL` or `DISABLED`, using
+`PUT /api/v1/admin/facilities/{facilityId}/capabilities`. All four fields are required.
+`EXTERNAL` billing is rejected: invoice/settlement integration is not implemented.
+
+Until explicitly overridden, clinical, scheduling and refills inherit the existing `MYCHART`/`EXTERNAL`
+record-system choice; billing defaults to `NATIVE`. Saved overrides take precedence over later default changes.
+
+- Patient/Practitioner imports require at least one external workflow.
+- Appointment imports and new appointment/cancellation Tasks require external scheduling.
+- Other supported clinical imports require external clinical-record authority.
+- Imported-medication refill Tasks require external refill authority.
+- Imported records remain read-only even when authority changes. Independent native records without a
+  facility association are not reassigned or institution-gated by these settings.
+- A suspended facility or organization cannot authenticate an integration key or start new institutional
+  work. Existing care relationships and patient record visibility are not automatically revoked.
+- Disabling all external workflows disables key authentication, including outstanding Task exchange;
+  drain pending Tasks before doing so. With another external workflow still enabled, existing Tasks
+  can still be answered. No automatic cancellation or native takeover occurs.
+
+### Versions, replay and ordering
+
+Each admitted, parsed Bundle creates a durable import attempt. The successful response Bundle's `id` is the
+attempt UUID. Rejected authentication or malformed JSON before service invocation is not an import attempt.
+Transactions commit mapped data, latest source versions and successful completion together; a failed
+transaction retains a separate FAILED attempt but no partial chart/version updates. Batches retain per-entry
+commits and progress counts, then finish SUCCEEDED or PARTIAL. An unexpected batch failure can leave accepted
+entries committed and a FAILED attempt; replay is how the source recovers.
+
+The latest source state is unique by facility/resource type/external id:
+
+- Canonical resource fingerprints ignore JSON object-property order, but not array order or changed unused
+  fields. DiagnosticReport fingerprints also include referenced bundle Observations.
+- Identical resources replay without duplicate mapped rows. Patient identifiers are re-resolved so
+  administrative identity links/unlinks do not return a stale patient location.
+- Unversioned resources remain updateable until version information has been accepted.
+- `meta.versionId` is opaque, at most 160 characters; numeric or lexical ordering is never inferred.
+- `meta.lastUpdated` must be a timezone-qualified instant. Comparisons use microsecond precision.
+- Once the latest state has a version or timestamp, changed content needs a **strictly newer** timestamp.
+  Reusing the current version with different content, equal/older timestamps, or removing required ordering
+  information gives `409 conflict`. An earlier opaque version without a timestamp cannot be ordered even
+  against a new timestamp: it requires deliberate source/reconciliation review, not an automatic overwrite.
+- Repeated type/id or fullUrl within one Bundle is rejected, rather than choosing an entry arbitrarily.
+- Imports serialize on the facility row for each transaction/entry. Referenced Observation versions are
+  checked before mapping a report, preventing a batch from committing stale component values first.
+
+The journal is not a full historical resource-version archive. Source/clinical rows predating this migration
+have no reconstructed version metadata; the first accepted replay establishes their baseline.
+
+### Monitoring and retry
+
+**Facilities → Manage → Synchronization history**, or
+`GET /api/v1/admin/facilities/{facilityId}/synchronization`, exposes the latest 50 attempts and 100 source
+freshness records to platform administrators. It contains timestamps, counts, source ids/versions and safe
+error codes, not clinical payloads. Resource `importedAt` is the last stored change/resolution, not a guarantee
+that a partner is currently connected; attempt history records subsequent deliveries.
+
+After a timeout, the source may resubmit its original Bundle. Do not edit a stale resource's timestamp just
+to bypass a conflict: compare against the authoritative EMR first. PROCESSING without a finish remains
+visible after an interruption; it is not automatically relabeled successful.
+
+No raw-payload retry queue, automatic polling of vendor APIs, automatic conflict resolution, selected-profile
+validation or authorized national/vendor connection is supplied by this journal. Outbound Task delivery and
+the existing accepted/completed refill semantics still need the institution's agreed contract.

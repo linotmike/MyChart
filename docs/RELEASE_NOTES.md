@@ -2,6 +2,25 @@
 
 ## 1.1 (in progress)
 
+- **Atomic database audit.** Required ALLOWED access events now commit with audited operations;
+  audit-store failure rolls back clinical writes. Denials are independently recorded after rollback.
+  Payment history/refund operations and facility-authority changes have explicit audit actions.
+- **Institutional financial permissions.** Active organization Administrator/Billing membership
+  is required in addition to existing patient access for institutional bills and their payment history,
+  checks, voids and recorded refunds. Independent facility-less bills stay original-issuer managed.
+  Patients/proxies retain their own bill access. The clinic explicitly selects an authorized institution.
+- **Per-workflow authority.** Facilities can independently use Native/External/Disabled clinical,
+  scheduling, refill and billing workflows. External billing remains unsupported. Existing defaults
+  are preserved until overridden; patient controls reflect disabled external requests/checkouts.
+  Disabling new billing does not stop reconciliation of existing payments.
+- **Version-aware synchronization.** Durable import attempts, per-resource latest versions,
+  canonical duplicate handling and conservative timestamp checks protect against stale overwrites.
+  Facility administration shows attempt failures/partial completion and source freshness.
+  Retry is source-side resubmission, not an automatic vendor connector or payload queue.
+- **Institutional upgrade:** additive capability columns and two synchronization tables, with
+  no destructive backfill or reassignment of existing patients/clinical records. Historical source
+  versions cannot be reconstructed; the first post-upgrade delivery establishes the baseline.
+  Back up before applying the migration; PostgreSQL upgrade/concurrency verification remains a release gate.
 - **Foundation reliability.** Production now rejects test payment keys, logging-only SMS,
   shared/missing migration credentials and incomplete privileged MFA requirements.
   A tracked [environment template](../deploy/.env.example) makes required settings explicit.
@@ -29,7 +48,7 @@
 - **Connected mode.** A facility that keeps its own EMR (Tena Care, Orbit Health and others) sends its records to
   MyChart as FHIR R4 bundles, with a key an administrator issues under **Facilities**. Patients see those records
   next to everything else, marked with where they came from; in MyChart they are read-only. One record per person
-  across facilities, matched by the EMR's own id, the facility's record number, or the Fayda number. See
+  across facilities, matched by the EMR's own id or facility record number; Fayda matches are reviewed, not automatically linked. See
   [CONNECTING.md](CONNECTING.md).
 - **Requests back to connected hospitals.** Patients ask a connected hospital for a refill of a medicine it
   prescribed, a new visit, or to cancel a visit it booked. The hospital's EMR collects these as FHIR Tasks and
@@ -49,7 +68,8 @@
   staff, under **Organization** in the clinic portal) add and remove members, set roles (Administrator, Clinician,
   Front desk, Billing) and keep their facilities' contact details current. They cannot see or change any other
   organization, and an organization always keeps at least one administrator. Membership does not open patient
-  records: access still follows each patient's care team. Only the Administrator role carries powers so far.
+  records: access still follows each patient's care team. Administrator and Billing memberships authorize
+  institutional finance only when existing patient access also permits it.
 - **Facilities screen for administrators:** add facilities, choose how each keeps its records, issue and revoke EMR
   keys, and list the MyChart doctors who work there.
 - **Demo clinic for local development** (`MYCHART_DEMO_SEED=true`).

@@ -57,11 +57,14 @@ public final class ClinicalRecordDtos {
 
     public record MedicationResponse(UUID id, String name, String dose, String instructions, String prescribedBy,
                                      LocalDate startedOn, int refillsLeft, MedicationStatus status, boolean refillPending,
-                                     String source) {
+                                     String source, boolean refillAllowed) {
         public static MedicationResponse from(Medication medication, boolean refillPending) {
+            var facility = medication.getSourceFacility();
             return new MedicationResponse(medication.getId(), medication.getName(), medication.getDose(),
                     medication.getInstructions(), providerName(medication.getPrescribedBy()), medication.getStartedOn(),
-                    medication.getRefillsLeft(), medication.getStatus(), refillPending, sourceName(medication.getSourceFacility()));
+                    medication.getRefillsLeft(), medication.getStatus(), refillPending, sourceName(facility),
+                    facility == null || facility.isOperational()
+                            && facility.getCapabilities().refills() == com.MyChart.models.WorkflowAuthority.EXTERNAL);
         }
     }
 

@@ -452,7 +452,7 @@ function Visits({ patient, chart, refresh, notify }: {
           <p><strong>{time(a.startsAt)}</strong> · {a.providerName && !chart.careTeam.some((p) => p.id === a.providerId) ? a.providerName : providerName(chart.careTeam, a.providerId)}<SourceTag source={a.source} /></p>
           <p className="arrive"><Icon name="clock" size={18} />{t('Arrive 15 minutes early and bring your Fayda ID card.')}</p></div>
         {a.source ? <div className="visit-actions">{cancelAsked(a) ? <span className="badge warn">{t('Cancellation requested')}</span>
-          : <ConfirmButton className="button" disabled={busy} label={t('Ask to cancel')} confirmLabel={t('Send request')}
+          : <ConfirmButton className="button" disabled={busy || a.cancellationAllowed === false} label={t('Ask to cancel')} confirmLabel={t('Send request')}
             question={t('Ask {name} to cancel your visit on {date}?', { name: a.source, date: longDate(a.startsAt) })} onConfirm={() => void askToCancel(a)} />}</div>
         : <div className="visit-actions"><button className="button" disabled={busy} onClick={() => setRescheduling(a)}>{t('Reschedule')}</button>
           <ConfirmButton className="button danger" disabled={busy} label={t('Cancel')} confirmLabel={t('Cancel visit')}
@@ -665,7 +665,7 @@ function Medications({ patient, medications, refills, refresh, notify }: {
             {pending && <p className="refill-status">{m.source
               ? t('Refill requested {date}. Sent to {name}, which will answer here.', { date: shortDate(last?.requestedAt ?? new Date().toISOString()), name: m.source })
               : t('Refill requested {date}. Waiting for your doctor.', { date: shortDate(last?.requestedAt ?? new Date().toISOString()) })}</p>}</div>
-          <button className="button" disabled={pending || busyId === m.id} onClick={() => void refill(m)}>
+          <button className="button" disabled={pending || busyId === m.id || m.refillAllowed === false} onClick={() => void refill(m)}>
             {t(pending ? 'Refill requested' : 'Request refill')}</button>
         </section>;
       })}</div>}
@@ -738,7 +738,7 @@ function Billing({ patient, bills, refresh, notify }: {
     <section className="card balance">
       <div><p className="card-label">{t('Amount due')}</p><p className="big">{birr.format(balance)}</p>
         <p className="muted">{due.length === 0 ? t('You have no bills to pay.') : t(due.length > 1 ? '{count} bills · next due {date}' : '1 bill · next due {date}', { count: due.length, date: dateOnly(due[0]!.dueDate) })}</p></div>
-      {due[0] && !paying && !sandbox && <button className="button primary" onClick={() => setPaying(due[0]!)}>{t('Pay now')}</button>}
+      {due[0] && !paying && !sandbox && <button className="button primary" disabled={due[0].paymentAllowed === false} onClick={() => setPaying(due[0]!)}>{t('Pay now')}</button>}
     </section>
     {paying && <section className="card form pay" aria-labelledby="pay-title">
       <h2 id="pay-title">{t('Pay {amount}', { amount: birr.format(paying.amountEtb) })}</h2>
@@ -770,7 +770,7 @@ function Billing({ patient, bills, refresh, notify }: {
           {b.status === 'PAID' ? <button className="button small" onClick={() => setReceipt(b)}>{t('Receipt {number}', { number: b.receipt ?? '' })}</button>
             : b.status === 'VOID' ? <span className="badge">{t('Canceled')}</span>
               : b.pendingTxRef ? <span className="badge warn">{t('Payment in progress')}</span>
-                : <button className="button small" disabled={!!sandbox} onClick={() => { setPaying(b); setError(''); }}>{t('Pay')}</button>}</span>
+                : <button className="button small" disabled={!!sandbox || b.paymentAllowed === false} onClick={() => { setPaying(b); setError(''); }}>{t('Pay')}</button>}</span>
       </li>)}</ul></section>}
   </div>;
 }
