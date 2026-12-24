@@ -509,6 +509,12 @@ test.describe('QA: API and permissions', () => {
 
 // ==================================================================== Browser (real UI)
 
+/** Log out and wait until the server has ended the session and the sign-in form is back. */
+async function signOut(page: Page) {
+  await page.getByRole('button', { name: /log out/i }).first().click();
+  await expect(page.locator('#login-email')).toBeVisible();
+}
+
 async function signIn(page: Page, mail: string, password = PASSWORD) {
   await page.goto('/');
   await page.locator('#login-email').fill(mail);
@@ -685,7 +691,7 @@ test.describe('QA: screens', () => {
     expect(await status(api.get('/api/v1/patients'))).toBe(403);
     await api.dispose();
 
-    await page.getByRole('button', { name: /log out/i }).first().click();
+    await signOut(page);
     await signIn(page, mail);
     await expect(page.getByRole('heading', { name: 'Enter your sign-in code' })).toBeVisible();
     await page.locator('#two-step-code').fill('123456');
@@ -695,7 +701,7 @@ test.describe('QA: screens', () => {
     await page.getByRole('button', { name: 'Continue' }).click();
     await expect(page.locator('.portal-header')).toBeVisible();
 
-    await page.getByRole('button', { name: /log out/i }).first().click();
+    await signOut(page);
     await signIn(page, mail);
     await page.getByRole('button', { name: "I don't have my phone" }).click();
     await page.locator('#two-step-code').fill(codes[0]);
@@ -744,7 +750,7 @@ test.describe('QA: screens', () => {
     const refused = await request.post(`${BASE}/fhir/r4`, { headers: { Authorization: 'Bearer mcfk_wrong', 'Content-Type': 'application/fhir+json' }, data: bundle });
     expect(refused.status()).toBe(401);
 
-    await page.getByRole('button', { name: /log out/i }).first().click();
+    await signOut(page);
     await signIn(page, DR_A.email);
     await page.locator('.shortcut-inner').getByText('Patients').click();
     await page.locator('.search input').fill(`Connected${RUN}`);
@@ -770,7 +776,7 @@ test.describe('QA: screens', () => {
     await expect(slip).toContainText('works once');
     const code = (await slip.locator('.activation-code').innerText()).trim();
     expect(code).toMatch(/^[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$/);
-    await page.getByRole('button', { name: /log out/i }).first().click();
+    await signOut(page);
 
     const mail = email('tigist');
     await page.getByRole('button', { name: 'Sign up with an activation code' }).click();
@@ -803,7 +809,7 @@ test.describe('QA: screens', () => {
     await expect(page.locator('#mem-role')).toHaveValue('ADMIN');
     await page.getByRole('button', { name: 'Add member' }).click();
     await expect(page.getByTestId('organization-member')).toContainText(DR_A.email);
-    await page.getByRole('button', { name: /log out/i }).first().click();
+    await signOut(page);
 
     await signIn(page, DR_A.email);
     await page.locator('.shortcut-inner').getByText('Organization', { exact: true }).click();
@@ -820,7 +826,7 @@ test.describe('QA: screens', () => {
     await doctorB.getByRole('button', { name: 'Remove' }).click();
     await doctorB.getByRole('button', { name: 'Remove' }).click();
     await expect(page.getByTestId('organization-member').filter({ hasText: DR_B.email })).toHaveCount(0);
-    await page.getByRole('button', { name: /log out/i }).first().click();
+    await signOut(page);
 
     // A doctor who administers nothing has no Organization section.
     await signIn(page, DR_B.email);
@@ -837,7 +843,7 @@ test.describe('QA: screens', () => {
       await page.waitForTimeout(800);
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
       expect(overflow, `${mail} horizontal overflow`).toBeLessThanOrEqual(0);
-      await page.getByRole('button', { name: /log out/i }).first().click();
+      await signOut(page);
       await expect(page.locator('#login-email')).toBeVisible();
     }
     await context.close();
@@ -1008,11 +1014,15 @@ test.describe('QA: screens', () => {
     page.on('dialog', (dialog) => { popups++; void dialog.dismiss(); });
     await signIn(page, PATIENT_EMAIL);
     await page.getByRole('link', { name: 'Visits' }).first().click();
+    await expect(page.getByRole('button', { name: 'Schedule an appointment' }).first()).toBeVisible();
+    const before = await page.locator('.card.visit').count();
     await page.getByRole('button', { name: 'Schedule an appointment' }).first().click();
     await page.locator('#visit-date').fill(addisDate(6));
     await page.locator('.slot').first().click();
     await page.getByRole('button', { name: 'Book appointment' }).click();
     await expect(page.locator('.toast')).toContainText('booked');
+    // Wait for the list to reload with the new visit, so the buttons below belong to it.
+    await expect(page.locator('.card.visit')).toHaveCount(before + 1);
     const visit = page.locator('.card.visit').last();
     await visit.getByRole('button', { name: 'Cancel', exact: true }).click();
     await visit.getByRole('button', { name: 'Keep' }).click();
