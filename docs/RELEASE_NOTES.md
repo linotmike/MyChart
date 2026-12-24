@@ -7,6 +7,9 @@
   appointments, from MyChart and from every connected facility, each marked with where it came from. Each facility
   that sends records is listed with when it last sent them, and the page says that care at unconnected facilities
   does not appear. Each kind of record keeps its own access check, audit entry and visibility rules.
+- **Master Facility Register ID.** Each facility can record its ID in the Ministry of Health's Master
+  Facility Register (**Facilities → Add a facility**, or on the facility's page), at most one facility per ID.
+  The live register connection follows once API access is granted.
 - **Test results as their own workflow.** A facility can send test results from its own laboratory system while
   everything else is charted in MyChart (**Facilities → Workflow authority → Test results**). Until set, results
   follow the clinical records setting, so existing facilities are unchanged.

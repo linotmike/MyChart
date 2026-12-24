@@ -163,11 +163,15 @@ export interface Facility {
   subCity: string | null; addressLine: string | null; phone: string | null; licenseNumber: string | null;
   status: 'ACTIVE' | 'SUSPENDED'; recordSystem: RecordSystem; externalSystemName: string | null; organizationId: string | null;
   capabilities?: FacilityCapabilities;
+  /** ID in the Ministry of Health's Master Facility Register. */
+  registerId?: string | null;
 }
 export interface FacilityInput {
   name: string; type: FacilityType; ownership: Facility['ownership']; region: string; city: string;
   subCity?: string; addressLine?: string; phone?: string; licenseNumber?: string;
   organizationId?: string | null;
+  /** Left out on update, it stays; blank clears it. */
+  registerId?: string;
 }
 export type WorkflowAuthority = 'NATIVE' | 'EXTERNAL' | 'DISABLED';
 export interface FacilityCapabilities {
@@ -187,6 +191,8 @@ export interface AdminProvider { id: string; displayName: string; email: string 
 /** Platform administration: facilities, how they keep their records, and the keys their EMRs use. */
 export const adminApi = {
   facilities: (signal: AbortSignal) => read<Page<Facility>>('/api/v1/admin/facilities?size=100', signal),
+  updateFacility: async (id: string, input: FacilityInput): Promise<Facility> =>
+    (await mutate(`/api/v1/admin/facilities/${id}`, json(input), 'application/json', 'PUT')).json() as Promise<Facility>,
   createFacility: async (input: FacilityInput): Promise<Facility> =>
     (await mutate('/api/v1/admin/facilities', json(input), 'application/json')).json() as Promise<Facility>,
   facility: (id: string, signal: AbortSignal) =>
