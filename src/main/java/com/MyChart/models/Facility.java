@@ -31,6 +31,9 @@ public class Facility {
     private String phone;
     @Column(name = "license_number", length = 60, unique = true)
     private String licenseNumber;
+    /** ID in the Ministry of Health's Master Facility Register, when known. */
+    @Column(name = "register_id", length = 60, unique = true)
+    private String registerId;
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     private FacilityStatus status = FacilityStatus.ACTIVE;
@@ -105,6 +108,8 @@ public class Facility {
     public void setPhone(String phone) { this.phone = phone; }
     public String getLicenseNumber() { return licenseNumber; }
     public void setLicenseNumber(String licenseNumber) { this.licenseNumber = licenseNumber; }
+    public String getRegisterId() { return registerId; }
+    public void setRegisterId(String registerId) { this.registerId = registerId; }
     public FacilityStatus getStatus() { return status; }
     public void setStatus(FacilityStatus status) { this.status = status; }
     public Instant getCreatedAt() { return createdAt; }

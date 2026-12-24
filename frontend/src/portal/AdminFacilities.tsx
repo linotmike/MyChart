@@ -35,7 +35,7 @@ export function AdminFacilities({ notify }: { notify: (text: string) => void }) 
       const created = await adminApi.createFacility({
         name: value('name'), type: value('type') as FacilityType, ownership: value('ownership') as Facility['ownership'],
         region: value('region'), city: value('city'), phone: value('phone'), licenseNumber: value('license'),
-        organizationId: value('organization') || null,
+        organizationId: value('organization') || null, registerId: value('register'),
       });
       notify(`${created.name} added.`); setAdding(false); setOpenId(created.id); setVersion((v) => v + 1);
     } catch (failure) { setError(errorText(failure)); } finally { setBusy(false); }
@@ -61,6 +61,8 @@ export function AdminFacilities({ notify }: { notify: (text: string) => void }) 
           <div><label htmlFor="fa-city">City</label><input id="fa-city" name="city" required maxLength={80} defaultValue="Addis Ababa" disabled={busy} /></div></div>
         <div className="two-col"><div><label htmlFor="fa-phone">Phone <span className="muted inline">optional</span></label><input id="fa-phone" name="phone" type="tel" maxLength={30} disabled={busy} /></div>
           <div><label htmlFor="fa-license">License number <span className="muted inline">optional</span></label><input id="fa-license" name="license" maxLength={60} disabled={busy} /></div></div>
+        <label htmlFor="fa-register">Master Facility Register ID <span className="muted inline">optional, exactly as the register shows it</span></label>
+        <input id="fa-register" name="register" maxLength={60} pattern="[A-Za-z0-9_\-]*" disabled={busy} />
         <label htmlFor="fa-org">Organization</label>
         <select id="fa-org" name="organization" disabled={busy} defaultValue="">
           <option value="">A new organization with this name</option>
@@ -116,6 +118,20 @@ function FacilityDetail({ facility, notify, back }: { facility: Facility; notify
     <div className="page-title"><button className="back" onClick={back} aria-label="Back to facilities"><Icon name="back" /></button>
       <span className="page-icon"><Icon name="home" size={26} /></span><h1>{facility.name}</h1></div>
     <p className="muted">{typeLabel(facility.type)} · {facility.city}{facility.phone ? ` · ${facility.phone}` : ''}</p>
+    <form className="form inline-form" data-testid="register-id" onSubmit={(event) => {
+      event.preventDefault();
+      const registerId = String(new FormData(event.currentTarget).get('register') ?? '').trim();
+      void act(() => adminApi.updateFacility(facility.id, {
+        name: facility.name, type: facility.type, ownership: facility.ownership, region: facility.region, city: facility.city,
+        subCity: facility.subCity ?? '', addressLine: facility.addressLine ?? '', phone: facility.phone ?? '',
+        licenseNumber: facility.licenseNumber ?? '', registerId,
+      }), registerId ? 'Register ID saved.' : 'Register ID removed.');
+    }}>
+      <label htmlFor="fd-register">Master Facility Register ID</label>
+      <input id="fd-register" name="register" maxLength={60} pattern="[A-Za-z0-9_\-]*" defaultValue={facility.registerId ?? ''} disabled={busy} />
+      <button className="button" disabled={busy}>Save</button>
+      <a className="muted" href="https://mfrpublic.moh.gov.et/" target="_blank" rel="noreferrer">Look it up in the register</a>
+    </form>
     {error && <div className="banner error" role="alert">{error}</div>}
 
     <section className="card" data-testid="record-system"><h2>Facility-wide record defaults</h2>

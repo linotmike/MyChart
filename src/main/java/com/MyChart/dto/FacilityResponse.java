@@ -22,12 +22,14 @@ public record FacilityResponse(
         com.MyChart.models.RecordSystem recordSystem,
         String externalSystemName,
         UUID organizationId,
-        com.MyChart.models.FacilityCapabilities capabilities
+        com.MyChart.models.FacilityCapabilities capabilities,
+        String registerId
 ) {
     public static FacilityResponse from(Facility facility) {
         return new FacilityResponse(facility.getId(), facility.getName(), facility.getType(),
                 facility.getOwnership(), facility.getRegion(), facility.getCity(), facility.getSubCity(),
                 facility.getAddressLine(), facility.getPhone(), facility.getLicenseNumber(), facility.getStatus(),
-                facility.getRecordSystem(), facility.getExternalSystemName(), facility.getOrganizationId(), facility.getCapabilities());
+                facility.getRecordSystem(), facility.getExternalSystemName(), facility.getOrganizationId(), facility.getCapabilities(),
+                facility.getRegisterId());
     }
 }

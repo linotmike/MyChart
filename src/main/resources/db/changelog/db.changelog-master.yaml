@@ -49,3 +49,5 @@ databaseChangeLog:
       file: db/changelog/db.changelog-institutional-foundations.yaml
   - include:
       file: db/changelog/db.changelog-results-workflow.yaml
+  - include:
+      file: db/changelog/db.changelog-facility-register.yaml

@@ -84,6 +84,36 @@ class FacilityIntegrationTest {
     }
 
     @Test
+    void aFacilityCanCarryItsMasterFacilityRegisterId() throws Exception {
+        Map<String, Object> first = facility("Synthetic Clinic", "CLINIC", "Addis Ababa", null);
+        first.put("registerId", "SYN-0001");
+        String body = mvc.perform(json(post("/api/v1/admin/facilities"), first).with(ADMIN))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.registerId").value("SYN-0001"))
+                .andReturn().getResponse().getContentAsString();
+        String id = mapper.readTree(body).get("id").asText();
+
+        // One facility per register ID, whatever the letter case; nothing but the ID's own characters.
+        Map<String, Object> second = facility("Another Clinic", "CLINIC", "Adama", null);
+        second.put("registerId", "syn-0001");
+        mvc.perform(json(post("/api/v1/admin/facilities"), second).with(ADMIN)).andExpect(status().isConflict());
+        second.put("registerId", "SYN 0002; drop");
+        mvc.perform(json(post("/api/v1/admin/facilities"), second).with(ADMIN)).andExpect(status().isBadRequest());
+        second.put("registerId", "SYN-0002");
+        mvc.perform(json(post("/api/v1/admin/facilities"), second).with(ADMIN)).andExpect(status().isCreated());
+
+        // Left out on update it stays; blank clears it.
+        Map<String, Object> update = facility("Synthetic Clinic", "CLINIC", "Addis Ababa", null);
+        mvc.perform(json(put("/api/v1/admin/facilities/" + id), update).with(ADMIN))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.registerId").value("SYN-0001"));
+        update.put("registerId", "SYN-0002");
+        mvc.perform(json(put("/api/v1/admin/facilities/" + id), update).with(ADMIN)).andExpect(status().isConflict());
+        update.put("registerId", "");
+        mvc.perform(json(put("/api/v1/admin/facilities/" + id), update).with(ADMIN))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.registerId").value(org.hamcrest.Matchers.nullValue()));
+    }
+
+    @Test
     void searchFindsActiveFacilitiesByNameTypeAndCity() throws Exception {
         create("Synthetic General Hospital", "HOSPITAL", "Addis Ababa", null);
         create("Synthetic Family Clinic", "CLINIC", "Addis Ababa", null);
