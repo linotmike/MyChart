@@ -445,3 +445,9 @@
 /* Duplicate review: two records side by side */
 .portal .identity-side { border: 1px solid var(--line, #d9dee5); border-radius: 8px; padding: 12px; }
 .portal .identity-side h3 { margin: 0 0 6px; font-size: .95rem; color: var(--muted, #4b5a6a); }
+
+/* Timeline: one list of the whole record, by month */
+.portal .timeline-rows li { align-items: flex-start; gap: 12px; }
+.portal .timeline-when { display: flex; flex-direction: column; min-width: 96px; font-size: 14px; }
+.portal .timeline-kind { display: block; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.portal .timeline .inline-form { margin: 8px 0 16px; }

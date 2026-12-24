@@ -760,6 +760,13 @@ test.describe('QA: screens', () => {
     await expect(issue).toContainText(`From ${hospital}`);
     await expect(issue.getByRole('button', { name: 'Resolve' })).toHaveCount(0);
     await expect(page.locator('li', { hasText: 'Salbutamol inhaler' })).toContainText(`From ${hospital}`);
+
+    // The timeline lists the same entries in date order, with the hospital and when it last sent records.
+    await page.getByRole('tab', { name: 'Timeline' }).click();
+    await expect(page.getByTestId('timeline-scope')).toContainText('Care at other places does not appear here');
+    await expect(page.getByTestId('timeline-sources')).toContainText(hospital);
+    await expect(page.getByTestId('timeline-sources')).toContainText('Last sent records');
+    await expect(page.getByTestId('timeline-entry').filter({ hasText: 'Salbutamol inhaler' })).toContainText(`From ${hospital}`);
   });
 
   test('U18 a patient joins with the activation code the doctor printed', async ({ page }) => {

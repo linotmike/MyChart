@@ -258,6 +258,50 @@ class FhirImportIntegrationTest {
         assertEquals(0, count("lab_results"));
     }
 
+    @Test
+    void theTimelineShowsEveryEntryWithItsSourceAndWhenTheFacilityLastSent() throws Exception {
+        fhir(key, bundle("transaction", "active")).andExpect(status().isOk());
+        UUID patient = jdbc.queryForObject("SELECT id FROM patients", UUID.class);
+        // A MyChart doctor also records a health issue directly.
+        mvc.perform(post("/api/v1/patients/" + patient + "/conditions").with(DOCTOR_USER).with(csrf())
+                        .contentType("application/json")
+                        .content("{\"name\":\"Synthetic native issue\",\"icd10Code\":\"\",\"onsetDate\":null}"))
+                .andExpect(status().isCreated());
+
+        JsonNode timeline = mapper.readTree(mvc.perform(get("/api/v1/patients/" + patient + "/timeline").with(DOCTOR_USER))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        java.util.Set<String> kinds = new java.util.HashSet<>();
+        timeline.path("entries").forEach(e -> kinds.add(e.path("kind").asText()));
+        timeline.path("upcoming").forEach(e -> kinds.add(e.path("kind").asText()));
+        assertEquals(java.util.Set.of("HEALTH_ISSUE", "ALLERGY", "MEDICATION", "RESULT", "VISIT", "APPOINTMENT"), kinds);
+
+        // Imported entries name the facility; the native one has no source.
+        long imported = 0, native_ = 0;
+        for (JsonNode e : timeline.path("entries")) {
+            if (e.path("source").isNull()) native_++;
+            else { assertEquals("St. Synthetic Hospital", e.path("source").asText()); imported++; }
+        }
+        assertEquals(1, native_);
+        assertTrue(imported >= 4);
+
+        // Newest first.
+        java.time.Instant previous = java.time.Instant.MAX;
+        for (JsonNode e : timeline.path("entries")) {
+            if (e.path("at").isNull()) { previous = java.time.Instant.MIN; continue; }
+            java.time.Instant at = java.time.Instant.parse(e.path("at").asText());
+            assertTrue(!at.isAfter(previous), "entries must be newest first");
+            previous = at;
+        }
+
+        // The facility is listed with when it last sent records.
+        assertEquals(1, timeline.path("sources").size());
+        assertEquals("St. Synthetic Hospital", timeline.path("sources").get(0).path("name").asText());
+        assertTrue(timeline.path("sources").get(0).path("connected").asBoolean());
+        assertTrue(timeline.path("sources").get(0).hasNonNull("lastReceivedAt"));
+
+        mvc.perform(get("/api/v1/patients/" + patient + "/timeline").with(ADMIN)).andExpect(status().isForbidden());
+    }
+
     private String versionedBundle(String status, String version, String updated) throws Exception {
         var json = mapper.readTree(bundle("transaction", status));
         for (JsonNode entry : json.path("entry")) {

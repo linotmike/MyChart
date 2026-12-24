@@ -2,6 +2,11 @@
 
 ## 1.1 (in progress)
 
+- **Timeline.** Patients (**Menu → Timeline**, or from Health Summary) and doctors (**Timeline** tab in the chart)
+  see the whole record in date order: health issues, allergies, medications, test results, visits and
+  appointments, from MyChart and from every connected facility, each marked with where it came from. Each facility
+  that sends records is listed with when it last sent them, and the page says that care at unconnected facilities
+  does not appear. Each kind of record keeps its own access check, audit entry and visibility rules.
 - **Test results as their own workflow.** A facility can send test results from its own laboratory system while
   everything else is charted in MyChart (**Facilities → Workflow authority → Test results**). Until set, results
   follow the clinical records setting, so existing facilities are unchanged.
