@@ -47,3 +47,5 @@ databaseChangeLog:
       file: db/changelog/db.changelog-reminder-lifecycle.yaml
   - include:
       file: db/changelog/db.changelog-institutional-foundations.yaml
+  - include:
+      file: db/changelog/db.changelog-results-workflow.yaml

@@ -200,6 +200,64 @@ class FhirImportIntegrationTest {
                                 """)).andExpect(status().isBadRequest());
     }
 
+    @Test
+    void aLaboratorySystemCanSendResultsWhileEverythingElseIsChartedInMyChart() throws Exception {
+        mvc.perform(put("/api/v1/admin/facilities/" + hospital + "/capabilities").with(ADMIN).with(csrf())
+                        .contentType("application/json").content("""
+                                {"clinical":"NATIVE","scheduling":"NATIVE","refills":"NATIVE","billing":"NATIVE","results":"EXTERNAL"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.capabilities.clinical").value("NATIVE"))
+                .andExpect(jsonPath("$.capabilities.results").value("EXTERNAL"));
+
+        // A transaction with other clinical records is refused whole.
+        fhir(key, bundle("transaction", "active")).andExpect(status().isBadRequest());
+        assertEquals(0, count("patients"));
+
+        // A batch keeps the patient and the result; the rest is refused.
+        fhir(key, bundle("batch", "active")).andExpect(status().isOk());
+        assertEquals(1, count("patients"));
+        assertEquals(1, count("lab_results"));
+        assertEquals(0, count("conditions"));
+        assertEquals(0, count("allergies"));
+        assertEquals(0, count("medications"));
+        assertEquals(0, count("encounters"));
+        assertEquals(0, count("appointments"));
+
+        // Doctors chart here in MyChart, but don't type in results this facility's system sends.
+        UUID patient = jdbc.queryForObject("SELECT id FROM patients", UUID.class);
+        jdbc.update("UPDATE patients SET owner_provider_id = (SELECT id FROM providers WHERE account_id IS NOT NULL)");
+        String result = """
+                {"name":"Synthetic panel","collectedAt":"2026-12-01T08:00:00Z","status":"FINAL","performingFacilityId":"%s",
+                 "components":[{"name":"Hemoglobin","value":"13.1","unit":"g/dL","abnormal":false}],"release":false}
+                """;
+        mvc.perform(post("/api/v1/patients/" + patient + "/results").with(DOCTOR_USER).with(csrf())
+                        .contentType("application/json").content(result.formatted(hospital)))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post("/api/v1/patients/" + patient + "/results").with(DOCTOR_USER).with(csrf())
+                        .contentType("application/json").content(result.replace("\"performingFacilityId\":\"%s\",", "")))
+                .andExpect(status().isCreated());
+    }
+
+    @Test
+    void resultsFollowClinicalRecordsUnlessSetSeparately() throws Exception {
+        mvc.perform(put("/api/v1/admin/facilities/" + hospital + "/capabilities").with(ADMIN).with(csrf())
+                        .contentType("application/json").content("""
+                                {"clinical":"DISABLED","scheduling":"EXTERNAL","refills":"DISABLED","billing":"NATIVE"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.capabilities.results").value("DISABLED"));
+        mvc.perform(put("/api/v1/admin/facilities/" + hospital + "/capabilities").with(ADMIN).with(csrf())
+                        .contentType("application/json").content("""
+                                {"clinical":"EXTERNAL","scheduling":"EXTERNAL","refills":"EXTERNAL","billing":"NATIVE","results":"NATIVE"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.capabilities.results").value("NATIVE"));
+        fhir(key, bundle("batch", "active")).andExpect(status().isOk());
+        assertEquals(1, count("conditions"));
+        assertEquals(0, count("lab_results"));
+    }
+
     private String versionedBundle(String status, String version, String updated) throws Exception {
         var json = mapper.readTree(bundle("transaction", status));
         for (JsonNode entry : json.path("entry")) {

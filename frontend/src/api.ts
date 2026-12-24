@@ -170,7 +170,11 @@ export interface FacilityInput {
   organizationId?: string | null;
 }
 export type WorkflowAuthority = 'NATIVE' | 'EXTERNAL' | 'DISABLED';
-export interface FacilityCapabilities { clinical: WorkflowAuthority; scheduling: WorkflowAuthority; refills: WorkflowAuthority; billing: WorkflowAuthority }
+export interface FacilityCapabilities {
+  clinical: WorkflowAuthority; scheduling: WorkflowAuthority; refills: WorkflowAuthority; billing: WorkflowAuthority;
+  /** Test results, apart from other clinical records. Left out, it follows clinical. */
+  results?: WorkflowAuthority;
+}
 export interface Connection { facilityId: string; recordSystem: RecordSystem; externalSystemName: string | null; autoReleaseResults: boolean; capabilities?: FacilityCapabilities }
 export interface IntegrationKey { id: string; name: string; keyPrefix: string; createdAt: string; lastUsedAt: string | null; revokedAt: string | null }
 export interface SynchronizationOverview {
