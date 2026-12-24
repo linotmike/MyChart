@@ -511,6 +511,10 @@ test.describe('QA: API and permissions', () => {
 
 async function signIn(page: Page, mail: string, password = PASSWORD) {
   await page.goto('/');
+  if (!(await page.locator('#login-email').isVisible({ timeout: 8000 }).catch(() => false))) {
+    await page.waitForTimeout(3000);
+    console.log(`DIAG signIn(${mail}) url=${page.url()} body=` + (await page.locator('body').innerText()).slice(0, 1500).replace(/\n+/g, ' | '));
+  }
   await page.locator('#login-email').fill(mail);
   await page.locator('#login-password').fill(password);
   await page.locator('.signin-submit').click();
@@ -1014,7 +1018,10 @@ test.describe('QA: screens', () => {
     await page.getByRole('button', { name: 'Book appointment' }).click();
     await expect(page.locator('.toast')).toContainText('booked');
     const visit = page.locator('.card.visit').last();
+    console.log('DIAG visits before=' + (await page.locator('.card.visit').allInnerTexts()).join(' || ').replace(/\n+/g, ' | '));
     await visit.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await page.waitForTimeout(1500);
+    console.log('DIAG visits after=' + (await page.locator('.card.visit').allInnerTexts()).join(' || ').replace(/\n+/g, ' | '));
     await visit.getByRole('button', { name: 'Keep' }).click();
     await expect(visit.getByRole('button', { name: 'Cancel visit' })).toHaveCount(0);
     await visit.getByRole('button', { name: 'Cancel', exact: true }).click();
