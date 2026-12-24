@@ -300,6 +300,16 @@ class FhirImportIntegrationTest {
         assertTrue(timeline.path("sources").get(0).hasNonNull("lastReceivedAt"));
 
         mvc.perform(get("/api/v1/patients/" + patient + "/timeline").with(ADMIN)).andExpect(status().isForbidden());
+
+        // Every kind of record read for the timeline is in the access log, as on its own page.
+        for (String action : new String[] {"CONDITION_LIST", "ALLERGY_LIST", "MEDICATION_LIST", "RESULT_LIST",
+                "ENCOUNTER_LIST", "APPOINTMENT_LIST"}) {
+            assertTrue(jdbc.queryForObject("SELECT COUNT(*) FROM access_events WHERE action = ? AND outcome = 'ALLOWED' AND patient_id = ?",
+                    Integer.class, action, patient) >= 1, action + " should be logged");
+        }
+        // The synchronization history itself stays for administrators only.
+        mvc.perform(get("/api/v1/admin/facilities/" + hospital + "/synchronization").with(DOCTOR_USER))
+                .andExpect(status().isForbidden());
     }
 
     private String versionedBundle(String status, String version, String updated) throws Exception {

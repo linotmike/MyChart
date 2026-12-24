@@ -67,7 +67,8 @@ public class TimelineService {
         this.synchronization = synchronization;
     }
 
-    @Transactional(readOnly = true)
+    /** Not read-only: each record service writes its access-log entry inside this transaction. */
+    @Transactional
     @PreAuthorize("@clinicalAccess.canReadPatient(#patientId)")
     public Timeline timeline(UUID patientId) {
         List<Entry> entries = new ArrayList<>();
