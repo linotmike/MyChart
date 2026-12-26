@@ -455,3 +455,5 @@
 /* Long unbroken text (email addresses, IP addresses) wraps instead of widening the page on a phone. */
 .portal .profile-head > div, .portal .rows li > span:first-child { min-width: 0; }
 .portal .profile-head .muted, .portal .rows li > span:first-child { overflow-wrap: anywhere; }
+/* Wide tables scroll sideways inside their card instead of widening the page. */
+.portal .table-scroll { overflow-x: auto; max-width: 100%; }
