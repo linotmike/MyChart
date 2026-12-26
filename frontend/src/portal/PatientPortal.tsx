@@ -142,9 +142,9 @@ export function PatientPortal({ session, onSignOut }: { session: Session; onSign
         <button className="icon-button" onClick={() => setMenuOpen(false)} aria-label={t('Close menu')}><Icon name="close" /></button></div>
       <p className="menu-section">{t('Your health')}</p>
       <a href="#home"><Icon name="home" />{t('Home')}</a>
-      {PAGES.slice(0, 6).map((item) => <a key={item.id} href={`#${item.id}`}><Icon name={item.icon} />{t(item.label)}</a>)}
+      {PAGES.slice(0, 7).map((item) => <a key={item.id} href={`#${item.id}`}><Icon name={item.icon} />{t(item.label)}</a>)}
       <p className="menu-section">{t('Account')}</p>
-      {PAGES.slice(6).map((item) => <a key={item.id} href={`#${item.id}`}><Icon name={item.icon} />{t(item.label)}</a>)}
+      {PAGES.slice(7).map((item) => <a key={item.id} href={`#${item.id}`}><Icon name={item.icon} />{t(item.label)}</a>)}
       <button className="menu-signout" onClick={onSignOut}><Icon name="signout" />{t('Log out')}</button>
     </aside>
 
