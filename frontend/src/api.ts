@@ -230,6 +230,25 @@ export const sessionsApi = {
     ((await (await mutate('/api/v1/auth/sessions/end-others')).json()) as { ended: number }).ended,
 };
 
+export interface AuditRow {
+  id: string; occurredAt: string; action: string; outcome: 'ALLOWED' | 'DENIED'; actorEmail: string | null;
+  actorRole: string | null; patientId: string | null; resourceId: string | null; clientIp: string | null;
+}
+export interface AuditQuery { from?: string; to?: string; actor?: string; patient?: string; action?: string; outcome?: string }
+const auditParams = (q: AuditQuery, extra: Record<string, string> = {}) => {
+  const params = new URLSearchParams(extra);
+  for (const [key, value] of Object.entries(q)) if (value) params.set(key, value);
+  return params.toString();
+};
+
+/** The whole access log, for platform administrators. Searches and exports are themselves logged. */
+export const auditApi = {
+  search: (q: AuditQuery, page: number, signal: AbortSignal) =>
+    read<{ content: AuditRow[]; page: number; totalPages: number; totalElements: number }>(
+      `/api/v1/admin/audit?${auditParams(q, { page: String(page), size: '50' })}`, signal),
+  exportUrl: (q: AuditQuery) => `/api/v1/admin/audit/export?${auditParams(q)}`,
+};
+
 export type OrganizationKind = 'HOSPITAL' | 'CLINIC' | 'HEALTH_CENTER' | 'LABORATORY' | 'PHARMACY' | 'DIAGNOSTIC_IMAGING' | 'HEALTH_SYSTEM' | 'OTHER';
 export type OrganizationRole = 'ADMIN' | 'CLINICIAN' | 'FRONT_DESK' | 'BILLING';
 export interface OrganizationSummary {

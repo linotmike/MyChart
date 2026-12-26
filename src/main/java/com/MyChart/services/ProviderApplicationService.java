@@ -56,6 +56,7 @@ public class ProviderApplicationService {
                 ProviderApplicationResponse::from);
     }
 
+    @com.MyChart.audit.Audited(value = com.MyChart.models.AccessAction.PROVIDER_APPLICATION_APPROVE, resource = "#id")
     @PreAuthorize("hasRole('PLATFORM_ADMIN') and #reviewerEmail == authentication.name")
     public ProviderApplicationResponse approve(UUID id, String reviewerEmail) {
         Account reviewer = requireAdministrator(reviewerEmail);
@@ -70,6 +71,7 @@ public class ProviderApplicationService {
         return ProviderApplicationResponse.from(application);
     }
 
+    @com.MyChart.audit.Audited(value = com.MyChart.models.AccessAction.PROVIDER_APPLICATION_DENY, resource = "#id")
     @PreAuthorize("hasRole('PLATFORM_ADMIN') and #reviewerEmail == authentication.name")
     public ProviderApplicationResponse deny(UUID id, String reviewerEmail, String reason) {
         Account reviewer = requireAdministrator(reviewerEmail);

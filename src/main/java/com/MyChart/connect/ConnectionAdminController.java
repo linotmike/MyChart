@@ -56,6 +56,7 @@ public class ConnectionAdminController {
         return ConnectionResponse.from(facility(facilityId));
     }
 
+    @com.MyChart.audit.Audited(value = com.MyChart.models.AccessAction.FACILITY_CONNECTION_UPDATE, resource = "#facilityId")
     @PutMapping("/connection")
     @Transactional
     public ConnectionResponse connect(@PathVariable UUID facilityId, @Valid @RequestBody ConnectionRequest request) {

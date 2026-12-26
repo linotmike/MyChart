@@ -16,9 +16,11 @@ import java.util.Map;
 @RequestMapping("/api/v1/auth/sessions")
 public class SessionController {
     private final SessionDirectory directory;
+    private final com.MyChart.services.AccessLogService log;
 
-    public SessionController(SessionDirectory directory) {
+    public SessionController(SessionDirectory directory, com.MyChart.services.AccessLogService log) {
         this.directory = directory;
+        this.log = log;
     }
 
     @GetMapping
@@ -33,10 +35,13 @@ public class SessionController {
         if (id.equals(SessionDirectory.currentHandle(request)) || !directory.end(authentication.getName(), id)) {
             throw new ResourceNotFoundException("Session not found");
         }
+        log.security(com.MyChart.models.AccessAction.SESSION_END, com.MyChart.models.AccessOutcome.ALLOWED, authentication.getName(), null);
     }
 
     @PostMapping("/end-others")
     public Map<String, Integer> endOthers(Authentication authentication, HttpServletRequest request) {
-        return Map.of("ended", directory.endAll(authentication.getName(), SessionDirectory.currentHandle(request)));
+        int ended = directory.endAll(authentication.getName(), SessionDirectory.currentHandle(request));
+        log.security(com.MyChart.models.AccessAction.SESSION_END_OTHERS, com.MyChart.models.AccessOutcome.ALLOWED, authentication.getName(), null);
+        return Map.of("ended", ended);
     }
 }

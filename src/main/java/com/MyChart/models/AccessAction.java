@@ -1,6 +1,6 @@
 package com.MyChart.models;
 
-/** What was done to patient data. Stored as text in the access log, so only append new values. */
+/** What was done to patient data, or a security or administration event. Stored as text in the access log, so only append new values. */
 public enum AccessAction {
     PATIENT_LIST,
     PATIENT_VIEW,
@@ -57,5 +57,38 @@ public enum AccessAction {
     REVIEW_ITEM_COMPLETE,
     PAYMENT_LIST,
     PAYMENT_REFUND,
-    FACILITY_CAPABILITY_UPDATE
+    FACILITY_CAPABILITY_UPDATE,
+    // Security and administration events. These carry no patient unless one is named.
+    SIGN_IN,
+    SIGN_IN_LOCKED,
+    SIGN_OUT,
+    TWO_STEP_VERIFY,
+    TWO_STEP_ENABLE,
+    TWO_STEP_DISABLE,
+    PASSWORD_RESET_REQUEST,
+    PASSWORD_RESET,
+    SESSION_END,
+    SESSION_END_OTHERS,
+    SESSION_ENDED_ACCOUNT_DISABLED,
+    PROVIDER_APPLICATION_APPROVE,
+    PROVIDER_APPLICATION_DENY,
+    FACILITY_CREATE,
+    FACILITY_UPDATE,
+    FACILITY_STATUS_UPDATE,
+    FACILITY_CONNECTION_UPDATE,
+    INTEGRATION_KEY_ISSUE,
+    INTEGRATION_KEY_REVOKE,
+    ORGANIZATION_CREATE,
+    ORGANIZATION_UPDATE,
+    ORGANIZATION_STATUS_UPDATE,
+    ORGANIZATION_MEMBER_ADD,
+    ORGANIZATION_MEMBER_ROLE,
+    ORGANIZATION_MEMBER_REMOVE,
+    FACILITY_MOVE,
+    FACILITY_CONTACT_UPDATE,
+    IDENTITY_LINK,
+    IDENTITY_UNLINK,
+    IDENTITY_DISMISS,
+    AUDIT_SEARCH,
+    AUDIT_EXPORT
 }

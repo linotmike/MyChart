@@ -44,6 +44,7 @@ public class IntegrationKeyService {
         this.facilities = facilities;
     }
 
+    @com.MyChart.audit.Audited(value = com.MyChart.models.AccessAction.INTEGRATION_KEY_ISSUE, resource = "#facilityId")
     @Transactional
     public IssuedKey issue(UUID facilityId, String name) {
         Facility facility = facilities.findById(facilityId).orElseThrow(() -> new ResourceNotFoundException("Facility not found"));
@@ -63,6 +64,7 @@ public class IntegrationKeyService {
         return clients.findByFacility_IdOrderByCreatedAtDesc(facilityId).stream().map(KeySummary::from).toList();
     }
 
+    @com.MyChart.audit.Audited(value = com.MyChart.models.AccessAction.INTEGRATION_KEY_REVOKE, resource = "#keyId")
     @Transactional
     public void revoke(UUID facilityId, UUID keyId) {
         IntegrationClient client = clients.findById(keyId)

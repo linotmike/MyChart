@@ -38,10 +38,12 @@ public class PasswordResetService {
     private final PasswordHasher hasher;
     private final EmailService email;
     private final com.MyChart.sessions.SessionDirectory sessions;
+    private final AccessLogService log;
 
     public PasswordResetService(AccountRepository accounts, PasswordResetTokenRepository tokens, PasswordHasher hasher,
-                                EmailService email, com.MyChart.sessions.SessionDirectory sessions) {
+                                EmailService email, com.MyChart.sessions.SessionDirectory sessions, AccessLogService log) {
         this.sessions = sessions;
+        this.log = log;
         this.accounts = accounts;
         this.tokens = tokens;
         this.hasher = hasher;
@@ -52,6 +54,9 @@ public class PasswordResetService {
     public void request(String rawEmail) {
         email.requireConfigured();
         Instant now = Instant.now();
+        boolean known = accounts.findByEmail(EmailAddresses.normalize(rawEmail)).filter(a -> a.isEnabled()).isPresent();
+        // The person asking sees the same answer either way; the log records whether the address has an account.
+        log.security(com.MyChart.models.AccessAction.PASSWORD_RESET_REQUEST, known ? com.MyChart.models.AccessOutcome.ALLOWED : com.MyChart.models.AccessOutcome.DENIED, rawEmail, null);
         accounts.findByEmail(EmailAddresses.normalize(rawEmail)).filter(account -> account.isEnabled()).ifPresent(account -> {
             if (tokens.countByAccount_IdAndCreatedAtAfter(account.getId(), now.minus(1, ChronoUnit.HOURS)) >= MAX_PER_HOUR) {
                 logger.info("Password reset limit reached for an account; no email sent");
@@ -91,5 +96,6 @@ public class PasswordResetService {
         tokens.useAllFor(account.getId(), now);
         // Whoever knew the old password is signed out everywhere.
         sessions.endAll(account.getEmail(), null);
+        log.security(com.MyChart.models.AccessAction.PASSWORD_RESET, com.MyChart.models.AccessOutcome.ALLOWED, account.getEmail(), account.getId());
     }
 }

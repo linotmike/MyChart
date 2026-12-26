@@ -26,9 +26,12 @@ public class SessionActivityFilter extends OncePerRequestFilter {
     private final SessionDirectory directory;
     private final AccountRepository accounts;
     private final Consumer<HttpServletResponse> signedOut;
+    private final com.MyChart.services.AccessLogService log;
 
-    public SessionActivityFilter(SessionDirectory directory, AccountRepository accounts, Duration recheck,
+    public SessionActivityFilter(SessionDirectory directory, AccountRepository accounts,
+                                 com.MyChart.services.AccessLogService log, Duration recheck,
                                  Consumer<HttpServletResponse> signedOut) {
+        this.log = log;
         this.recheck = recheck;
         this.directory = directory;
         this.accounts = accounts;
@@ -49,6 +52,7 @@ public class SessionActivityFilter extends OncePerRequestFilter {
                 // check anyway.
                 boolean disabled = accounts.findByEmail(authentication.getName()).map(a -> !a.isEnabled()).orElse(false);
                 if (disabled) {
+                    log.security(com.MyChart.models.AccessAction.SESSION_ENDED_ACCOUNT_DISABLED, com.MyChart.models.AccessOutcome.ALLOWED, authentication.getName(), null);
                     directory.invalidate(entry);
                     SecurityContextHolder.clearContext();
                     signedOut.accept(response);

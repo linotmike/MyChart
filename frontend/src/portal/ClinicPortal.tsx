@@ -10,6 +10,7 @@ import { SourceTag } from './SourceTag';
 import { AdminFacilities } from './AdminFacilities';
 import { AdminIdentity } from './AdminIdentity';
 import { AdminOrganizations, MyOrganization } from './Organizations';
+import { AdminAudit } from './AdminAudit';
 import { Icon, IconName, Logo } from './icons';
 import {
   DateBlock, EmptyCard, Loading, PageTitle, birr, dateOnly, errorText, fmt, greeting, longDate, shortDate, time, todayInAddis,
@@ -25,7 +26,7 @@ import { Timeline } from './Timeline';
 // The clinic side: doctors, front-desk staff and platform administrators.
 
 type ClinicPatient = Patient;
-type Page = 'today' | 'inbox' | 'patients' | 'chart' | 'register' | 'schedule' | 'staff' | 'applications' | 'facilities' | 'identity' | 'organizations' | 'organization' | 'security';
+type Page = 'today' | 'inbox' | 'patients' | 'chart' | 'register' | 'schedule' | 'staff' | 'applications' | 'facilities' | 'identity' | 'organizations' | 'organization' | 'audit' | 'security';
 const name = (p: ClinicPatient) => `${p.givenName} ${p.familyName}`;
 const initials = (p: ClinicPatient) => `${p.givenName[0] ?? ''}${p.familyName[0] ?? ''}`;
 const age = (dob: string) => {
@@ -104,7 +105,8 @@ export function ClinicPortal({ session, onSignOut }: { session: Session; onSignO
 
   const nav: { id: Page; label: string; icon: IconName }[] = isAdmin
     ? [{ id: 'applications', label: 'Applications', icon: 'clipboard' }, { id: 'facilities', label: 'Facilities', icon: 'home' },
-      { id: 'organizations', label: 'Organizations', icon: 'users' }, { id: 'identity', label: 'Duplicates', icon: 'users' }]
+      { id: 'organizations', label: 'Organizations', icon: 'users' }, { id: 'identity', label: 'Duplicates', icon: 'users' },
+      { id: 'audit', label: 'Audit log', icon: 'shield' }]
     : [{ id: 'today', label: 'Today', icon: 'today' }, { id: 'inbox', label: 'In Basket', icon: 'messages' },
       { id: 'patients', label: 'Patients', icon: 'users' },
       { id: 'schedule', label: 'Schedule', icon: 'visits' }, ...(isProvider ? [{ id: 'staff' as Page, label: 'Staff', icon: 'profile' as IconName }] : []),
@@ -145,6 +147,7 @@ export function ClinicPortal({ session, onSignOut }: { session: Session; onSignO
         <p className="muted">Signed in as {session.email}</p><TwoStepSettings notify={notify} /><SignedInSessions notify={notify} /></div>
         : isAdmin ? (page === 'facilities' ? <AdminFacilities notify={notify} /> : page === 'identity' ? <AdminIdentity notify={notify} />
           : page === 'organizations' ? <AdminOrganizations notify={notify} />
+          : page === 'audit' ? <AdminAudit />
           : <Applications notify={notify} />) : !providers ? (!error && <Loading />) : <>
         {providers.length > 1 && <label className="form">Clinic doctor
           <select aria-label="Clinic doctor" value={me?.id ?? ''} onChange={(event) => {
