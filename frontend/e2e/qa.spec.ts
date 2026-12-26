@@ -729,7 +729,7 @@ test.describe('QA: screens', () => {
     await page.getByRole('button', { name: 'Add facility' }).click();
     await expect(page.getByRole('heading', { name: hospital })).toBeVisible();
     const system = page.getByTestId('record-system');
-    await system.getByLabel(/Uses its own EMR/).check();
+    await system.getByLabel(/In its own EMR/).check();
     await system.locator('#emr-name').fill('QA EMR');
     await system.getByRole('button', { name: 'Save' }).click();
     await expect(page.locator('.toast')).toContainText('Saved');

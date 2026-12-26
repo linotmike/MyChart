@@ -4,6 +4,16 @@ spring:
     username: ${MYCHART_DB_USER}
     password: ${MYCHART_DB_PASSWORD}
 
+  # Local development sends to Mailpit (http://127.0.0.1:8025), which takes plain SMTP without a password.
+  # Production keeps authentication and STARTTLS required (application.yml).
+  mail:
+    host: ${MYCHART_SMTP_HOST:127.0.0.1}
+    port: ${MYCHART_SMTP_PORT:1025}
+    properties:
+      mail.smtp.auth: ${MYCHART_SMTP_AUTH:false}
+      mail.smtp.starttls.enable: ${MYCHART_SMTP_STARTTLS:false}
+      mail.smtp.starttls.required: ${MYCHART_SMTP_STARTTLS:false}
+
   jpa:
     hibernate:
       ddl-auto: validate
@@ -21,3 +31,8 @@ server:
     session:
       cookie:
         secure: false
+
+mychart:
+  mail:
+    # Local development only; production must set MYCHART_MAIL_FROM.
+    from: ${MYCHART_MAIL_FROM:no-reply@mychart.local}

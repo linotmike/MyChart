@@ -84,6 +84,7 @@ export function AdminFacilities({ notify }: { notify: (text: string) => void }) 
 
 function FacilityDetail({ facility, notify, back }: { facility: Facility; notify: (text: string) => void; back: () => void }) {
   const [connection, setConnection] = useState<Connection | null>(null);
+  const [recordSystem, setRecordSystem] = useState<Connection['recordSystem'] | null>(null);
   const [keys, setKeys] = useState<IntegrationKey[]>([]);
   const [doctors, setDoctors] = useState<{ id: string; displayName: string }[]>([]);
   const [directory, setDirectory] = useState<AdminProvider[]>([]);
@@ -108,6 +109,8 @@ function FacilityDetail({ facility, notify, back }: { facility: Facility; notify
     try { await work(); if (done) notify(done); setVersion((v) => v + 1); } catch (failure) { setError(errorText(failure)); } finally { setBusy(false); }
   };
   if (!connection) return error ? <div className="banner error" role="alert">{error}</div> : <Loading />;
+  const system = recordSystem ?? connection.recordSystem;
+  const setSystem = (value: Connection['recordSystem']) => setRecordSystem(value);
   const external = connection.capabilities
     ? [connection.capabilities.clinical, connection.capabilities.scheduling, connection.capabilities.refills,
       connection.capabilities.results].includes('EXTERNAL')
@@ -118,20 +121,25 @@ function FacilityDetail({ facility, notify, back }: { facility: Facility; notify
     <div className="page-title"><button className="back" onClick={back} aria-label="Back to facilities"><Icon name="back" /></button>
       <span className="page-icon"><Icon name="home" size={26} /></span><h1>{facility.name}</h1></div>
     <p className="muted">{typeLabel(facility.type)} · {facility.city}{facility.phone ? ` · ${facility.phone}` : ''}</p>
-    <form className="form inline-form" data-testid="register-id" onSubmit={(event) => {
-      event.preventDefault();
-      const registerId = String(new FormData(event.currentTarget).get('register') ?? '').trim();
-      void act(() => adminApi.updateFacility(facility.id, {
-        name: facility.name, type: facility.type, ownership: facility.ownership, region: facility.region, city: facility.city,
-        subCity: facility.subCity ?? '', addressLine: facility.addressLine ?? '', phone: facility.phone ?? '',
-        licenseNumber: facility.licenseNumber ?? '', registerId,
-      }), registerId ? 'Register ID saved.' : 'Register ID removed.');
-    }}>
-      <label htmlFor="fd-register">Master Facility Register ID</label>
-      <input id="fd-register" name="register" maxLength={60} pattern="[A-Za-z0-9_\-]*" defaultValue={facility.registerId ?? ''} disabled={busy} />
-      <button className="button" disabled={busy}>Save</button>
-      <a className="muted" href="https://mfrpublic.moh.gov.et/" target="_blank" rel="noreferrer">Look it up in the register</a>
-    </form>
+    <section className="card"><h2>Ministry of Health register</h2>
+      <form className="form" data-testid="register-id" onSubmit={(event) => {
+        event.preventDefault();
+        const registerId = String(new FormData(event.currentTarget).get('register') ?? '').trim();
+        void act(() => adminApi.updateFacility(facility.id, {
+          name: facility.name, type: facility.type, ownership: facility.ownership, region: facility.region, city: facility.city,
+          subCity: facility.subCity ?? '', addressLine: facility.addressLine ?? '', phone: facility.phone ?? '',
+          licenseNumber: facility.licenseNumber ?? '', registerId,
+        }), registerId ? 'Register ID saved.' : 'Register ID removed.');
+      }}>
+        <label htmlFor="fd-register">Master Facility Register ID</label>
+        <div className="input-row">
+          <input id="fd-register" name="register" maxLength={60} pattern="[A-Za-z0-9_\-]*" defaultValue={facility.registerId ?? ''} disabled={busy} />
+          <button className="button" disabled={busy}>Save</button>
+        </div>
+        <p className="hint">Not sure of the ID? <a href="https://mfrpublic.moh.gov.et/" target="_blank" rel="noreferrer">Look it up in the register</a>.
+          Leave it empty and save to remove it.</p>
+      </form>
+    </section>
     {error && <div className="banner error" role="alert">{error}</div>}
 
     <section className="card" data-testid="record-system"><h2>Facility-wide record defaults</h2>
@@ -140,17 +148,27 @@ function FacilityDetail({ facility, notify, back }: { facility: Facility; notify
         event.preventDefault(); const f = new FormData(event.currentTarget);
         void act(() => adminApi.saveConnection(facility.id, {
           recordSystem: String(f.get('system')) as Connection['recordSystem'],
-          externalSystemName: String(f.get('emr') ?? '').trim() || null, autoReleaseResults: f.get('release') === 'on',
+          externalSystemName: system === 'EXTERNAL' ? String(f.get('emr') ?? '').trim() || null : connection.externalSystemName,
+          autoReleaseResults: f.get('release') === 'on',
         }), 'Saved.');
       }}>
-        <label className="check"><input type="radio" name="system" value="MYCHART" defaultChecked={connection.recordSystem === 'MYCHART'} disabled={busy} />
-          <span><strong>Charts in MyChart.</strong> Doctors here use the MyChart clinic workspace.</span></label>
-        <label className="check"><input type="radio" name="system" value="EXTERNAL" defaultChecked={connection.recordSystem === 'EXTERNAL'} disabled={busy} />
-          <span><strong>Uses its own EMR.</strong> The EMR sends records to MyChart, where they are read-only. Patients see them alongside everything else.</span></label>
-        <label htmlFor="emr-name">EMR name <span className="muted inline">e.g. Tena Care, Orbit Health</span></label>
-        <input id="emr-name" name="emr" maxLength={80} defaultValue={connection.externalSystemName ?? ''} disabled={busy} />
-        <label className="check"><input type="checkbox" name="release" defaultChecked={connection.autoReleaseResults} disabled={busy} />
-          Show final lab results to patients as soon as they arrive. Otherwise a doctor releases each one in MyChart.</label>
+        <fieldset className="options"><legend>Where are charts kept?</legend>
+          <label className="option"><input type="radio" name="system" value="MYCHART" checked={system === 'MYCHART'}
+            onChange={() => setSystem('MYCHART')} disabled={busy} />
+            <span><strong>In MyChart</strong><span className="muted">Doctors here use the MyChart clinic workspace.</span></span></label>
+          <label className="option"><input type="radio" name="system" value="EXTERNAL" checked={system === 'EXTERNAL'}
+            onChange={() => setSystem('EXTERNAL')} disabled={busy} />
+            <span><strong>In its own EMR</strong><span className="muted">The EMR sends records to MyChart, where they are read-only.
+              Patients see them alongside everything else.</span></span></label>
+        </fieldset>
+        {system === 'EXTERNAL' && <>
+          <label htmlFor="emr-name">EMR name</label>
+          <input id="emr-name" name="emr" maxLength={80} placeholder="e.g. Tena Care, Orbit Health"
+            defaultValue={connection.externalSystemName ?? ''} disabled={busy} />
+        </>}
+        <label className="option"><input type="checkbox" name="release" defaultChecked={connection.autoReleaseResults} disabled={busy} />
+          <span><strong>Release final lab results automatically</strong><span className="muted">Patients see them as soon as they arrive.
+            Otherwise a doctor releases each one in MyChart.</span></span></label>
         <div className="actions"><button className="button primary" disabled={busy}>Save</button></div>
       </form>
     </section>
