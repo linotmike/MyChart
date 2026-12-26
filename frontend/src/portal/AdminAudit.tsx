@@ -73,7 +73,7 @@ export function AdminAudit() {
     {!result ? (!error && <Loading />) : <section className="card">
       <h2>{result.totalElements} {result.totalElements === 1 ? 'event' : 'events'}</h2>
       {result.content.length === 0 ? <p className="muted">Nothing matches these filters.</p>
-        : <table className="entry-table audit-table"><thead><tr><th scope="col">When</th><th scope="col">Event</th><th scope="col">Outcome</th>
+        : <div className="table-scroll" tabIndex={0} role="region" aria-label="Audit events"><table className="entry-table audit-table"><thead><tr><th scope="col">When</th><th scope="col">Event</th><th scope="col">Outcome</th>
           <th scope="col">Account</th><th scope="col">Patient</th><th scope="col">Item</th><th scope="col">IP address</th></tr></thead>
           <tbody>{result.content.map((row) => <tr key={row.id} data-testid="audit-row">
             <td>{when(row.occurredAt)}</td><td>{label(row.action)}</td>
@@ -81,7 +81,7 @@ export function AdminAudit() {
             <td>{row.actorEmail ?? '—'}{row.actorRole ? <span className="muted"> {row.actorRole.toLowerCase()}</span> : null}</td>
             <td className="muted">{row.patientId ? row.patientId.slice(0, 8) : '—'}</td>
             <td className="muted">{row.resourceId ? row.resourceId.slice(0, 8) : '—'}</td><td className="muted">{row.clientIp ?? '—'}</td>
-          </tr>)}</tbody></table>}
+          </tr>)}</tbody></table></div>}
       {result.totalPages > 1 && <div className="actions">
         <button className="button" disabled={page === 0} onClick={() => setPage(page - 1)}>Newer</button>
         <span className="muted">Page {page + 1} of {result.totalPages}</span>

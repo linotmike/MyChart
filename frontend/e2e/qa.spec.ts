@@ -1050,3 +1050,265 @@ test.describe('QA: screens', () => {
     expect(popups).toBe(0);
   });
 });
+
+// Release 1.1 QA: the features added since the first QA pass, each as a person would use them, against the real stack.
+test.describe('QA: release 1.1', () => {
+  const fhir = (key: string) => ({ Authorization: `Bearer ${key}`, 'Content-Type': 'application/fhir+json' });
+  /** A facility made through the admin API, with a connection key when its EMR sends anything. */
+  async function facility(admin: Session, name: string, capabilities?: Record<string, string>) {
+    const made = await admin.json<{ id: string }>(admin.post('/api/v1/admin/facilities',
+      { name, type: 'CLINIC', ownership: 'PRIVATE', region: 'Addis Ababa', city: 'Addis Ababa' }), 201);
+    let key = '';
+    if (capabilities) {
+      await admin.json(admin.put(`/api/v1/admin/facilities/${made.id}/capabilities`, capabilities));
+      key = (await admin.json<{ key: string }>(admin.post(`/api/v1/admin/facilities/${made.id}/integration-keys`, { name: 'QA system' }), 201)).key;
+    }
+    return { id: made.id, key };
+  }
+
+  /** The demo patient's own record, found through their account, so these steps do not rely on earlier shared state. */
+  async function ownRecord(patient: Session) {
+    // Dr. A registered this patient as Abebe QA<run> in the first steps; family members they can see have other names.
+    const page = await patient.json<{ content: { id: string; familyName: string }[] }>(patient.get('/api/v1/patients?page=0&size=100'));
+    const own = page.content.find((p) => p.familyName === `QA${RUN}`);
+    expect(own, 'the patient record linked to the demo patient account').toBeTruthy();
+    return own!;
+  }
+
+  test('R1 the patient sees the whole record in date order on the Timeline, and can filter it', async ({ page }) => {
+    const errors = watchErrors(page);
+    await signIn(page, PATIENT_EMAIL);
+    await page.getByRole('button', { name: 'Menu' }).click();
+    await page.getByRole('link', { name: 'Timeline' }).click();
+    await expect(page).toHaveURL(/#timeline$/);
+    await expect(page.getByTestId('timeline-scope')).toContainText('Care at other places does not appear here');
+    const entries = page.getByTestId('timeline-history').getByTestId('timeline-entry');
+    await expect(entries.first()).toBeVisible();
+    const total = await entries.count();
+    expect(total).toBeGreaterThan(1);
+    // Earlier steps recorded visits, health issues and a released result for this patient.
+    await page.locator('#timeline-kind').selectOption('VISIT');
+    await expect(entries.first()).toContainText('Visit');
+    expect(await entries.count()).toBeLessThan(total);
+    for (const text of await entries.allTextContents()) expect(text).toContain('Visit');
+    await page.locator('#timeline-kind').selectOption('');
+    await expect(entries).toHaveCount(total);
+    // The unreleased-result rule holds here too: nothing marked "Not yet released" reaches the patient.
+    await expect(page.getByText('Not yet released')).toHaveCount(0);
+    // The same page from Health Summary.
+    await page.getByRole('link', { name: 'Health Summary', exact: true }).first().click();
+    await page.getByRole('link', { name: /See everything in date order/ }).click();
+    await expect(page.getByTestId('timeline-scope')).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+
+  test('R2 a laboratory system sends results while the rest is charted in MyChart', async ({ page }) => {
+    const admin = await Session.login(ADMIN.email, ADMIN.password);
+    const lab = await facility(admin, `QA Lab ${RUN}`, { clinical: 'NATIVE', scheduling: 'NATIVE', refills: 'NATIVE', billing: 'NATIVE', results: 'EXTERNAL' });
+    const subject = { reference: `Patient/lab-${RUN}` };
+    const batch = { resourceType: 'Bundle', type: 'batch', entry: [
+      { resource: { resourceType: 'Patient', id: `lab-${RUN}`, name: [{ family: `Lab${RUN}`, given: ['Hana'] }], birthDate: '1992-03-04' } },
+      { resource: { resourceType: 'DiagnosticReport', id: `lab-rep-${RUN}`, status: 'final', subject, code: { text: 'Complete blood count' },
+        effectiveDateTime: new Date(Date.now() - 3_600_000).toISOString(), conclusion: 'Normal.',
+        contained: [{ resourceType: 'Observation', id: 'hb', code: { text: 'Hemoglobin' }, valueQuantity: { value: 13.4, unit: 'g/dL' } }],
+        result: [{ reference: '#hb' }] } },
+      { resource: { resourceType: 'Condition', id: `lab-cond-${RUN}`, subject, code: { text: 'Anemia' }, clinicalStatus: { coding: [{ code: 'active' }] } } },
+    ] };
+    const sent = await page.request.post(`${BASE}/fhir/r4`, { headers: fhir(lab.key), data: batch });
+    expect(sent.status()).toBe(200);
+    const statuses = ((await sent.json()) as { entry: { response: { status: string } }[] }).entry.map((e) => e.response.status);
+    expect(statuses[0]).toMatch(/^20[01]/);
+    expect(statuses[1]).toMatch(/^20[01]/);
+    expect(statuses[2]).toMatch(/^4/);   // a health issue is charted in MyChart here, so the lab can't send one
+
+    // MyChart doctors cannot type in a result for a facility whose own system sends them.
+    const a = await Session.login(DR_A.email);
+    const p1 = await a.json<{ id: string }>(a.post('/api/v1/patients', { givenName: 'Lensa', familyName: `Results${RUN}`, dateOfBirth: '1990-05-05' }), 201);
+    expect(await status(a.post(`/api/v1/patients/${p1.id}/results`, {
+      name: 'Typed CBC', collectedAt: new Date(Date.now() - 60_000).toISOString(), status: 'FINAL', release: false,
+      performingFacilityId: lab.id, components: [{ name: 'Hemoglobin', value: '13', unit: 'g/dL', low: null, high: null, abnormal: false }],
+    }))).toBe(400);
+
+    // The admin screen shows Test results separately.
+    await signIn(page, ADMIN.email, ADMIN.password);
+    await page.locator('.shortcut-inner').getByText('Facilities').click();
+    await page.locator('li', { hasText: `QA Lab ${RUN}` }).getByRole('button', { name: 'Manage' }).click();
+    await expect(page.locator('#authority-results')).toHaveValue('EXTERNAL');
+    await expect(page.locator('#authority-clinical')).toHaveValue('NATIVE');
+    await a.dispose(); await admin.dispose();
+  });
+
+  test('R3 a facility records its Master Facility Register ID, one facility per ID', async ({ page }) => {
+    const name = `QA Register Clinic ${RUN}`;
+    const registerId = `QA-${RUN}`.toUpperCase();
+    await signIn(page, ADMIN.email, ADMIN.password);
+    await page.locator('.shortcut-inner').getByText('Facilities').click();
+    await page.getByRole('button', { name: 'Add a facility' }).click();
+    await page.locator('#fa-name').fill(name);
+    await page.locator('#fa-register').fill(registerId);
+    await page.getByRole('button', { name: 'Add facility' }).click();
+    await expect(page.getByRole('heading', { name })).toBeVisible();
+    await expect(page.locator('#fd-register')).toHaveValue(registerId);
+    // Another facility cannot take the same ID, in any letter case.
+    const admin = await Session.login(ADMIN.email, ADMIN.password);
+    expect(await status(admin.post('/api/v1/admin/facilities', { name: `QA Copy ${RUN}`, type: 'CLINIC', ownership: 'PRIVATE',
+      region: 'Addis Ababa', city: 'Addis Ababa', registerId: registerId.toLowerCase() }))).toBe(409);
+    // Clearing it on the facility page frees it.
+    const form = page.getByTestId('register-id');
+    await form.locator('#fd-register').fill('');
+    await form.getByRole('button', { name: 'Save' }).click();
+    await expect(page.locator('.toast')).toContainText('Register ID removed');
+    expect(await status(admin.post('/api/v1/admin/facilities', { name: `QA Copy ${RUN}`, type: 'CLINIC', ownership: 'PRIVATE',
+      region: 'Addis Ababa', city: 'Addis Ababa', registerId }))).toBe(201);
+    await admin.dispose();
+  });
+
+  test('R4 a second hospital sends the same person; the admin links the records, then undoes it', async ({ page }) => {
+    const admin = await Session.login(ADMIN.email, ADMIN.password);
+    const second = await facility(admin, `QA Second Hospital ${RUN}`, { clinical: 'EXTERNAL', scheduling: 'EXTERNAL', refills: 'EXTERNAL', billing: 'NATIVE' });
+    await admin.dispose();
+    // Same name and birth date as the patient the first hospital sent in U10: a possible duplicate, never linked by itself.
+    const bundle = { resourceType: 'Bundle', type: 'transaction', entry: [
+      { resource: { resourceType: 'Patient', id: `dup-${RUN}`, name: [{ family: `Connected${RUN}`, given: ['Selam'] }], birthDate: '1995-07-20',
+        identifier: [{ system: 'https://qa-second.example/mrn', value: `S-${RUN}` }] } },
+    ] };
+    const sent = await page.request.post(`${BASE}/fhir/r4`, { headers: fhir(second.key), data: bundle });
+    expect(sent.status()).toBe(200);
+
+    await signIn(page, ADMIN.email, ADMIN.password);
+    await page.locator('.shortcut-inner').getByText('Duplicates').click();
+    const match = page.getByTestId('identity-match').filter({ hasText: `Connected${RUN}` });
+    await expect(match).toBeVisible();
+    await expect(match).toContainText('Same name and date of birth');
+    await match.getByRole('button', { name: 'Same person' }).click();
+    await match.getByRole('button', { name: 'Link records' }).click();
+    await expect(page.locator('.toast')).toBeVisible();
+    await expect(page.getByTestId('identity-match').filter({ hasText: `Connected${RUN}` })).toHaveCount(0);
+    const decision = page.locator('li', { hasText: `Connected${RUN}` }).first();
+    await decision.getByRole('button', { name: 'Undo link' }).click();
+    await decision.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(page.locator('.toast')).toBeVisible();
+    await expect(decision.getByRole('button', { name: 'Undo link' })).toHaveCount(0);
+  });
+
+  test('R5 the patient signs out one device, then every other device, from their profile', async ({ page }) => {
+    await signIn(page, PATIENT_EMAIL);
+    const phone = await Session.login(PATIENT_EMAIL);
+    const tablet = await Session.login(PATIENT_EMAIL);
+    expect(await status(phone.get('/api/v1/auth/me'))).toBe(200);
+    await page.goto('/#profile');
+    const devices = page.getByTestId('signed-in-session');
+    await expect(devices.filter({ hasText: 'This device' })).toHaveCount(1);
+    const before = await devices.count();
+    expect(before).toBeGreaterThanOrEqual(3);
+    await devices.filter({ hasNotText: 'This device' }).first().getByRole('button', { name: 'Sign out' }).click();
+    await expect(page.locator('.toast')).toContainText('signed out');
+    await expect(devices).toHaveCount(before - 1);
+    await page.getByRole('button', { name: 'Sign out everywhere else' }).click();
+    await expect(page.locator('.toast')).toContainText('Signed out everywhere else');
+    await expect(devices).toHaveCount(1);
+    expect(await status(phone.get('/api/v1/auth/me'))).toBe(401);
+    expect(await status(tablet.get('/api/v1/auth/me'))).toBe(401);
+    // This device is still signed in.
+    await page.reload();
+    await expect(page.locator('.portal-header')).toBeVisible();
+    await phone.dispose(); await tablet.dispose();
+  });
+
+  test('R6 starting a payment twice reuses the open checkout; staff see the payment record', async () => {
+    const patient = await Session.login(PATIENT_EMAIL);
+    const a = await Session.login(DR_A.email);
+    const p1 = await ownRecord(patient);
+    const base = `/api/v1/patients/${p1.id}/bills`;
+    const bill = await a.json<{ id: string }>(a.post(base, { description: `QA reuse ${RUN}`, serviceDate: addisDate(0),
+      dueDate: addisDate(30), amountEtb: '120' }), 201);
+    const first = await patient.json<{ txRef: string }>(patient.post(`${base}/${bill.id}/payments`, { method: 'TELEBIRR' }), 201);
+    const second = await patient.json<{ txRef: string }>(patient.post(`${base}/${bill.id}/payments`, { method: 'TELEBIRR' }), 201);
+    expect(second.txRef).toBe(first.txRef);
+    const records = await a.json<{ txRef: string; status: string }[]>(a.get(`/api/v1/patients/${p1.id}/payments`));
+    expect(records.filter((r) => r.txRef === first.txRef)).toHaveLength(1);
+    expect(records.find((r) => r.txRef === first.txRef)?.status).toBe('PENDING');
+    // While a checkout is open the bill cannot be voided out from under the patient.
+    expect(await status(a.put(`${base}/${bill.id}/void`, { reason: 'QA' }))).toBe(409);
+    await patient.dispose(); await a.dispose();
+  });
+
+  test('R7 the administrator investigates in the Audit log and exports the results', async ({ page }) => {
+    const errors = watchErrors(page);
+    await signIn(page, ADMIN.email, ADMIN.password);
+    await page.locator('.shortcut-inner').getByText('Audit log').click();
+    await expect(page.locator('#au-actor')).toBeVisible();
+    await expect(page.getByTestId('audit-row').first()).toBeVisible();
+    // Earlier steps failed to sign in as the lockout doctor several times.
+    await page.locator('#au-actor').fill(DR_LOCK.email);
+    await page.locator('#au-action').selectOption('SIGN_IN');
+    await page.locator('#au-outcome').selectOption('DENIED');
+    await page.getByRole('button', { name: 'Search' }).click();
+    const rows = page.getByTestId('audit-row');
+    await expect(rows.first()).toContainText(DR_LOCK.email);
+    for (const text of await rows.allInnerTexts()) expect(text).toContain('Denied');
+    const href = await page.getByTestId('audit-export').getAttribute('href');
+    expect(href).toContain('actor=');
+    const csv = await page.request.get(`${BASE}${href}`);
+    expect(csv.status()).toBe(200);
+    const text = await csv.text();
+    expect(text.split('\n')[0]).toBe('occurred_at,action,outcome,actor_email,actor_role,patient_id,resource_id,client_ip');
+    expect(text).toContain(`SIGN_IN,DENIED,${DR_LOCK.email}`);
+    // The search and the export are in the log too.
+    await page.locator('#au-actor').fill(ADMIN.email);
+    await page.locator('#au-action').selectOption('AUDIT_EXPORT');
+    await page.locator('#au-outcome').selectOption('');
+    await page.getByRole('button', { name: 'Search' }).click();
+    await expect(page.getByTestId('audit-row').first()).toContainText('Access log exported');
+    expect(errors).toEqual([]);
+  });
+
+  test('R8 doctors and non-admins cannot open the Audit log', async () => {
+    const a = await Session.login(DR_A.email);
+    const patient = await Session.login(PATIENT_EMAIL);
+    for (const who of [a, patient]) {
+      expect(await status(who.get('/api/v1/admin/audit'))).toBe(403);
+      expect(await status(who.get('/api/v1/admin/audit/export'))).toBe(403);
+    }
+    await a.dispose(); await patient.dispose();
+  });
+
+  test('R9 the new pages fit a phone screen and load without script errors', async ({ browser }) => {
+    const context = await browser.newContext({ viewport: { width: 360, height: 780 }, timezoneId: 'Africa/Addis_Ababa' });
+    const page = await context.newPage();
+    const errors = watchErrors(page);
+    const check = async (label: string) => {
+      await page.waitForTimeout(800);
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      // Name the widest element past the edge so a failure says what to fix.
+      const culprit = overflow <= 0 ? '' : await page.evaluate(() => {
+        // The innermost elements past the edge, skipping ones inside a container that scrolls sideways by design.
+        const scrolls = (el: Element | null): boolean => {
+          for (let p = el?.parentElement; p; p = p.parentElement) {
+            if (['auto', 'scroll', 'hidden'].includes(getComputedStyle(p).overflowX)) return true;
+          }
+          return false;
+        };
+        const past = Array.from(document.querySelectorAll('body *')).filter((el) =>
+          el.getBoundingClientRect().right > window.innerWidth + 0.5 && !scrolls(el));
+        return past.filter((el) => !past.some((other) => other !== el && el.contains(other))).slice(0, 4)
+          .map((el) => `${el.tagName.toLowerCase()}.${(el as HTMLElement).className} "${(el.textContent ?? '').slice(0, 50)}"`).join(' | ');
+      });
+      expect(overflow, `${label}: horizontal overflow from ${culprit}`).toBeLessThanOrEqual(0);
+    };
+    await signIn(page, PATIENT_EMAIL);
+    await page.goto('/#timeline');
+    await expect(page.getByTestId('timeline-scope')).toBeVisible();
+    await check('patient timeline');
+    await page.goto('/#profile');
+    await expect(page.getByTestId('signed-in-sessions')).toBeVisible();
+    await check('patient profile with devices');
+    await signOut(page);
+    await signIn(page, ADMIN.email, ADMIN.password);
+    await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Audit log' }).click();
+    await expect(page.getByTestId('audit-row').first()).toBeVisible();
+    await check('admin audit log');
+    expect(errors).toEqual([]);
+    await context.close();
+  });
+});

@@ -110,6 +110,7 @@ public class TwoStepController {
     private void finish(Account account, HttpServletRequest request, HttpServletResponse response) {
         UserDetails user = accountService.loadUserByUsername(account.getEmail());
         TwoStepSessions.complete(user, user.getAuthorities(), request, response);
+        sessions.signedIn(request, account.getEmail());
     }
 
     private ResponseEntity<ProblemDetail> locked(HttpServletRequest request) {
