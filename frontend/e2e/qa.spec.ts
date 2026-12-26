@@ -1305,7 +1305,7 @@ test.describe('QA: release 1.1', () => {
     await check('patient profile with devices');
     await signOut(page);
     await signIn(page, ADMIN.email, ADMIN.password);
-    await page.goto('/#audit');
+    await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Audit log' }).click();
     await expect(page.getByTestId('audit-row').first()).toBeVisible();
     await check('admin audit log');
     expect(errors).toEqual([]);
