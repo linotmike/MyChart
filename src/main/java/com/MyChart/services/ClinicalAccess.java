@@ -22,10 +22,13 @@ public class ClinicalAccess {
     private final StaffMembershipRepository memberships;
     private final StaffAssignmentRepository assignments;
     private final AppointmentRepository appointments;
+    private final com.MyChart.frontdesk.PatientRegistrationRepository registrations;
 
     public ClinicalAccess(AccountRepository accounts, ProviderRepository providers, PatientRepository patients,
                           PatientProviderGrantRepository grants, StaffMembershipRepository memberships,
-                          StaffAssignmentRepository assignments, AppointmentRepository appointments) {
+                          StaffAssignmentRepository assignments, AppointmentRepository appointments,
+                          com.MyChart.frontdesk.PatientRegistrationRepository registrations) {
+        this.registrations = registrations;
         this.accounts = accounts;
         this.providers = providers;
         this.patients = patients;
@@ -118,12 +121,15 @@ public class ClinicalAccess {
         if (account.getRole() == AccountRole.PROVIDER) {
             return providers.findById(providerId).filter(this::approved).isPresent();
         }
-        if (account.getRole() == AccountRole.STAFF) return canManageProvider(providerId);
+        if (account.getRole() == AccountRole.STAFF) {
+            return canManageProvider(providerId) || registrations.frontDeskForDoctor(providerId, account.getId());
+        }
         return patients.findActedFor(account.getId()).stream().anyMatch(patient -> providerHasPatient(providerId, patient));
     }
 
     public boolean canBook(UUID patientId, UUID providerId) {
         Account account = currentAccount();
+        if (frontDeskCanBook(patientId, providerId)) return true;
         var patient = patients.findById(patientId);
         if (patient.isEmpty() || !providerHasPatient(providerId, patient.get())) return false;
         if (account.getRole() == AccountRole.PATIENT) return patients.existsActedFor(patientId, account.getId());
@@ -154,10 +160,39 @@ public class ClinicalAccess {
                 && providerHasPatient(thread.getProvider().getId(), thread.getPatient());
     }
 
-    /** Doctors and clinic staff who can open the record can bill the patient. Patients and administrators cannot. */
+    /**
+     * Doctors and clinic staff who can open the record can bill the patient, and so can the front desk of a hospital
+     * where the patient is registered. Patients and administrators cannot. Which bills each may manage is decided by
+     * BillingAccess.
+     */
     public boolean canBill(UUID patientId) {
         AccountRole role = currentAccount().getRole();
-        return (role == AccountRole.PROVIDER || role == AccountRole.STAFF) && canReadPatient(patientId);
+        return (role == AccountRole.PROVIDER || role == AccountRole.STAFF) && (canReadPatient(patientId) || isFrontDeskFor(patientId));
+    }
+
+    /**
+     * Front desk staff (or an administrator) of a hospital where this patient is registered. This opens the patient's
+     * details, appointments and bills at that hospital, never the clinical record.
+     */
+    public boolean isFrontDeskFor(UUID patientId) {
+        Account account = currentAccount();
+        return (account.getRole() == AccountRole.PROVIDER || account.getRole() == AccountRole.STAFF)
+                && registrations.frontDeskFor(patientId, account.getId());
+    }
+
+    /** Front desk staff (or an administrator) of this organization. */
+    public boolean isFrontDeskAt(UUID organizationId) {
+        Account account = currentAccount();
+        return organizationId != null && (account.getRole() == AccountRole.PROVIDER || account.getRole() == AccountRole.STAFF)
+                && registrations.frontDeskAt(organizationId, account.getId());
+    }
+
+    /** The front desk books a patient registered at its hospital with an approved doctor who works there. */
+    public boolean frontDeskCanBook(UUID patientId, UUID providerId) {
+        Account account = currentAccount();
+        if (account.getRole() != AccountRole.PROVIDER && account.getRole() != AccountRole.STAFF) return false;
+        if (providers.findById(providerId).filter(this::approved).isEmpty()) return false;
+        return registrations.frontDeskCanBook(patientId, providerId, account.getId());
     }
 
     private boolean approved(Provider provider) {

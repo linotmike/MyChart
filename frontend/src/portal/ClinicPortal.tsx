@@ -1,3 +1,4 @@
+import { FrontDesk } from './FrontDesk';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import {
   ApiError, Appointment, AvailabilityWindow, Encounter, Provider, ProviderApplication, Session, Slot, Staff,
@@ -26,7 +27,7 @@ import { Timeline } from './Timeline';
 // The clinic side: doctors, front-desk staff and platform administrators.
 
 type ClinicPatient = Patient;
-type Page = 'today' | 'inbox' | 'patients' | 'chart' | 'register' | 'schedule' | 'staff' | 'applications' | 'facilities' | 'identity' | 'organizations' | 'organization' | 'audit' | 'security';
+type Page = 'today' | 'inbox' | 'patients' | 'chart' | 'register' | 'schedule' | 'staff' | 'applications' | 'facilities' | 'identity' | 'organizations' | 'organization' | 'audit' | 'security' | 'frontdesk';
 const name = (p: ClinicPatient) => `${p.givenName} ${p.familyName}`;
 const initials = (p: ClinicPatient) => `${p.givenName[0] ?? ''}${p.familyName[0] ?? ''}`;
 const age = (dob: string) => {
@@ -52,7 +53,7 @@ export function ClinicPortal({ session, onSignOut }: { session: Session; onSignO
     if (isAdmin) return 'applications';
     // Open the section an email link points to, such as #inbox.
     const linked = window.location.hash.slice(1);
-    const allowed: Page[] = isProvider ? ['today', 'inbox', 'patients', 'schedule', 'staff'] : ['today', 'inbox', 'patients', 'schedule'];
+    const allowed: Page[] = isProvider ? ['today', 'inbox', 'patients', 'schedule', 'staff', 'frontdesk'] : ['today', 'inbox', 'patients', 'schedule', 'frontdesk'];
     return (allowed as string[]).includes(linked) ? linked as Page : 'today';
   });
   const [menuOpen, setMenuOpen] = useState(false);
@@ -92,6 +93,10 @@ export function ClinicPortal({ session, onSignOut }: { session: Session; onSignO
     return () => controller.abort();
   }, [isAdmin]);
   const administers = memberships.some((m) => m.role === 'ADMIN');
+  const atFrontDesk = memberships.some((m) => m.role === 'FRONT_DESK' || m.role === 'ADMIN');
+  // Staff who work only at a hospital front desk, for no doctor, start at the desk.
+  const deskOnly = !isProvider && atFrontDesk && providers !== null && providers.length === 0;
+  useEffect(() => { if (deskOnly && page === 'today') setPage('frontdesk'); }, [deskOnly, page]);
 
   useEffect(() => {
     if (page !== 'chart' || !chartId) return;
@@ -111,7 +116,9 @@ export function ClinicPortal({ session, onSignOut }: { session: Session; onSignO
       { id: 'patients', label: 'Patients', icon: 'users' },
       { id: 'schedule', label: 'Schedule', icon: 'visits' }, ...(isProvider ? [{ id: 'staff' as Page, label: 'Staff', icon: 'profile' as IconName }] : []),
       ...(administers ? [{ id: 'organization' as Page, label: 'Organization', icon: 'home' as IconName }] : [])];
-  const who = isAdmin ? 'Platform administrator' : isProvider ? (me?.displayName.split(' · ')[0] ?? session.email) : 'Clinic staff';
+  if (!isAdmin && atFrontDesk) nav.unshift({ id: 'frontdesk', label: 'Front desk', icon: 'clipboard' });
+  if (!isAdmin && deskOnly) nav.splice(1, nav.length - 1, ...nav.slice(1).filter((item) => item.id === 'organization'));
+  const who = isAdmin ? 'Platform administrator' : isProvider ? (me?.displayName.split(' · ')[0] ?? session.email) : deskOnly ? 'Front desk' : 'Clinic staff';
 
   return <div className="portal clinic">
     <a className="skip" href="#clinic-main">Skip to main content</a>
@@ -169,6 +176,7 @@ export function ClinicPortal({ session, onSignOut }: { session: Session; onSignO
         {page === 'schedule' && (me ? <Schedule key={me.id} provider={me} notify={notify} /> : <EmptyCard icon="visits" title="No schedule" text="You are not linked to a provider yet." />)}
         {page === 'staff' && isProvider && <StaffPage notify={notify} />}
         {page === 'organization' && administers && <MyOrganization memberships={memberships} notify={notify} />}
+        {page === 'frontdesk' && atFrontDesk && <FrontDesk memberships={memberships} notify={notify} />}
       </>}
     </main>
     <footer className="portal-footer"><span>MyChart Ethiopia · {isAdmin ? 'Administration' : 'Clinic'}</span><span>{isAdmin ? 'Administrators cannot open patient records.' : 'Every record you open is logged and visible to the patient.'}</span></footer>

@@ -58,4 +58,12 @@ public class BillingController {
                               @RequestBody(required = false) StartPaymentRequest request) {
         return service.startPayment(patientId, billId, request);
     }
+
+    /** A cash or card payment taken at the clinic's counter. */
+    @PostMapping("/{billId}/counter-payments")
+    @ResponseStatus(HttpStatus.CREATED)
+    public com.MyChart.services.BillingService.CounterPaymentResponse counter(@PathVariable UUID patientId, @PathVariable UUID billId,
+            @Valid @RequestBody com.MyChart.services.BillingService.CounterPaymentRequest request) {
+        return service.recordCounterPayment(patientId, billId, request);
+    }
 }

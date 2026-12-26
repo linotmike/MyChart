@@ -1,0 +1,51 @@
+databaseChangeLog:
+  - changeSet:
+      id: 69-front-desk
+      author: mychart
+      comment: >
+        Hospital front desk. A patient registered at an organization appears on its front desk's list, with the
+        hospital's own number for them. Organization administrators invite staff by email. Cash and card payments
+        taken at the counter are recorded as payments with the person who took them.
+      changes:
+        - createTable:
+            tableName: patient_registrations
+            columns:
+              - column: { name: id, type: UUID, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: patient_id, type: UUID, constraints: { nullable: false, foreignKeyName: fk_registration_patient, references: patients(id) } }
+              - column: { name: organization_id, type: UUID, constraints: { nullable: false, foreignKeyName: fk_registration_organization, references: organizations(id) } }
+              - column: { name: hospital_number, type: VARCHAR(40) }
+              - column: { name: registered_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+              - column: { name: registered_by_account_id, type: UUID, constraints: { nullable: false } }
+        - addUniqueConstraint:
+            tableName: patient_registrations
+            columnNames: patient_id, organization_id
+            constraintName: uk_registration_patient_org
+        - addUniqueConstraint:
+            tableName: patient_registrations
+            columnNames: organization_id, hospital_number
+            constraintName: uk_registration_hospital_number
+        - createIndex:
+            tableName: patient_registrations
+            indexName: idx_registration_organization
+            columns:
+              - column: { name: organization_id }
+        - createTable:
+            tableName: organization_invitations
+            columns:
+              - column: { name: id, type: UUID, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: organization_id, type: UUID, constraints: { nullable: false, foreignKeyName: fk_org_invitation_organization, references: organizations(id) } }
+              - column: { name: email, type: VARCHAR(254), constraints: { nullable: false } }
+              - column: { name: role, type: VARCHAR(20), constraints: { nullable: false } }
+              - column: { name: token_hash, type: VARCHAR(64), constraints: { nullable: false, unique: true, uniqueConstraintName: uk_org_invitation_token } }
+              - column: { name: invited_by_account_id, type: UUID, constraints: { nullable: false } }
+              - column: { name: created_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+              - column: { name: expires_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+              - column: { name: delivered_at, type: TIMESTAMP WITH TIME ZONE }
+              - column: { name: used_at, type: TIMESTAMP WITH TIME ZONE }
+              - column: { name: revoked_at, type: TIMESTAMP WITH TIME ZONE }
+        - createIndex:
+            tableName: organization_invitations
+            indexName: idx_org_invitation_email
+            columns:
+              - column: { name: organization_id }
+              - column: { name: email }

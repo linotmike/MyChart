@@ -26,7 +26,8 @@ public interface OrganizationMemberRepository extends JpaRepository<Organization
     @Query("""
             select count(m) > 0 from OrganizationMember m
             where m.organization.id = :organizationId and m.account.id = :accountId and m.active = true
-              and m.role in (com.MyChart.organizations.OrganizationRole.ADMIN, com.MyChart.organizations.OrganizationRole.BILLING)
+              and m.role in (com.MyChart.organizations.OrganizationRole.ADMIN, com.MyChart.organizations.OrganizationRole.BILLING,
+                com.MyChart.organizations.OrganizationRole.FRONT_DESK)
               and m.organization.status = com.MyChart.models.FacilityStatus.ACTIVE
               and m.account.enabled = true
               and m.account.role in (com.MyChart.models.AccountRole.PROVIDER, com.MyChart.models.AccountRole.STAFF)

@@ -97,7 +97,7 @@ public class BillingService {
     }
 
     @Transactional(readOnly = true)
-    @PreAuthorize("@clinicalAccess.canReadPatient(#patientId)")
+    @PreAuthorize("@clinicalAccess.canReadPatient(#patientId) or @clinicalAccess.isFrontDeskFor(#patientId)")
     @Audited(value = AccessAction.BILL_LIST, patient = "#patientId")
     public List<BillResponse> list(UUID patientId) {
         boolean patient = access.isPatientSelf(patientId);
@@ -300,11 +300,70 @@ public class BillingService {
             record(payment, PaymentEvent.Kind.PAID_TWICE, reason, null, now);
             return;
         }
+        markPaid(bill, expected, now);
+    }
+
+    /** Gives the bill the next receipt number and tells the patient. */
+    private String markPaid(Bill bill, BigDecimal amount, Instant now) {
         String receipt = String.format(Locale.ROOT, "MC-%d-%06d", Year.now(ADDIS).getValue(), bills.nextReceiptNumber());
         bill.markPaid(receipt, now);
         notifier.patient(bill.getPatient(), "Payment received - receipt " + receipt,
-                "We received your payment of ETB " + expected.toPlainString() + ". Your receipt number is " + receipt + ".",
+                "We received your payment of ETB " + amount.toPlainString() + ". Your receipt number is " + receipt + ".",
                 "billing");
+        return receipt;
+    }
+
+    public record CounterPaymentRequest(@jakarta.validation.constraints.NotNull PaymentMethod method,
+                                        @jakarta.validation.constraints.NotNull @jakarta.validation.constraints.DecimalMin("0.01")
+                                        @jakarta.validation.constraints.Digits(integer = 7, fraction = 2) BigDecimal amountEtb,
+                                        @jakarta.validation.constraints.Size(max = 100) String reference) {}
+
+    public record CounterPaymentResponse(String txRef, String receipt, BigDecimal amountEtb, PaymentMethod method,
+                                         String reference, Instant receivedAt, String receivedBy, BillResponse bill) {}
+
+    /**
+     * Front desk staff record a cash or card payment taken at the counter. The whole amount is paid at once, and a bill
+     * that the patient has started paying online is left until that payment is settled, so it cannot be paid twice.
+     */
+    @PreAuthorize("@clinicalAccess.canBill(#patientId)")
+    @Audited(value = AccessAction.COUNTER_PAYMENT_RECORD, patient = "#patientId", resource = "#billId")
+    public CounterPaymentResponse recordCounterPayment(UUID patientId, UUID billId, CounterPaymentRequest request) {
+        if (request.method() != PaymentMethod.CASH && request.method() != PaymentMethod.CARD) {
+            throw new BadRequestException("Choose cash or card for a payment taken at the counter");
+        }
+        bills.findByIdAndPatient_Id(billId, patientId).orElseThrow(() -> new ResourceNotFoundException("Bill not found"));
+        Bill bill = bills.lock(billId).orElseThrow();
+        billingAccess.requireManage(bill);
+        if (bill.getStatus() != BillStatus.DUE) {
+            throw new ConflictException(bill.getStatus() == BillStatus.PAID
+                    ? "This bill is already paid (receipt " + bill.getReceiptNumber() + ")." : "This bill was voided.");
+        }
+        BigDecimal due = etb(bill.getAmountSantim());
+        if (request.amountEtb().compareTo(due) != 0) {
+            throw new BadRequestException("Enter the full amount due, ETB " + due.toPlainString() + ". Part payments are not supported yet.");
+        }
+        Instant now = Instant.now();
+        var open = payments.findFirstByBill_IdAndStatusOrderByCreatedAtDesc(billId, PaymentStatus.PENDING);
+        if (open.isPresent()) {
+            Payment pending = payments.lockByTxRef(open.get().getTxRef()).orElseThrow();
+            verify(pending, now);
+            if (pending.getStatus() == PaymentStatus.PENDING) {
+                throw new ConflictException("The patient has started paying this bill online. Ask them to finish or cancel it, then try again.");
+            }
+            if (bills.lock(billId).orElseThrow().getStatus() != BillStatus.DUE) {
+                throw new ConflictException("This bill was just paid online. Refresh to see the receipt.");
+            }
+        }
+        Account cashier = access.currentAccount();
+        String reference = request.reference() == null || request.reference().isBlank() ? null : request.reference().trim();
+        Payment payment = payments.saveAndFlush(new Payment(bill, newTxRef(), "counter", request.method(), cashier.getId()));
+        payment.succeed(reference, now);
+        record(payment, PaymentEvent.Kind.RECEIVED_AT_COUNTER,
+                (request.method() == PaymentMethod.CASH ? "Cash" : "Card") + " taken at the counter" + (reference == null ? "" : ", reference " + reference),
+                cashier.getId(), now);
+        String receipt = markPaid(bill, due, now);
+        return new CounterPaymentResponse(payment.getTxRef(), receipt, due, request.method(), reference, now,
+                cashier.getEmail(), response(bill));
     }
 
     /** Every payment on a patient's bills, newest first, with its history: for the clinic's billing staff. */

@@ -64,7 +64,7 @@ export async function status(response: Promise<APIResponse> | APIResponse): Prom
 }
 
 /** Waits for the newest email to this address that carries a #invite=, #reset= or #proxy= link, and returns its token. */
-export async function emailToken(to: string, kind: 'invite' | 'reset' | 'proxy', after = 0): Promise<string> {
+export async function emailToken(to: string, kind: 'invite' | 'reset' | 'proxy' | 'staff', after = 0): Promise<string> {
   const api = await request.newContext({ baseURL: MAILPIT });
   const pattern = new RegExp(`#${kind}=([A-Za-z0-9_-]{43})`);
   try {

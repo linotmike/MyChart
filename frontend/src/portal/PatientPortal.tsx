@@ -1000,6 +1000,8 @@ function TextAlerts({ patient, refresh, notify }: { patient: PatientSummary; ref
 
 export const ACTIONS: Record<string, string> = {
   AUDIT_SEARCH: 'Searched the access log for your record', AUDIT_EXPORT: 'Exported the access log for your record',
+  FRONT_DESK_PATIENT_REGISTER: 'Registered you at the front desk', FRONT_DESK_PATIENT_LINK: 'Registered you at another hospital',
+  FRONT_DESK_PATIENT_VIEW: 'Opened your details at the front desk', COUNTER_PAYMENT_RECORD: 'Recorded a payment taken at the counter',
   PATIENT_VIEW: 'Opened your record', PATIENT_LIST: 'Viewed patient list', PATIENT_CREATE: 'Created your record',
   PATIENT_INVITE: 'Sent you an invitation', ENCOUNTER_LIST: 'Viewed your visits', ENCOUNTER_VIEW: 'Opened a visit',
   ENCOUNTER_CREATE: 'Recorded a visit', APPOINTMENT_LIST: 'Viewed your appointments', APPOINTMENT_BOOK: 'Booked an appointment',

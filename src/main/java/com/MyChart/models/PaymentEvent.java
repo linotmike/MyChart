@@ -9,7 +9,7 @@ import java.util.UUID;
 @Entity
 @Table(name = "payment_events")
 public class PaymentEvent {
-    public enum Kind { STARTED, REUSED, EXPIRED, CHECKED, SUCCEEDED, FAILED, MISMATCH, PAID_TWICE, REFUNDED }
+    public enum Kind { STARTED, REUSED, EXPIRED, CHECKED, SUCCEEDED, FAILED, MISMATCH, PAID_TWICE, REFUNDED, RECEIVED_AT_COUNTER }
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)

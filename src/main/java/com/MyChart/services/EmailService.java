@@ -93,4 +93,18 @@ public class EmailService {
                 + "\n\nIf you did not expect this, ignore this email.");
         sender.send(message);
     }
+
+    public void sendStaffInvitation(String to, String token, Instant expiresAt, String organizationName, String roleName) {
+        requireConfigured();
+        SimpleMailMessage message = new SimpleMailMessage();
+        message.setFrom(from);
+        message.setTo(to);
+        message.setSubject("Join " + organizationName + " on MyChart Ethiopia");
+        message.setText("You've been invited to join " + organizationName + " on MyChart Ethiopia as " + roleName + ".\n\n"
+                + "Accept the invitation:\n" + frontend + "#staff=" + token
+                + "\n\nThis single-use link expires at " + expiresAt + " (UTC). Enter this email address when accepting."
+                + " If you already have a MyChart staff account, use its password."
+                + "\n\nDo not forward this link. If you did not expect this, ignore this email.");
+        sender.send(message);
+    }
 }

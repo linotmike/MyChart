@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { careApi, onboardingApi, UNAUTHORIZED_EVENT, type Session, TWO_STEP_PENDING, TWO_STEP_SETUP } from './api';
+import { careApi, onboardingApi, staffInvitationApi, UNAUTHORIZED_EVENT, type Session, TWO_STEP_PENDING, TWO_STEP_SETUP } from './api';
 import { TwoStepCode, TwoStepRequired } from './portal/TwoStep';
 import { AcceptInvitation, ResetPassword } from './portal/AccountScreens';
 import { ClinicPortal } from './portal/ClinicPortal';
@@ -11,13 +11,13 @@ import { t } from './i18n';
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
 
 /** Reads #invite=… or #reset=… without side effects (React may call state initializers twice). */
-function hashToken(name: 'invite' | 'reset' | 'proxy'): string | null {
+function hashToken(name: 'invite' | 'reset' | 'proxy' | 'staff'): string | null {
   return new URLSearchParams(window.location.hash.slice(1)).get(name);
 }
 
 /** Removes a token from the address bar so it is not kept in history or shown over someone's shoulder. */
 function clearHash() {
-  if (hashToken('invite') !== null || hashToken('reset') !== null || hashToken('proxy') !== null) {
+  if (hashToken('invite') !== null || hashToken('reset') !== null || hashToken('proxy') !== null || hashToken('staff') !== null) {
     window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
   }
 }
@@ -31,6 +31,7 @@ export function Onboarding() {
   const [invite, setInvite] = useState<string | null>(() => hashToken('invite'));
   const [reset, setReset] = useState<string | null>(() => hashToken('invite') === null ? hashToken('reset') : null);
   const [proxy, setProxy] = useState<string | null>(() => hashToken('proxy'));
+  const [staff, setStaff] = useState<string | null>(() => hashToken('staff'));
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -45,11 +46,13 @@ export function Onboarding() {
       const nextInvite = hashToken('invite');
       const nextReset = nextInvite === null ? hashToken('reset') : null;
       const nextProxy = hashToken('proxy');
-      if (nextInvite === null && nextReset === null && nextProxy === null) return;
+      const nextStaff = hashToken('staff');
+      if (nextInvite === null && nextReset === null && nextProxy === null && nextStaff === null) return;
       clearHash();
       if (nextInvite !== null) setInvite(nextInvite);
       if (nextReset !== null) setReset(nextReset);
       if (nextProxy !== null) setProxy(nextProxy);
+      if (nextStaff !== null) setStaff(nextStaff);
       clearMessages();
     };
     window.addEventListener('hashchange', receive);
@@ -154,6 +157,18 @@ export function Onboarding() {
     } finally { setBusy(false); }
   }
 
+  async function joinStaff(email: string, password: string) {
+    setBusy(true); clearMessages();
+    try {
+      if (!staff || !TOKEN.test(staff)) throw new Error('This invitation link is incomplete. Ask for a new one.');
+      await staffInvitationApi.accept(staff, email, password);
+      setStaff(null);
+      await signIn(email, password);
+    } catch (failure) {
+      setError(message(failure));
+    } finally { setBusy(false); }
+  }
+
   async function choosePassword(password: string) {
     setBusy(true); clearMessages();
     try {
@@ -177,6 +192,12 @@ export function Onboarding() {
       onCancel={() => { setProxy(null); clearMessages(); }} title={t('Accept family access')}
       signedInAs={session?.email} onSignOut={() => void signOutForInvitation()}
       intro="You've been invited to help manage a family member's health record. Enter the email address the invitation was sent to and choose a password. If you already have a MyChart account, enter its password." />;
+  }
+  if (staff !== null) {
+    return <AcceptInvitation busy={busy} error={error} onAccept={(email, password) => void joinStaff(email, password)}
+      onCancel={() => { setStaff(null); clearMessages(); }} title="Join your hospital's staff"
+      signedInAs={session?.email} onSignOut={() => void signOutForInvitation()}
+      intro="You've been invited to work in MyChart for a hospital or clinic. Enter the email address the invitation was sent to and choose a password of at least 12 characters. If you already have a MyChart staff account, enter its password." />;
   }
   if (reset !== null) {
     return <ResetPassword busy={busy} error={error} onReset={(password) => void choosePassword(password)}
