@@ -1090,7 +1090,7 @@ test.describe('QA: release 1.1', () => {
     await page.locator('#timeline-kind').selectOption('VISIT');
     await expect(entries.first()).toContainText('Visit');
     expect(await entries.count()).toBeLessThan(total);
-    for (const text of await entries.allInnerTexts()) expect(text).toContain('Visit');
+    for (const text of await entries.allTextContents()) expect(text).toContain('Visit');
     await page.locator('#timeline-kind').selectOption('');
     await expect(entries).toHaveCount(total);
     // The unreleased-result rule holds here too: nothing marked "Not yet released" reaches the patient.
@@ -1282,14 +1282,17 @@ test.describe('QA: release 1.1', () => {
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
       // Name the widest element past the edge so a failure says what to fix.
       const culprit = overflow <= 0 ? '' : await page.evaluate(() => {
-        let worst = { right: 0, what: '' };
-        for (const el of Array.from(document.querySelectorAll('body *'))) {
-          const right = el.getBoundingClientRect().right;
-          if (right > window.innerWidth && right > worst.right) {
-            worst = { right, what: `${el.tagName.toLowerCase()}.${(el as HTMLElement).className} "${(el.textContent ?? '').slice(0, 60)}"` };
+        // The innermost elements past the edge, skipping ones inside a container that scrolls sideways by design.
+        const scrolls = (el: Element | null): boolean => {
+          for (let p = el?.parentElement; p; p = p.parentElement) {
+            if (['auto', 'scroll', 'hidden'].includes(getComputedStyle(p).overflowX)) return true;
           }
-        }
-        return worst.what;
+          return false;
+        };
+        const past = Array.from(document.querySelectorAll('body *')).filter((el) =>
+          el.getBoundingClientRect().right > window.innerWidth + 0.5 && !scrolls(el));
+        return past.filter((el) => !past.some((other) => other !== el && el.contains(other))).slice(0, 4)
+          .map((el) => `${el.tagName.toLowerCase()}.${(el as HTMLElement).className} "${(el.textContent ?? '').slice(0, 50)}"`).join(' | ');
       });
       expect(overflow, `${label}: horizontal overflow from ${culprit}`).toBeLessThanOrEqual(0);
     };

@@ -454,4 +454,4 @@
 
 /* Long unbroken text (email addresses, IP addresses) wraps instead of widening the page on a phone. */
 .portal .profile-head > div, .portal .rows li > span:first-child { min-width: 0; }
-.portal .profile-head .muted, .portal .rows .muted { overflow-wrap: anywhere; }
+.portal .profile-head .muted, .portal .rows li > span:first-child { overflow-wrap: anywhere; }
