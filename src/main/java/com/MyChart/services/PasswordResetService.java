@@ -37,9 +37,11 @@ public class PasswordResetService {
     private final PasswordResetTokenRepository tokens;
     private final PasswordHasher hasher;
     private final EmailService email;
+    private final com.MyChart.sessions.SessionDirectory sessions;
 
     public PasswordResetService(AccountRepository accounts, PasswordResetTokenRepository tokens, PasswordHasher hasher,
-                                EmailService email) {
+                                EmailService email, com.MyChart.sessions.SessionDirectory sessions) {
+        this.sessions = sessions;
         this.accounts = accounts;
         this.tokens = tokens;
         this.hasher = hasher;
@@ -87,5 +89,7 @@ public class PasswordResetService {
         LoginAttemptService.clear(account);
         token.setUsedAt(now);
         tokens.useAllFor(account.getId(), now);
+        // Whoever knew the old password is signed out everywhere.
+        sessions.endAll(account.getEmail(), null);
     }
 }

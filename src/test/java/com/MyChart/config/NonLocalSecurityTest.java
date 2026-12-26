@@ -20,7 +20,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(AuthenticationController.class)
-@Import({SecurityConfig.class, AccountService.class, PasswordHasher.class})
+@Import({SecurityConfig.class, AccountService.class, PasswordHasher.class, com.MyChart.sessions.SessionDirectory.class})
 @ActiveProfiles("dev")
 class NonLocalSecurityTest {
 

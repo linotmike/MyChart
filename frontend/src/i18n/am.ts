@@ -449,4 +449,16 @@ export const am: Record<string, string> = {
   'This shows records entered in MyChart and records sent by facilities connected to MyChart. Care at other places does not appear here.': 'ይህ በMyChart የገቡ መዝገቦችን እና ከMyChart ጋር በተገናኙ ተቋማት የተላኩ መዝገቦችን ያሳያል። በሌሎች ቦታዎች ያገኙት ሕክምና እዚህ አይታይም።',
   'Your timeline could not be loaded. Try again in a moment.': 'የጤና ታሪክዎ ሊጫን አልቻለም። ትንሽ ቆይተው እንደገና ይሞክሩ።',
   'See everything in date order, from every connected facility': 'ከሁሉም የተገናኙ ተቋማት የመጡትን ሁሉ በቀን ቅደም ተከተል ይመልከቱ',
+  // Signed-in devices
+  'Where you\'re signed in': 'የገቡባቸው መሣሪያዎች',
+  'If you see a device you don\'t recognize, sign it out and change your password.': 'የማያውቁት መሣሪያ ካዩ ያስወጡት እና የይለፍ ቃልዎን ይቀይሩ።',
+  'This device': 'ይህ መሣሪያ',
+  'Signed in {date}': 'የገቡት {date}',
+  'Last active {date}': 'መጨረሻ የተጠቀሙት {date}',
+  'Sign out': 'ውጣ',
+  '{device} signed out.': '{device} ወጥቷል።',
+  'Sign out everywhere else': 'ከሌሎች መሣሪያዎች ሁሉ ውጣ',
+  'Signed out everywhere else.': 'ከሌሎች መሣሪያዎች ሁሉ ወጥተዋል።',
+  'Your signed-in devices could not be loaded.': 'የገቡባቸው መሣሪያዎች ሊጫኑ አልቻሉም።',
+  'That did not work. Try again.': 'አልተሳካም። እንደገና ይሞክሩ።',
 };

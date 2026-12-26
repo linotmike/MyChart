@@ -666,8 +666,14 @@ test.describe('QA: screens', () => {
 
     await signIn(page, mail);
     await expect(page.locator('.portal-header')).toBeVisible();
+    // A second device signed in to the same account.
+    const otherDevice = await Session.login(mail);
+    expect((await otherDevice.get('/api/v1/auth/me')).status()).toBe(200);
     await page.getByRole('button', { name: 'Menu' }).click();
     await page.getByRole('link', { name: 'Sign-in security' }).click();
+    const devices = page.getByTestId('signed-in-session');
+    await expect(devices).toHaveCount(2);
+    await expect(devices.filter({ hasText: 'This device' })).toHaveCount(1);
     const card = page.getByTestId('two-step-settings');
     await card.getByRole('button', { name: 'Turn on two-step sign-in' }).click();
     await expect(card.locator('img.two-step-qr')).toBeVisible();
@@ -707,6 +713,10 @@ test.describe('QA: screens', () => {
     await page.locator('#two-step-code').fill(codes[0]);
     await page.getByRole('button', { name: 'Continue' }).click();
     await expect(page.locator('.portal-header')).toBeVisible();
+
+    // Turning two-step sign-in on signed every other session out.
+    expect((await otherDevice.get('/api/v1/auth/me')).status()).toBe(401);
+    await otherDevice.dispose();
   });
 
   test('U10 connected mode: an admin connects a hospital EMR and its records show read-only in the chart', async ({ page, request }) => {

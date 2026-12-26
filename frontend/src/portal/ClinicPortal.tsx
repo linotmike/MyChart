@@ -5,6 +5,7 @@ import {
   Patient, Page as ApiPage, DoctorDashboardData, DashboardAppointment,
 } from '../api';
 import { TwoStepSettings } from './TwoStep';
+import { SignedInSessions } from './SignedInSessions';
 import { SourceTag } from './SourceTag';
 import { AdminFacilities } from './AdminFacilities';
 import { AdminIdentity } from './AdminIdentity';
@@ -141,7 +142,7 @@ export function ClinicPortal({ session, onSignOut }: { session: Session; onSignO
       {error && <div className="banner error" role="alert">{error}<button className="link-button" onClick={() => { setError(''); refresh(); }}>Try again</button></div>}
       {page === 'security' ? <div>
         <div className="page-title"><span className="page-icon"><Icon name="shield" size={26} /></span><h1>Sign-in security</h1></div>
-        <p className="muted">Signed in as {session.email}</p><TwoStepSettings notify={notify} /></div>
+        <p className="muted">Signed in as {session.email}</p><TwoStepSettings notify={notify} /><SignedInSessions notify={notify} /></div>
         : isAdmin ? (page === 'facilities' ? <AdminFacilities notify={notify} /> : page === 'identity' ? <AdminIdentity notify={notify} />
           : page === 'organizations' ? <AdminOrganizations notify={notify} />
           : <Applications notify={notify} />) : !providers ? (!error && <Loading />) : <>

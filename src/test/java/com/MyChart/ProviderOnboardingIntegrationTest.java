@@ -97,9 +97,10 @@ class ProviderOnboardingIntegrationTest {
         assertEquals("PENDING", application.get("status").asText());
         assertFalse(accounts.findByEmail("provider@example.test").orElseThrow().isEnabled());
         login("provider@example.test", 401);
+        // A disabled account's session is ended rather than only refused.
         mvc.perform(get("/api/v1/onboarding/provider-applications")
                         .with(user("provider@example.test").roles("PROVIDER")))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isUnauthorized());
         MockHttpSession admin = login("admin@example.test", 204);
         mvc.perform(get("/api/v1/onboarding/provider-applications").session(admin))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(1))
@@ -178,7 +179,8 @@ class ProviderOnboardingIntegrationTest {
         for (String role : new String[]{"PROVIDER", "STAFF", "PATIENT"}) {
             mvc.perform(post("/api/v1/onboarding/provider-applications/{id}/approve", id)
                             .with(user("duplicate@example.test").roles(role)).with(csrf()))
-                    .andExpect(status().isForbidden());
+                    // Disabled until approved: the session is ended, so nothing it asks for goes through.
+                    .andExpect(status().isUnauthorized());
         }
     }
 

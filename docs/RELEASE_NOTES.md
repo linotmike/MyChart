@@ -2,6 +2,11 @@
 
 ## 1.1 (in progress)
 
+- **Where you're signed in.** Under sign-in security, patients and staff see every device they're signed in on
+  (device, when signed in, last active, IP address), and can sign out any other device or all of them at once.
+  A password reset signs the account out everywhere; turning two-step sign-in on or off signs out every other
+  device; a disabled account is signed out on its next request (checked at most a minute apart,
+  `mychart.sessions.recheck-seconds`). Sessions are held by the one application server, as before.
 - **Timeline.** Patients (**Menu → Timeline**, or from Health Summary) and doctors (**Timeline** tab in the chart)
   see the whole record in date order: health issues, allergies, medications, test results, visits and
   appointments, from MyChart and from every connected facility, each marked with where it came from. Each facility

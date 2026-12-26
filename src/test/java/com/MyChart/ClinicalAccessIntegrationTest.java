@@ -103,7 +103,8 @@ class ClinicalAccessIntegrationTest {
         read("/api/v1/patients/" + patient + "/encounters", "other@example.test", "PROVIDER", 403);
         read("/api/v1/patients/" + patient, "admin@example.test", "PLATFORM_ADMIN", 403);
         jdbc.update("UPDATE accounts SET enabled = false WHERE email = 'owner@example.test'");
-        read("/api/v1/patients/" + patient, "owner@example.test", "PROVIDER", 403);
+        // A disabled account is signed out on its next request.
+        read("/api/v1/patients/" + patient, "owner@example.test", "PROVIDER", 401);
     }
 
     @Test
