@@ -155,11 +155,13 @@ class FrontDeskIntegrationTest {
                 .andExpect(jsonPath("$.totals[0].method").value("CASH"))
                 .andExpect(jsonPath("$.payments[0].receipt", matchesPattern("MC-\\d{4}-\\d{6}")));
 
-        // What the desk did is in the patient's access log.
-        Integer logged = jdbc.queryForObject("SELECT COUNT(*) FROM access_events WHERE patient_id = ? AND action IN "
+        // What the desk did is in the patient's access log, and so is the other hospital's refused attempt.
+        Integer logged = jdbc.queryForObject("SELECT COUNT(*) FROM access_events WHERE patient_id = ? AND outcome = 'ALLOWED' AND action IN "
                 + "('FRONT_DESK_PATIENT_REGISTER', 'APPOINTMENT_BOOK', 'BILL_CREATE', 'COUNTER_PAYMENT_RECORD')",
                 Integer.class, UUID.fromString(patient));
         assertEquals(4, logged);
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM access_events WHERE patient_id = ? AND outcome = 'DENIED' "
+                + "AND action = 'COUNTER_PAYMENT_RECORD'", Integer.class, UUID.fromString(patient)));
     }
 
     @Test
