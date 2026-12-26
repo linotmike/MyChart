@@ -218,6 +218,18 @@ export const adminApi = {
   },
 };
 
+export interface SignedInSession { id: string; current: boolean; signedInAt: string; lastSeenAt: string; device: string; ipAddress: string }
+
+/** Where the signed-in person is signed in. */
+export const sessionsApi = {
+  list: (signal: AbortSignal) => read<SignedInSession[]>('/api/v1/auth/sessions', signal),
+  end: async (id: string): Promise<void> => {
+    await mutate(`/api/v1/auth/sessions/${encodeURIComponent(id)}`, undefined, undefined, 'DELETE');
+  },
+  endOthers: async (): Promise<number> =>
+    ((await (await mutate('/api/v1/auth/sessions/end-others')).json()) as { ended: number }).ended,
+};
+
 export type OrganizationKind = 'HOSPITAL' | 'CLINIC' | 'HEALTH_CENTER' | 'LABORATORY' | 'PHARMACY' | 'DIAGNOSTIC_IMAGING' | 'HEALTH_SYSTEM' | 'OTHER';
 export type OrganizationRole = 'ADMIN' | 'CLINICIAN' | 'FRONT_DESK' | 'BILLING';
 export interface OrganizationSummary {

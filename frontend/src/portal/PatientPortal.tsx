@@ -8,6 +8,7 @@ import './portal.css';
 import { dateLocale, numberLocale, t } from '../i18n';
 import { LanguageSwitch } from '../i18n/LanguageSwitch';
 import { TwoStepSettings } from './TwoStep';
+import { SignedInSessions } from './SignedInSessions';
 import { SourceTag } from './SourceTag';
 import { Timeline } from './Timeline';
 
@@ -867,6 +868,7 @@ function Profile({ patient, session, refresh, notify }: {
     </section>
     <TextAlerts patient={patient} refresh={refresh} notify={notify} />
     <TwoStepSettings notify={notify} />
+    <SignedInSessions notify={notify} />
     <Sharing patient={patient} session={session} refresh={refresh} notify={notify} />
   </div>;
 }

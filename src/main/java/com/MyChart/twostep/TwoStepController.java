@@ -1,5 +1,6 @@
 package com.MyChart.twostep;
 
+import com.MyChart.sessions.SessionDirectory;
 import com.MyChart.models.Account;
 import com.MyChart.repositories.AccountRepository;
 import com.MyChart.services.AccountService;
@@ -35,9 +36,11 @@ public class TwoStepController {
     private final AccountRepository accounts;
     private final AccountService accountService;
     private final LoginAttemptService attempts;
+    private final SessionDirectory sessions;
 
     public TwoStepController(TwoStepService twoStep, AccountRepository accounts, AccountService accountService,
-                             LoginAttemptService attempts) {
+                             LoginAttemptService attempts, SessionDirectory sessions) {
+        this.sessions = sessions;
         this.twoStep = twoStep;
         this.accounts = accounts;
         this.accountService = accountService;
@@ -61,6 +64,8 @@ public class TwoStepController {
         List<String> codes = twoStep.enable(account, body.code(), request.getSession());
         // Someone who had to turn it on before using the app has now proved both steps.
         if (TwoStepSessions.holding(authentication, TwoStepSessions.SETUP)) finish(account, request, response);
+        // A security change: every other session signs in again.
+        sessions.endAll(account.getEmail(), SessionDirectory.currentHandle(request));
         return new RecoveryCodesResponse(codes);
     }
 
@@ -90,8 +95,10 @@ public class TwoStepController {
 
     @PostMapping("/disable")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void disable(@Valid @RequestBody PasswordRequest body, Authentication authentication) {
-        twoStep.disable(account(authentication), body.password());
+    public void disable(@Valid @RequestBody PasswordRequest body, Authentication authentication, HttpServletRequest request) {
+        Account account = account(authentication);
+        twoStep.disable(account, body.password());
+        sessions.endAll(account.getEmail(), SessionDirectory.currentHandle(request));
     }
 
     private void finish(Account account, HttpServletRequest request, HttpServletResponse response) {

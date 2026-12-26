@@ -50,7 +50,7 @@ public class SecurityConfig {
     @Bean
     public SecurityFilterChain securityFilterChain(
             HttpSecurity http, ObjectMapper mapper, Environment environment, LoginAttemptService attempts,
-            TwoStepService twoStep, AccountRepository accounts
+            TwoStepService twoStep, AccountRepository accounts, com.MyChart.sessions.SessionDirectory sessions
     ) throws Exception {
         http.headers(headers -> headers
                         // The web app loads nothing from other sites. Inline styles are allowed for React style props.
@@ -128,6 +128,8 @@ public class SecurityConfig {
                                     "/api/v1/auth/two-step/recovery-codes")
                                 .hasAnyRole("PATIENT", "PROVIDER", "STAFF", "PLATFORM_ADMIN")
                             .requestMatchers("/api/v1/dashboard/**").hasAnyRole("PROVIDER", "STAFF")
+                            .requestMatchers("/api/v1/auth/sessions", "/api/v1/auth/sessions/**")
+                                .hasAnyRole("PATIENT", "PROVIDER", "STAFF", "PLATFORM_ADMIN")
                             .requestMatchers("/api/v1/auth/me").authenticated()
                             .anyRequest().denyAll())
                     // The payment provider cannot send our CSRF token. The webhook changes nothing on its own:
@@ -163,6 +165,16 @@ public class SecurityConfig {
                             }))
                     .addFilterBefore(new LoginThrottleFilter(attempts, response -> tooManyAttempts(response, mapper)),
                             UsernamePasswordAuthenticationFilter.class)
+                    // Tracks signed-in sessions for "where you're signed in", and signs out disabled accounts.
+                    .addFilterAfter(new com.MyChart.sessions.SessionActivityFilter(sessions, accounts,
+                            java.time.Duration.ofSeconds(environment.getProperty("mychart.sessions.recheck-seconds", Long.class, 60L)),
+                            response -> {
+                        try {
+                            writeProblem(response, mapper, HttpStatus.UNAUTHORIZED, "Your session has ended. Sign in again.");
+                        } catch (IOException e) {
+                            throw new java.io.UncheckedIOException(e);
+                        }
+                    }), org.springframework.security.web.authentication.AnonymousAuthenticationFilter.class)
                     .logout(logout -> logout
                             .logoutUrl("/api/v1/auth/logout")
                             .deleteCookies("JSESSIONID")
