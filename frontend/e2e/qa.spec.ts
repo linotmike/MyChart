@@ -1312,3 +1312,112 @@ test.describe('QA: release 1.1', () => {
     await context.close();
   });
 });
+
+// The hospital front desk, end to end: invited by the hospital's administrator, it registers a patient, books them
+// with a doctor, bills them and takes cash, and closes the day. It never sees the health record.
+test.describe('QA: front desk', () => {
+  test('F1 an administrator invites front desk staff, who register, book, bill and take cash', async ({ page }) => {
+    const deskEmail = email('front.desk');
+    const hospital = `QA Front Desk Hospital ${RUN}`;
+    const patientFamily = `Desk${RUN}`;
+    const admin = await Session.login(ADMIN.email, ADMIN.password);
+    const facility = await admin.json<{ id: string; organizationId: string }>(admin.post('/api/v1/admin/facilities',
+      { name: hospital, type: 'HOSPITAL', ownership: 'PRIVATE', region: 'Addis Ababa', city: 'Addis Ababa' }), 201);
+    const a = await Session.login(DR_A.email);
+    const doctor = (await a.json<{ providers: { id: string; displayName: string }[] }>(a.get('/api/v1/access/context'))).providers[0];
+    const windows = ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY', 'SUNDAY']
+      .map((dayOfWeek) => ({ dayOfWeek, startTime: '08:00', endTime: '17:00' }));
+    await a.json(a.put(`/api/v1/providers/${doctor.id}/availability`, { windows }));
+    expect(await status(admin.put(`/api/v1/admin/facilities/${facility.id}/providers/${doctor.id}`, {}))).toBeLessThan(300);
+
+    // The administrator invites the front desk from the organization page.
+    await signIn(page, ADMIN.email, ADMIN.password);
+    await page.locator('.shortcut-inner').getByText('Organizations').click();
+    await page.getByTestId('organization-row').filter({ hasText: hospital }).getByRole('button', { name: 'Open' }).click();
+    const before = Date.now() - 1000;
+    const invite = page.getByTestId('invite-staff');
+    await invite.locator('#inv-email').fill(deskEmail);
+    await invite.locator('#inv-role').selectOption('FRONT_DESK');
+    await invite.getByRole('button', { name: 'Send invitation' }).click();
+    await expect(page.locator('.toast')).toContainText('Invitation sent');
+    await expect(page.getByTestId('pending-invitation').filter({ hasText: deskEmail })).toContainText('Front desk');
+    await signOut(page);
+
+    // The invited person sets a password and lands on the front desk.
+    const token = await emailToken(deskEmail, 'staff', before);
+    await page.goto(`/#staff=${token}`);
+    await page.locator('#invite-email').fill(deskEmail);
+    await page.locator('#invite-password').fill(PASSWORD);
+    await page.locator('#invite-confirm').fill(PASSWORD);
+    await page.getByRole('button', { name: 'Accept invitation' }).click();
+    const desk = page.getByTestId('front-desk');
+    await expect(desk).toBeVisible();
+    await expect(desk).toContainText(hospital);
+
+    // Register a new patient with the hospital's number.
+    await desk.getByRole('button', { name: 'Register a new patient' }).click();
+    await page.locator('#fd-given').fill('Hirut');
+    await page.locator('#fd-family').fill(patientFamily);
+    await page.locator('#fd-dob').fill('1991-06-15');
+    await page.locator('#fd-number').fill(`FD-${RUN}`);
+    await page.getByRole('button', { name: 'Register', exact: true }).click();
+    await expect(page.locator('.toast')).toContainText('registered');
+    const panel = page.getByTestId('desk-patient-panel');
+    await expect(panel).toContainText(`Hirut ${patientFamily}`);
+    await expect(panel).toContainText(`FD-${RUN}`);
+
+    // Book with the hospital's doctor tomorrow.
+    const book = panel.getByTestId('desk-book');
+    await book.locator('#bk-doctor').selectOption(doctor.id);
+    await book.locator('#bk-date').fill(addisDate(1));
+    await book.locator('.slot').first().click();
+    await expect(page.locator('.toast')).toContainText('Booked');
+    await expect(panel.getByTestId('desk-appointment')).toHaveCount(1);
+
+    // Bill and take cash at the counter.
+    await panel.getByRole('button', { name: 'New bill' }).click();
+    await page.locator('#nb-desc').fill('Card and consultation');
+    await page.locator('#nb-amount').fill('250');
+    await page.getByRole('button', { name: 'Add bill' }).click();
+    await expect(page.locator('.toast')).toContainText('Bill added');
+    const bill = panel.getByTestId('desk-bill').filter({ hasText: 'Card and consultation' });
+    await bill.getByRole('button', { name: 'Take payment' }).click();
+    await bill.getByRole('button', { name: /received/ }).click();
+    await expect(page.getByTestId('counter-receipt')).toContainText(/Receipt MC-\d{4}-\d{6}/);
+    await expect(bill).toContainText('Paid, receipt MC-');
+
+    // The day's payments, and tomorrow's schedule.
+    await page.getByRole('tab', { name: 'Payments today' }).click();
+    await expect(page.getByTestId('day-total')).toContainText('250');
+    await expect(page.getByTestId('cashier-total')).toContainText(deskEmail);
+    await page.getByRole('tab', { name: 'Schedule' }).click();
+    await page.locator('#sc-date').fill(addisDate(1));
+    await expect(page.getByTestId('desk-schedule-row').filter({ hasText: patientFamily })).toContainText(doctor.displayName.split(' · ')[0]);
+
+    // The desk never opens the health record; the doctor now has the patient.
+    const staff = await Session.login(deskEmail);
+    const found = await staff.json<{ id: string }[]>(staff.get(`/api/v1/front-desk/${facility.organizationId}/patients?q=${patientFamily}`));
+    expect(found).toHaveLength(1);
+    for (const path of ['', '/conditions', '/medications', '/results', '/timeline']) {
+      expect(await status(staff.get(`/api/v1/patients/${found[0].id}${path}`)), `front desk ${path}`).toBe(403);
+    }
+    expect(await status(a.get(`/api/v1/patients/${found[0].id}`))).toBe(200);
+    await staff.dispose(); await a.dispose(); await admin.dispose();
+  });
+
+  test('F2 the front desk fits a phone screen', async ({ browser }) => {
+    const context = await browser.newContext({ viewport: { width: 360, height: 780 }, timezoneId: 'Africa/Addis_Ababa' });
+    const page = await context.newPage();
+    const errors = watchErrors(page);
+    await signIn(page, email('front.desk'));
+    await expect(page.getByTestId('front-desk')).toBeVisible();
+    for (const tab of ['Patients', 'Schedule', 'Payments today']) {
+      await page.getByRole('tab', { name: tab }).click();
+      await page.waitForTimeout(600);
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      expect(overflow, `${tab}: horizontal overflow`).toBeLessThanOrEqual(0);
+    }
+    expect(errors).toEqual([]);
+    await context.close();
+  });
+});

@@ -290,6 +290,66 @@ export const organizationApi = {
   },
 };
 
+export interface PendingInvitation { id: string; email: string; role: OrganizationRole; sentAt: string | null; expiresAt: string }
+/** Staff invitations: an organization's administrators invite people to join by email. */
+export const staffInvitationApi = {
+  pending: (organization: string, signal: AbortSignal) =>
+    read<PendingInvitation[]>(`/api/v1/organizations/${organization}/invitations`, signal),
+  invite: async (organization: string, email: string, role: OrganizationRole): Promise<PendingInvitation> =>
+    (await mutate(`/api/v1/organizations/${organization}/invitations`, json({ email, role }), 'application/json')).json() as Promise<PendingInvitation>,
+  revoke: async (organization: string, invitation: string): Promise<void> => {
+    await mutate(`/api/v1/organizations/${organization}/invitations/${invitation}`, undefined, undefined, 'DELETE');
+  },
+  accept: async (token: string, email: string, password: string): Promise<void> => {
+    await mutate('/api/v1/staff-invitations/accept', json({ token, email, password }), 'application/json');
+  },
+};
+
+export interface FrontDesk { organizationId: string; name: string; facilities: { id: string; name: string }[]; doctors: { id: string; name: string }[] }
+export interface DeskPatient {
+  id: string; givenName: string; familyName: string; dateOfBirth: string; phoneNumber: string | null; nationalIdLast4: string | null;
+  hospitalNumber: string | null; registeredAt: string; hasMyChartAccount: boolean;
+}
+export interface DeskAppointment {
+  id: string; patientId: string; patientName: string; hospitalNumber: string | null; doctorId: string; doctorName: string;
+  startsAt: string; endsAt: string; status: 'SCHEDULED' | 'CANCELLED' | 'COMPLETED' | 'NO_SHOW';
+}
+export interface DeskPatientDetail { patient: DeskPatient; appointments: DeskAppointment[] }
+export interface RegisterPatient {
+  givenName: string; familyName: string; dateOfBirth: string; nationalId?: string; phoneNumber?: string; hospitalNumber?: string;
+  doctorId?: string | null; acknowledgePossibleDuplicate?: boolean;
+}
+export interface CounterPayment {
+  txRef: string; receipt: string; amountEtb: number; method: 'CASH' | 'CARD'; reference: string | null; receivedAt: string; receivedBy: string;
+}
+export interface DaySummary {
+  date: string; totalEtb: number;
+  totals: { receivedBy: string; method: 'CASH' | 'CARD'; count: number; totalEtb: number }[];
+  payments: { receipt: string; receivedAt: string; patientName: string; description: string; amountEtb: number; method: 'CASH' | 'CARD';
+    reference: string | null; receivedBy: string; status: string }[];
+}
+
+/** The hospital front desk: registration, the day's schedule and payments taken at the counter. No clinical records. */
+export const frontDeskApi = {
+  desk: (organization: string, signal: AbortSignal) => read<FrontDesk>(`/api/v1/front-desk/${organization}`, signal),
+  search: (organization: string, q: string, signal: AbortSignal) =>
+    read<DeskPatient[]>(`/api/v1/front-desk/${organization}/patients?q=${encodeURIComponent(q)}`, signal),
+  register: async (organization: string, body: RegisterPatient): Promise<DeskPatient> =>
+    (await mutate(`/api/v1/front-desk/${organization}/patients`, json(body), 'application/json')).json() as Promise<DeskPatient>,
+  link: async (organization: string, nationalId: string, dateOfBirth: string, hospitalNumber: string): Promise<DeskPatient> =>
+    (await mutate(`/api/v1/front-desk/${organization}/patients/link`, json({ nationalId, dateOfBirth, hospitalNumber }),
+      'application/json')).json() as Promise<DeskPatient>,
+  patient: (organization: string, patient: string, signal: AbortSignal) =>
+    read<DeskPatientDetail>(`/api/v1/front-desk/${organization}/patients/${patient}`, signal),
+  schedule: (organization: string, date: string, signal: AbortSignal) =>
+    read<DeskAppointment[]>(`/api/v1/front-desk/${organization}/schedule?date=${date}`, signal),
+  daySummary: (organization: string, date: string, signal: AbortSignal) =>
+    read<DaySummary>(`/api/v1/front-desk/${organization}/day-summary?date=${date}`, signal),
+  takePayment: async (patient: string, bill: string, method: 'CASH' | 'CARD', amountEtb: string, reference: string): Promise<CounterPayment> =>
+    (await mutate(`/api/v1/patients/${patient}/bills/${bill}/counter-payments`, json({ method, amountEtb, reference }),
+      'application/json')).json() as Promise<CounterPayment>,
+};
+
 export interface IdentitySide {
   id: string; givenName: string; familyName: string; dateOfBirth: string; nationalIdLast4: string | null; phoneLast4: string | null;
   hasAccount: boolean; registeredAt: string[]; entries: Record<string, number>;

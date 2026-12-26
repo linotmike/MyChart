@@ -2,6 +2,23 @@
 
 ## 1.1 (in progress)
 
+- **Hospital front desk.** A hospital's administrators invite staff by email (**Organization → Invite someone by
+  email**); the link sets up a MyChart staff account. **Front desk** staff, who also act as cashier, get a **Front desk**
+  page:
+  - **Register patients** at the hospital, with its own hospital number (unique per hospital), phone and Fayda number.
+    Fayda numbers and phone plus birth date are checked for duplicates. Someone already in MyChart is found only by
+    their Fayda number **and** date of birth together, and is told they were registered.
+  - **Book, see and cancel visits** with any doctor who works at the hospital, and see the day's schedule. A doctor
+    booked for a patient they don't have yet gets the record.
+  - **Bill and take payment at the counter, in cash or by card**, with a receipt number (the same numbering as
+    online payments) and a print button. Only the full amount is taken; a bill the patient is paying online can't
+    be paid twice.
+  - **Close the day**: totals per person and method, with every receipt.
+  Front desk staff never see health issues, medications, results, visit notes or messages; everything they do is
+  in the patient's access log. Administrators can do front desk work too.
+- **Security fix: a device that had just signed in was missed by "Sign out everywhere".** Sessions are now
+  registered at sign-in.
+
 - **Audit log for investigations.** The access log now also records sign-ins (including failed and locked ones),
   sign-outs, two-step codes and changes, password resets, devices signed out, and administrative changes:
   facilities, record systems, connection keys, organizations and their members, doctor approvals and duplicate

@@ -6,5 +6,7 @@ public enum PaymentMethod {
     CBE_BIRR,
     CARD,
     BANK,
-    OTHER
+    OTHER,
+    /** Taken at the counter by front desk staff. */
+    CASH
 }

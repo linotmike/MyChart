@@ -44,6 +44,11 @@ public class AppointmentService {
     private final ZoneId timeZone;
     private final Duration slotDuration;
     private final ClinicalAccess access;
+    private com.MyChart.repositories.PatientProviderGrantRepository grants;
+
+    /** Optional so unit tests can build the service without it. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setGrants(com.MyChart.repositories.PatientProviderGrantRepository grants) { this.grants = grants; }
 
     public AppointmentService(
             AppointmentRepository appointmentRepository,
@@ -94,6 +99,11 @@ public class AppointmentService {
         appointment.setProvider(provider);
         appointment.setStartsAt(startsAt);
         appointment.setEndsAt(endsAt);
+        // Booked by the hospital front desk with one of its doctors who does not have this patient yet: the doctor
+        // gets the record so they can see the patient. The patient sees the doctor on their sharing list.
+        if (grants != null && !access.providerHasPatient(provider.getId(), patient)) {
+            grants.save(new com.MyChart.models.PatientProviderGrant(patient, provider));
+        }
         return AppointmentResponse.from(appointmentRepository.save(appointment));
     }
 

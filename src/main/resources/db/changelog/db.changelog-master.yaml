@@ -51,3 +51,5 @@ databaseChangeLog:
       file: db/changelog/db.changelog-results-workflow.yaml
   - include:
       file: db/changelog/db.changelog-facility-register.yaml
+  - include:
+      file: db/changelog/db.changelog-front-desk.yaml

@@ -51,7 +51,7 @@ export interface Proxy {
   id: string; email: string; relationship: ProxyRelationship; state: 'PENDING' | 'ACTIVE' | 'EXPIRED' | 'REVOKED';
   invitedAt: string; acceptedAt: string | null; revokedAt: string | null;
 }
-export type PaymentMethod = 'TELEBIRR' | 'CBE_BIRR' | 'CARD' | 'BANK' | 'OTHER';
+export type PaymentMethod = 'TELEBIRR' | 'CBE_BIRR' | 'CARD' | 'BANK' | 'OTHER' | 'CASH';
 export interface PaymentStarted { txRef: string; checkoutUrl: string; sandbox: boolean }
 export type PaymentStatus = 'PENDING' | 'SUCCEEDED' | 'FAILED' | 'EXPIRED' | 'REFUNDED';
 export interface PaymentState { txRef: string; status: PaymentStatus; failureReason: string | null; bill: Bill }

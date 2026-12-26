@@ -28,7 +28,8 @@ public interface FacilityRepository extends JpaRepository<Facility, UUID>, JpaSp
             and exists (select m.id from OrganizationMember m where m.organization = f.organization
               and m.account.id = :accountId and m.active = true and m.account.enabled = true
               and m.organization.status = com.MyChart.models.FacilityStatus.ACTIVE
-              and m.role in (com.MyChart.organizations.OrganizationRole.ADMIN, com.MyChart.organizations.OrganizationRole.BILLING))
+              and m.role in (com.MyChart.organizations.OrganizationRole.ADMIN, com.MyChart.organizations.OrganizationRole.BILLING,
+                com.MyChart.organizations.OrganizationRole.FRONT_DESK))
             order by f.name
             """)
     java.util.List<Facility> billableFor(@org.springframework.data.repository.query.Param("accountId") UUID accountId);

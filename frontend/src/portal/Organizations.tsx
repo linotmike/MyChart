@@ -1,7 +1,7 @@
 import { FormEvent, useEffect, useState } from 'react';
 import {
   Facility, FacilityContact, Membership, OrganizationDetail, OrganizationKind, OrganizationMember, OrganizationRole,
-  OrganizationSummary, adminApi, organizationApi,
+  OrganizationSummary, PendingInvitation, adminApi, organizationApi, staffInvitationApi,
 } from '../api';
 import { ConfirmButton, EmptyCard, Loading, PageTitle, errorText } from './PatientPortal';
 import { Icon } from './icons';
@@ -12,8 +12,9 @@ const KINDS: { id: OrganizationKind; label: string }[] = [
   { id: 'DIAGNOSTIC_IMAGING', label: 'Diagnostic imaging' }, { id: 'OTHER', label: 'Other' },
 ];
 const ROLES: { id: OrganizationRole; label: string; help: string }[] = [
-  { id: 'ADMIN', label: 'Administrator', help: 'Manages members, facility contacts and authorized institutional bills' },
-  { id: 'CLINICIAN', label: 'Clinician', help: '' }, { id: 'FRONT_DESK', label: 'Front desk', help: '' },
+  { id: 'ADMIN', label: 'Administrator', help: 'Manages members, facility contacts and bills, and can work the front desk' },
+  { id: 'CLINICIAN', label: 'Clinician', help: '' },
+  { id: 'FRONT_DESK', label: 'Front desk', help: 'Registers patients, books them with doctors here, bills and takes cash or card payments' },
   { id: 'BILLING', label: 'Billing', help: 'Manages institutional bills for patients already accessible' },
 ];
 const kindLabel = (kind: OrganizationKind) => KINDS.find((k) => k.id === kind)?.label ?? kind;
@@ -91,6 +92,7 @@ function OrganizationPanel({ organizationId, platformAdmin, notify, back }: {
 }) {
   const [detail, setDetail] = useState<OrganizationDetail | null>(null);
   const [members, setMembers] = useState<OrganizationMember[]>([]);
+  const [pending, setPending] = useState<PendingInvitation[]>([]);
   const [allFacilities, setAllFacilities] = useState<Facility[]>([]);
   const [editing, setEditing] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -101,6 +103,7 @@ function OrganizationPanel({ organizationId, platformAdmin, notify, back }: {
     Promise.all([organizationApi.detail(organizationId, s), organizationApi.members(organizationId, s),
       platformAdmin ? adminApi.facilities(s).then((page) => page.content) : Promise.resolve([] as Facility[])])
       .then(([d, m, f]) => { setDetail(d); setMembers(m); setAllFacilities(f); })
+      .then(() => staffInvitationApi.pending(organizationId, s).then(setPending).catch(() => setPending([])))
       .catch((failure: unknown) => { if (!s.aborted) setError(errorText(failure)); });
     return () => controller.abort();
   }, [organizationId, platformAdmin, version]);
@@ -117,6 +120,15 @@ function OrganizationPanel({ organizationId, platformAdmin, notify, back }: {
     const f = new FormData(form);
     const email = String(f.get('email') ?? '').trim();
     if (await run(() => organizationApi.addMember(organizationId, email, f.get('role') as OrganizationRole), `${email} added.`)) form.reset();
+  }
+
+  async function invite(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const f = new FormData(form);
+    const email = String(f.get('email') ?? '').trim();
+    if (await run(() => staffInvitationApi.invite(organizationId, email, f.get('role') as OrganizationRole).then(() => undefined),
+      `Invitation sent to ${email}.`)) form.reset();
   }
 
   async function saveContact(event: FormEvent<HTMLFormElement>, facility: Facility) {
@@ -172,7 +184,8 @@ function OrganizationPanel({ organizationId, platformAdmin, notify, back }: {
 
     <section className="card"><h2>Members</h2>
       <p className="muted">People with a MyChart doctor or staff account. Membership does not open any patient record:
-        that still depends on each patient's care team. Administrator and Billing members can manage institutional bills only for patients they already have access to.</p>
+        that still depends on each patient's care team. Front desk staff see the patients registered here: their details, visits
+        here and bills, never their health records.</p>
       {members.length === 0 ? <p className="muted">No members yet. Add an administrator first.</p>
         : <ul className="rows">{members.map((m) => <li key={m.id} data-testid="organization-member">
           <span><strong>{m.name ?? m.email}</strong><span className="muted">{m.name ? `${m.email} · ` : ''}
@@ -188,8 +201,24 @@ function OrganizationPanel({ organizationId, platformAdmin, notify, back }: {
               onConfirm={() => void run(() => organizationApi.removeMember(organizationId, m.id), `${m.email} removed.`)} />
           </span>
         </li>)}</ul>}
+      <form className="form" onSubmit={(event) => void invite(event)} data-testid="invite-staff">
+        <h3>Invite someone by email</h3>
+        <p className="muted">They get a link to set up a MyChart staff account, or to join with the account they already have.</p>
+        <div className="two-col"><div><label htmlFor="inv-email">Email</label>
+          <input id="inv-email" name="email" type="email" required maxLength={254} disabled={busy} /></div>
+          <div><label htmlFor="inv-role">Role</label>
+            <select id="inv-role" name="role" disabled={busy} defaultValue="FRONT_DESK">
+              {ROLES.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}</select></div></div>
+        <div className="actions"><button className="button primary" disabled={busy}>Send invitation</button></div>
+      </form>
+      {pending.length > 0 && <><h3>Waiting to accept</h3><ul className="rows">{pending.map((i) => <li key={i.id} data-testid="pending-invitation">
+        <span><strong>{i.email}</strong><span className="muted">{roleLabel(i.role)} · link expires {new Date(i.expiresAt).toLocaleString()}</span></span>
+        <span className="row-end"><ConfirmButton disabled={busy} label="Cancel invitation" confirmLabel="Cancel it"
+          question={`Cancel the invitation to ${i.email}?`}
+          onConfirm={() => void run(() => staffInvitationApi.revoke(organizationId, i.id), 'Invitation cancelled.')} /></span>
+      </li>)}</ul></>}
       <form className="form" onSubmit={(event) => void add(event)}>
-        <h3>Add a member</h3>
+        <h3>Add an existing account</h3>
         <div className="two-col"><div><label htmlFor="mem-email">Email of their MyChart account</label>
           <input id="mem-email" name="email" type="email" required maxLength={254} disabled={busy} /></div>
           <div><label htmlFor="mem-role">Role</label>
