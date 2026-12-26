@@ -50,7 +50,8 @@ public class SecurityConfig {
     @Bean
     public SecurityFilterChain securityFilterChain(
             HttpSecurity http, ObjectMapper mapper, Environment environment, LoginAttemptService attempts,
-            TwoStepService twoStep, AccountRepository accounts, com.MyChart.sessions.SessionDirectory sessions
+            TwoStepService twoStep, AccountRepository accounts, com.MyChart.sessions.SessionDirectory sessions,
+            com.MyChart.services.AccessLogService log
     ) throws Exception {
         http.headers(headers -> headers
                         // The web app loads nothing from other sites. Inline styles are allowed for React style props.
@@ -144,7 +145,10 @@ public class SecurityConfig {
                                 var after = accounts.findByEmail(authentication.getName()).map(twoStep::afterPassword)
                                         .orElse(TwoStepService.AfterPassword.SIGNED_IN);
                                 switch (after == null ? TwoStepService.AfterPassword.SIGNED_IN : after) {
-                                    case SIGNED_IN -> attempts.recordSuccess(authentication.getName());
+                                    case SIGNED_IN -> {
+                                        attempts.recordSuccess(authentication.getName());
+                                        log.security(com.MyChart.models.AccessAction.SIGN_IN, com.MyChart.models.AccessOutcome.ALLOWED, authentication.getName(), null);
+                                    }
                                     case CODE_NEEDED -> TwoStepSessions.hold(authentication, TwoStepSessions.PENDING, request, response);
                                     case SETUP_NEEDED -> {
                                         attempts.recordSuccess(authentication.getName());
@@ -155,9 +159,11 @@ public class SecurityConfig {
                             })
                             .failureHandler((request, response, exception) -> {
                                 if (exception instanceof LockedException) {
+                                    log.security(com.MyChart.models.AccessAction.SIGN_IN_LOCKED, com.MyChart.models.AccessOutcome.DENIED, request.getParameter("email"), null);
                                     tooManyAttempts(response, mapper);
                                     return;
                                 }
+                                log.security(com.MyChart.models.AccessAction.SIGN_IN, com.MyChart.models.AccessOutcome.DENIED, request.getParameter("email"), null);
                                 if (exception instanceof BadCredentialsException) {
                                     attempts.recordFailure(request.getParameter("email"), request.getRemoteAddr());
                                 }
@@ -166,7 +172,7 @@ public class SecurityConfig {
                     .addFilterBefore(new LoginThrottleFilter(attempts, response -> tooManyAttempts(response, mapper)),
                             UsernamePasswordAuthenticationFilter.class)
                     // Tracks signed-in sessions for "where you're signed in", and signs out disabled accounts.
-                    .addFilterAfter(new com.MyChart.sessions.SessionActivityFilter(sessions, accounts,
+                    .addFilterAfter(new com.MyChart.sessions.SessionActivityFilter(sessions, accounts, log,
                             java.time.Duration.ofSeconds(environment.getProperty("mychart.sessions.recheck-seconds", Long.class, 60L)),
                             response -> {
                         try {
@@ -178,8 +184,10 @@ public class SecurityConfig {
                     .logout(logout -> logout
                             .logoutUrl("/api/v1/auth/logout")
                             .deleteCookies("JSESSIONID")
-                            .logoutSuccessHandler((request, response, authentication) ->
-                                    response.setStatus(HttpServletResponse.SC_NO_CONTENT)));
+                            .logoutSuccessHandler((request, response, authentication) -> {
+                                if (authentication != null) log.security(com.MyChart.models.AccessAction.SIGN_OUT, com.MyChart.models.AccessOutcome.ALLOWED, authentication.getName(), null);
+                                response.setStatus(HttpServletResponse.SC_NO_CONTENT);
+                            }));
         } else {
             http.authorizeHttpRequests(access -> access.anyRequest().denyAll())
                     .formLogin(login -> login.disable())

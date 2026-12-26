@@ -2,6 +2,11 @@
 
 ## 1.1 (in progress)
 
+- **Audit log for investigations.** The access log now also records sign-ins (including failed and locked ones),
+  sign-outs, two-step codes and changes, password resets, devices signed out, and administrative changes:
+  facilities, record systems, connection keys, organizations and their members, doctor approvals and duplicate
+  decisions. Platform administrators search it (**Audit log**: dates, account, patient, event, outcome) and export
+  the results as CSV; each search and export is logged too. Patients still see only events about their own record.
 - **Where you're signed in.** Under sign-in security, patients and staff see every device they're signed in on
   (device, when signed in, last active, IP address), and can sign out any other device or all of them at once.
   A password reset signs the account out everywhere; turning two-step sign-in on or off signs out every other

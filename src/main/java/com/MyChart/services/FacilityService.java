@@ -47,6 +47,7 @@ public class FacilityService {
         this.organizations = organizations;
     }
 
+    @com.MyChart.audit.Audited(value = com.MyChart.models.AccessAction.FACILITY_CREATE, resource = "#result?.id()")
     @Transactional
     @PreAuthorize("hasRole('PLATFORM_ADMIN')")
     public FacilityResponse create(FacilityRequest request) {
@@ -70,6 +71,7 @@ public class FacilityService {
         return FacilityResponse.from(facilities.save(facility));
     }
 
+    @com.MyChart.audit.Audited(value = com.MyChart.models.AccessAction.FACILITY_UPDATE, resource = "#id")
     @Transactional
     @PreAuthorize("hasRole('PLATFORM_ADMIN')")
     public FacilityResponse update(UUID id, FacilityRequest request) {
@@ -94,6 +96,7 @@ public class FacilityService {
         return FacilityResponse.from(facility);
     }
 
+    @com.MyChart.audit.Audited(value = com.MyChart.models.AccessAction.FACILITY_STATUS_UPDATE, resource = "#id")
     @Transactional
     @PreAuthorize("hasRole('PLATFORM_ADMIN')")
     public FacilityResponse setStatus(UUID id, FacilityStatus status) {

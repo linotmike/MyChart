@@ -37,10 +37,12 @@ public class TwoStepController {
     private final AccountService accountService;
     private final LoginAttemptService attempts;
     private final SessionDirectory sessions;
+    private final com.MyChart.services.AccessLogService log;
 
     public TwoStepController(TwoStepService twoStep, AccountRepository accounts, AccountService accountService,
-                             LoginAttemptService attempts, SessionDirectory sessions) {
+                             LoginAttemptService attempts, SessionDirectory sessions, com.MyChart.services.AccessLogService log) {
         this.sessions = sessions;
+        this.log = log;
         this.twoStep = twoStep;
         this.accounts = accounts;
         this.accountService = accountService;
@@ -66,6 +68,7 @@ public class TwoStepController {
         if (TwoStepSessions.holding(authentication, TwoStepSessions.SETUP)) finish(account, request, response);
         // A security change: every other session signs in again.
         sessions.endAll(account.getEmail(), SessionDirectory.currentHandle(request));
+        log.security(com.MyChart.models.AccessAction.TWO_STEP_ENABLE, com.MyChart.models.AccessOutcome.ALLOWED, account.getEmail(), null);
         return new RecoveryCodesResponse(codes);
     }
 
@@ -76,6 +79,7 @@ public class TwoStepController {
         Account account = account(authentication);
         if (account.isLockedAt(Instant.now())) return locked(request);
         if (!twoStep.verify(account, body.code())) {
+            log.security(com.MyChart.models.AccessAction.TWO_STEP_VERIFY, com.MyChart.models.AccessOutcome.DENIED, account.getEmail(), null);
             attempts.recordFailure(account.getEmail(), request.getRemoteAddr());
             if (accounts.findByEmail(account.getEmail()).map(a -> a.isLockedAt(Instant.now())).orElse(false)) {
                 return locked(request);
@@ -85,6 +89,7 @@ public class TwoStepController {
         }
         attempts.recordSuccess(account.getEmail());
         finish(account, request, response);
+        log.security(com.MyChart.models.AccessAction.SIGN_IN, com.MyChart.models.AccessOutcome.ALLOWED, account.getEmail(), null);
         return ResponseEntity.noContent().build();
     }
 
@@ -99,6 +104,7 @@ public class TwoStepController {
         Account account = account(authentication);
         twoStep.disable(account, body.password());
         sessions.endAll(account.getEmail(), SessionDirectory.currentHandle(request));
+        log.security(com.MyChart.models.AccessAction.TWO_STEP_DISABLE, com.MyChart.models.AccessOutcome.ALLOWED, account.getEmail(), null);
     }
 
     private void finish(Account account, HttpServletRequest request, HttpServletResponse response) {

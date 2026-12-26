@@ -80,12 +80,14 @@ public class OrganizationService {
         return organizations.findAllByOrderByNameAsc().stream().map(this::summary).toList();
     }
 
+    @com.MyChart.audit.Audited(value = com.MyChart.models.AccessAction.ORGANIZATION_CREATE, resource = "#result?.id()")
     @Transactional
     @PreAuthorize("hasRole('PLATFORM_ADMIN')")
     public OrganizationSummary create(OrganizationRequest request) {
         return summary(organizations.save(new Organization(request.name().trim(), request.kind())));
     }
 
+    @com.MyChart.audit.Audited(value = com.MyChart.models.AccessAction.ORGANIZATION_UPDATE, resource = "#id")
     @Transactional
     @PreAuthorize("hasRole('PLATFORM_ADMIN')")
     public OrganizationSummary update(UUID id, OrganizationRequest request) {
@@ -96,6 +98,7 @@ public class OrganizationService {
     }
 
     /** A suspended organization's administrators lose their powers; its facilities keep their own status. */
+    @com.MyChart.audit.Audited(value = com.MyChart.models.AccessAction.ORGANIZATION_STATUS_UPDATE, resource = "#id")
     @Transactional
     @PreAuthorize("hasRole('PLATFORM_ADMIN')")
     public OrganizationSummary setStatus(UUID id, FacilityStatus status) {
@@ -105,6 +108,7 @@ public class OrganizationService {
     }
 
     /** Moving a facility changes who administers it. */
+    @com.MyChart.audit.Audited(value = com.MyChart.models.AccessAction.FACILITY_MOVE, resource = "#facilityId")
     @Transactional
     @PreAuthorize("hasRole('PLATFORM_ADMIN')")
     public FacilityResponse moveFacility(UUID facilityId, UUID organizationId) {
@@ -147,6 +151,7 @@ public class OrganizationService {
     }
 
     /** Only existing doctor or staff accounts can be added; anyone else is invited first. */
+    @com.MyChart.audit.Audited(value = com.MyChart.models.AccessAction.ORGANIZATION_MEMBER_ADD, resource = "#result?.id()")
     @Transactional
     @PreAuthorize("@organizationAccess.canAdminister(#organizationId)")
     public MemberView addMember(UUID organizationId, MemberRequest request) {
@@ -167,6 +172,7 @@ public class OrganizationService {
         return view(member);
     }
 
+    @com.MyChart.audit.Audited(value = com.MyChart.models.AccessAction.ORGANIZATION_MEMBER_ROLE, resource = "#memberId")
     @Transactional
     @PreAuthorize("@organizationAccess.canAdminister(#organizationId)")
     public MemberView changeRole(UUID organizationId, UUID memberId, OrganizationRole role) {
@@ -177,6 +183,7 @@ public class OrganizationService {
         return view(member);
     }
 
+    @com.MyChart.audit.Audited(value = com.MyChart.models.AccessAction.ORGANIZATION_MEMBER_REMOVE, resource = "#memberId")
     @Transactional
     @PreAuthorize("@organizationAccess.canAdminister(#organizationId)")
     public void removeMember(UUID organizationId, UUID memberId) {
@@ -190,6 +197,7 @@ public class OrganizationService {
      * Administrators keep their facilities' contact details current. Name, type, license and status are verified
      * by the platform and stay with platform administrators.
      */
+    @com.MyChart.audit.Audited(value = com.MyChart.models.AccessAction.FACILITY_CONTACT_UPDATE, resource = "#facilityId")
     @Transactional
     @PreAuthorize("@organizationAccess.canAdminister(#organizationId)")
     public FacilityResponse updateContact(UUID organizationId, UUID facilityId, ContactRequest request) {

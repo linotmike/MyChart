@@ -42,6 +42,8 @@ class AuthenticationControllerTest {
     @Autowired
     private PasswordHasher hasher;
     @MockitoBean
+    private com.MyChart.services.AccessLogService accessLog;
+    @MockitoBean
     private com.MyChart.services.LoginAttemptService loginAttempts;
     @MockitoBean
     private com.MyChart.services.PasswordResetService passwordResets;

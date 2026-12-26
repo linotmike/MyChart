@@ -78,6 +78,7 @@ public class IdentityReviewService {
     }
 
     /** The same person: the newer record's entries move into the existing one. */
+    @com.MyChart.audit.Audited(value = com.MyChart.models.AccessAction.IDENTITY_LINK, resource = "#matchId")
     public MatchView link(UUID matchId, String note) {
         IdentityMatch match = pendingMatch(matchId);
         Patient source = patients.findByIdForUpdate(match.getPatient().getId()).orElseThrow();
@@ -139,6 +140,7 @@ public class IdentityReviewService {
     }
 
     /** Different people: nothing changes, and the pair is not offered again. */
+    @com.MyChart.audit.Audited(value = com.MyChart.models.AccessAction.IDENTITY_DISMISS, resource = "#matchId")
     public MatchView dismiss(UUID matchId, String note) {
         IdentityMatch match = pendingMatch(matchId);
         match.decide(IdentityMatch.Status.DISMISSED, access.currentAccount().getId(), clean(note));
@@ -146,6 +148,7 @@ public class IdentityReviewService {
     }
 
     /** Undoes a link: every moved row goes back, and the newer record is separate again. */
+    @com.MyChart.audit.Audited(value = com.MyChart.models.AccessAction.IDENTITY_UNLINK, resource = "#matchId")
     public MatchView unlink(UUID matchId, String note) {
         IdentityMatch match = matches.findById(matchId).orElseThrow(() -> new ResourceNotFoundException("Match not found"));
         if (match.getStatus() != IdentityMatch.Status.LINKED) throw new ConflictException("These records are not linked");
