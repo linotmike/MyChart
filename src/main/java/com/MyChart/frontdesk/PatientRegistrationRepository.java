@@ -14,36 +14,32 @@ import java.util.UUID;
 
 public interface PatientRegistrationRepository extends JpaRepository<PatientRegistration, UUID> {
     /** An active front desk or administrator member of an active organization, with an enabled doctor or staff account. */
-    String FRONT_DESK_MEMBER = """
-            exists (select m.id from OrganizationMember m where m.organization = %s and m.account.id = :accountId
-              and m.active = true and m.account.enabled = true
-              and m.organization.status = com.MyChart.models.FacilityStatus.ACTIVE
-              and m.role in (com.MyChart.organizations.OrganizationRole.ADMIN, com.MyChart.organizations.OrganizationRole.FRONT_DESK)
-              and m.account.role in (com.MyChart.models.AccountRole.PROVIDER, com.MyChart.models.AccountRole.STAFF))
-            """;
+    String MEMBER_OF = " exists (select m.id from OrganizationMember m where m.organization = ";
+    String MEMBER_RULES = " and m.account.id = :accountId and m.active = true and m.account.enabled = true"
+            + " and m.organization.status = com.MyChart.models.FacilityStatus.ACTIVE"
+            + " and m.role in (com.MyChart.organizations.OrganizationRole.ADMIN, com.MyChart.organizations.OrganizationRole.FRONT_DESK)"
+            + " and m.account.role in (com.MyChart.models.AccountRole.PROVIDER, com.MyChart.models.AccountRole.STAFF)) ";
     /** The doctor works at an active facility of the organization. */
-    String DOCTOR_AT = """
-            exists (select a.providerId from ProviderFacilityAffiliation a, Facility f where a.providerId = :providerId
-              and a.facilityId = f.id and f.organization = %s and f.status = com.MyChart.models.FacilityStatus.ACTIVE)
-            """;
+    String DOCTOR_AT = " exists (select a.providerId from ProviderFacilityAffiliation a, Facility f where a.providerId = :providerId"
+            + " and a.facilityId = f.id and f.status = com.MyChart.models.FacilityStatus.ACTIVE and f.organization = ";
 
     Optional<PatientRegistration> findByPatient_IdAndOrganization_Id(UUID patientId, UUID organizationId);
 
     boolean existsByOrganization_IdAndHospitalNumberIgnoreCase(UUID organizationId, String hospitalNumber);
 
-    @Query("select count(r) > 0 from PatientRegistration r where r.patient.id = :patientId and "
-            + FRONT_DESK_MEMBER.formatted("r.organization"))
+    @Query("select count(r) > 0 from PatientRegistration r where r.patient.id = :patientId and"
+            + MEMBER_OF + "r.organization" + MEMBER_RULES)
     boolean frontDeskFor(@Param("patientId") UUID patientId, @Param("accountId") UUID accountId);
 
-    @Query("select count(r) > 0 from PatientRegistration r where r.patient.id = :patientId and "
-            + FRONT_DESK_MEMBER.formatted("r.organization") + " and " + DOCTOR_AT.formatted("r.organization"))
+    @Query("select count(r) > 0 from PatientRegistration r where r.patient.id = :patientId and"
+            + MEMBER_OF + "r.organization" + MEMBER_RULES + "and" + DOCTOR_AT + "r.organization)")
     boolean frontDeskCanBook(@Param("patientId") UUID patientId, @Param("providerId") UUID providerId,
                              @Param("accountId") UUID accountId);
 
-    @Query("select count(o) > 0 from Organization o where " + FRONT_DESK_MEMBER.formatted("o") + " and " + DOCTOR_AT.formatted("o"))
+    @Query("select count(o) > 0 from Organization o where" + MEMBER_OF + "o" + MEMBER_RULES + "and" + DOCTOR_AT + "o)")
     boolean frontDeskForDoctor(@Param("providerId") UUID providerId, @Param("accountId") UUID accountId);
 
-    @Query("select count(o) > 0 from Organization o where o.id = :organizationId and " + FRONT_DESK_MEMBER.formatted("o"))
+    @Query("select count(o) > 0 from Organization o where o.id = :organizationId and" + MEMBER_OF + "o" + MEMBER_RULES)
     boolean frontDeskAt(@Param("organizationId") UUID organizationId, @Param("accountId") UUID accountId);
 
     @Query("""
