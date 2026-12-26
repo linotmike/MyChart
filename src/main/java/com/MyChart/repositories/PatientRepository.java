@@ -13,8 +13,11 @@ import java.util.Optional;
 import java.util.UUID;
 
 public interface PatientRepository extends JpaRepository<Patient, UUID> {
+    // The owner check is a subquery: a path such as p.owner.account would join the owner and drop every patient
+    // without a primary doctor, even for the doctors the record is shared with.
     String VISIBILITY = """
-            p.account.id = :accountId or p.owner.account.id = :accountId
+            p.account.id = :accountId
+            or exists (select o.id from Provider o where o = p.owner and o.account.id = :accountId)
             or exists (select x.id from PatientProxy x where x.patient = p and x.proxyAccount.id = :accountId
                        and x.acceptedAt is not null and x.revokedAt is null)
             or exists (select g.id from PatientProviderGrant g
