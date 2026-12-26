@@ -130,6 +130,20 @@ class SessionControlIntegrationTest {
         mvc.perform(get("/api/v1/auth/me").session(laptop)).andExpect(status().isUnauthorized());
     }
 
+    @Test
+    void aDeviceThatHasOnlySignedInIsListedAndSignedOutToo() throws Exception {
+        MockHttpSession laptop = signIn("abebe@example.test", WINDOWS);
+        // Signs in and makes no other request yet.
+        MockHttpSession phone = new MockHttpSession();
+        mvc.perform(post("/api/v1/auth/login").session(phone).with(csrf()).header("User-Agent", IPHONE)
+                        .param("email", "abebe@example.test").param("password", PASSWORD))
+                .andExpect(status().isNoContent());
+        assertEquals(2, list(laptop).size());
+        mvc.perform(post("/api/v1/auth/sessions/end-others").session(laptop).with(csrf())).andExpect(status().is2xxSuccessful());
+        mvc.perform(get("/api/v1/auth/me").session(phone)).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/v1/auth/me").session(laptop)).andExpect(status().isOk());
+    }
+
     /** Signs in with the form, then makes the first signed-in request, which registers the session. */
     private MockHttpSession signIn(String email, String userAgent) throws Exception {
         MockHttpSession session = new MockHttpSession();

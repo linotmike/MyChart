@@ -1066,6 +1066,15 @@ test.describe('QA: release 1.1', () => {
     return { id: made.id, key };
   }
 
+  /** The demo patient's own record, found through their account, so these steps do not rely on earlier shared state. */
+  async function ownRecord(patient: Session) {
+    // Dr. A registered this patient as Abebe QA<run> in the first steps; family members they can see have other names.
+    const page = await patient.json<{ content: { id: string; familyName: string }[] }>(patient.get('/api/v1/patients?page=0&size=100'));
+    const own = page.content.find((p) => p.familyName === `QA${RUN}`);
+    expect(own, 'the patient record linked to the demo patient account').toBeTruthy();
+    return own!;
+  }
+
   test('R1 the patient sees the whole record in date order on the Timeline, and can filter it', async ({ page }) => {
     const errors = watchErrors(page);
     await signIn(page, PATIENT_EMAIL);
@@ -1073,7 +1082,7 @@ test.describe('QA: release 1.1', () => {
     await page.getByRole('link', { name: 'Timeline' }).click();
     await expect(page).toHaveURL(/#timeline$/);
     await expect(page.getByTestId('timeline-scope')).toContainText('Care at other places does not appear here');
-    const entries = page.getByTestId('timeline-entry');
+    const entries = page.getByTestId('timeline-history').getByTestId('timeline-entry');
     await expect(entries.first()).toBeVisible();
     const total = await entries.count();
     expect(total).toBeGreaterThan(1);
@@ -1114,7 +1123,7 @@ test.describe('QA: release 1.1', () => {
 
     // MyChart doctors cannot type in a result for a facility whose own system sends them.
     const a = await Session.login(DR_A.email);
-    const p1 = need(s.p1, 'patient 1');
+    const p1 = await a.json<{ id: string }>(a.post('/api/v1/patients', { givenName: 'Lensa', familyName: `Results${RUN}`, dateOfBirth: '1990-05-05' }), 201);
     expect(await status(a.post(`/api/v1/patients/${p1.id}/results`, {
       name: 'Typed CBC', collectedAt: new Date(Date.now() - 60_000).toISOString(), status: 'FINAL', release: false,
       performingFacilityId: lab.id, components: [{ name: 'Hemoglobin', value: '13', unit: 'g/dL', low: null, high: null, abnormal: false }],
@@ -1209,7 +1218,7 @@ test.describe('QA: release 1.1', () => {
   test('R6 starting a payment twice reuses the open checkout; staff see the payment record', async () => {
     const patient = await Session.login(PATIENT_EMAIL);
     const a = await Session.login(DR_A.email);
-    const p1 = need(s.p1, 'patient 1');
+    const p1 = await ownRecord(patient);
     const base = `/api/v1/patients/${p1.id}/bills`;
     const bill = await a.json<{ id: string }>(a.post(base, { description: `QA reuse ${RUN}`, serviceDate: addisDate(0),
       dueDate: addisDate(30), amountEtb: '120' }), 201);
@@ -1271,7 +1280,18 @@ test.describe('QA: release 1.1', () => {
     const check = async (label: string) => {
       await page.waitForTimeout(800);
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-      expect(overflow, `${label}: horizontal overflow`).toBeLessThanOrEqual(0);
+      // Name the widest element past the edge so a failure says what to fix.
+      const culprit = overflow <= 0 ? '' : await page.evaluate(() => {
+        let worst = { right: 0, what: '' };
+        for (const el of Array.from(document.querySelectorAll('body *'))) {
+          const right = el.getBoundingClientRect().right;
+          if (right > window.innerWidth && right > worst.right) {
+            worst = { right, what: `${el.tagName.toLowerCase()}.${(el as HTMLElement).className} "${(el.textContent ?? '').slice(0, 60)}"` };
+          }
+        }
+        return worst.what;
+      });
+      expect(overflow, `${label}: horizontal overflow from ${culprit}`).toBeLessThanOrEqual(0);
     };
     await signIn(page, PATIENT_EMAIL);
     await page.goto('/#timeline');

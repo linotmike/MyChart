@@ -76,8 +76,8 @@ export function Timeline({ patientId, title = 'Timeline' }: { patientId: string;
           {KINDS.map((k) => <option key={k.id} value={k.id}>{t(k.label)}</option>)}</select>
       </div>
       {groups.length === 0 ? <EmptyCard icon="health" title={t('Nothing to show')} text={t('Nothing on your record yet.')} />
-        : groups.map((group) => <section className="card" key={group.label}><h2>{group.label}</h2>
-          <ul className="rows timeline-rows">{group.entries.map((e) => <Row key={`${e.kind}-${e.id}`} entry={e} />)}</ul></section>)}
+        : <div data-testid="timeline-history">{groups.map((group) => <section className="card" key={group.label}><h2>{group.label}</h2>
+          <ul className="rows timeline-rows">{group.entries.map((e) => <Row key={`${e.kind}-${e.id}`} entry={e} />)}</ul></section>)}</div>}
     </>}
   </div>;
 }

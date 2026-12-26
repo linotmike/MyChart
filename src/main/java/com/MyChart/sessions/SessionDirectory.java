@@ -56,6 +56,15 @@ public class SessionDirectory implements HttpSessionListener {
 
     private final Map<String, Entry> entries = new ConcurrentHashMap<>();
 
+    /**
+     * Registers the session at the moment of sign-in. The sign-in request itself never reaches the activity filter,
+     * so without this a device that has just signed in would be missing from the list and from "sign out everywhere".
+     */
+    public void signedIn(HttpServletRequest request, String email) {
+        HttpSession session = request.getSession(false);
+        if (session != null) seen(session, email, request);
+    }
+
     /** Records activity on a signed-in session, registering it on its first request. */
     Entry seen(HttpSession session, String email, HttpServletRequest request) {
         Instant now = Instant.now();

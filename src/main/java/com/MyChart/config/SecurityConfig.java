@@ -147,6 +147,7 @@ public class SecurityConfig {
                                 switch (after == null ? TwoStepService.AfterPassword.SIGNED_IN : after) {
                                     case SIGNED_IN -> {
                                         attempts.recordSuccess(authentication.getName());
+                                        sessions.signedIn(request, authentication.getName());
                                         log.security(com.MyChart.models.AccessAction.SIGN_IN, com.MyChart.models.AccessOutcome.ALLOWED, authentication.getName(), null);
                                     }
                                     case CODE_NEEDED -> TwoStepSessions.hold(authentication, TwoStepSessions.PENDING, request, response);

@@ -451,3 +451,7 @@
 .portal .timeline-when { display: flex; flex-direction: column; min-width: 96px; font-size: 14px; }
 .portal .timeline-kind { display: block; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
 .portal .timeline .inline-form { margin: 8px 0 16px; }
+
+/* Long unbroken text (email addresses, IP addresses) wraps instead of widening the page on a phone. */
+.portal .profile-head > div, .portal .rows li > span:first-child { min-width: 0; }
+.portal .profile-head .muted, .portal .rows .muted { overflow-wrap: anywhere; }
