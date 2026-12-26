@@ -198,6 +198,8 @@ test('patient controls respect disabled workflows and cancelled reminder history
     if (path === '/api/v1/auth/me') return json({ email: 'patient@example.test', roles: ['ROLE_PATIENT'] });
     if (path === '/api/v1/auth/csrf') return json({ headerName: 'X-CSRF-TOKEN', token: 'synthetic' });
     if (path === '/api/v1/auth/two-step') return json({ enabled: false, required: false, recoveryCodesRemaining: 0 });
+    if (path === '/api/v1/auth/sessions') return json([{ id: 'synthetic-session-handle-000000', current: true,
+      signedInAt: '2026-12-22T08:00:00Z', lastSeenAt: '2026-12-22T08:05:00Z', device: 'Chrome on Mac', ipAddress: '127.0.0.1' }]);
     if (path === '/api/v1/patients') return json({ content: [{
       id: 'sms-patient', givenName: 'Synthetic', familyName: 'Patient', dateOfBirth: '1990-01-01',
       nationalId: null, phoneNumber: '+251911234567', smsOptIn: false,

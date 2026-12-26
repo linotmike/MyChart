@@ -83,7 +83,11 @@ class SessionControlIntegrationTest {
             else { phoneId = s.path("id").asText(); assertEquals("Safari on iPhone", s.path("device").asText()); }
         }
         assertTrue(laptopId != null && phoneId != null);
-        assertFalse(sessions.toString().contains(laptop.getId()), "servlet session ids are never shown");
+        for (JsonNode s : sessions) {
+            assertFalse(s.path("id").asText().equals(laptop.getId()) || s.path("id").asText().equals(phone.getId()),
+                    "servlet session ids are never shown");
+            assertTrue(s.path("id").asText().length() >= 20, "handles are long random values");
+        }
 
         // Someone else cannot end it; the current session is ended by signing out, not here.
         mvc.perform(delete("/api/v1/auth/sessions/" + phoneId).session(other).with(csrf())).andExpect(status().isNotFound());
