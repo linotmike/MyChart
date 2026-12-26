@@ -2,6 +2,21 @@
 
 ## 1.1 (in progress)
 
+- **Private staging for two testers.** The staging Compose override protects all
+  application/API/health paths with two configured Caddy browser credentials, in
+  addition to MyChart login/MFA. Missing credentials fail configuration. It uses
+  sandbox payments, internal captured email, disabled demo accounts/jobs and no
+  published app/database ports. See the [DigitalOcean cutover guide](STAGING.md).
+- **PostgreSQL recovery verification.** Opt-in clean-install and nonempty-upgrade
+  drills use deployment roles, dump/restore all tables, preserve receipt sequences
+  and separately recover the MFA key. Append-only history and restricted runtime
+  permissions are checked after restore. CI also exercises fresh HTTPS staging.
+  This is synthetic engineering evidence, not off-site recovery or production approval.
+- **Family-record switching.** Switching patients immediately hides the previous chart and its actions.
+  Failed or denied loads show an error instead of another patient's records; retry loads the selected
+  patient's chart. Late responses from abandoned loads are ignored, and patient-specific page state resets.
+  Same-patient refreshes preserve open conversations and results.
+
 - **Hospital front desk.** A hospital's administrators invite staff by email (**Organization → Invite someone by
   email**); the link sets up a MyChart staff account. **Front desk** staff, who also act as cashier, get a **Front desk**
   page:

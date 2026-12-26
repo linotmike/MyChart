@@ -141,6 +141,60 @@ This advances L04/L05/L07's stated foundations, not partner/legal/clinical appro
 PostgreSQL upgrade/concurrency evidence, backup recovery, complete audit-event coverage,
 automatic replay/backoff/dead-letter operations or national API access.
 
+### Shared-device patient isolation (2026-12-26)
+
+Resumed from merged PR #39 and fast-forwarded to `develop` at `dfa4fa2`, which
+also includes subsequent front-desk, timeline, session-control and facility updates.
+That development commit's CI passed; the baseline inventory below remains historical.
+
+- Reproduced previous-patient medications remaining visible after a family-record
+  switch while loading, after access denial and after a network failure.
+- Scoped chart state to patient with per-attempt errors, hid abandoned charts/actions,
+  ignored late responses and reset patient-specific page state.
+- Added mocked-API browser regressions for delayed switching, rapid switch-back,
+  denied/offline loads and successful retry. This advances L10's shared-device/error
+  subset, not complete mobile, accessibility, partner or production acceptance.
+- Validation: all **11** focused clinic/patient browser scenarios passed (including
+  the three new regressions); app/test typechecks and frontend production build passed.
+  Backend and full real-stack QA were not rerun for this frontend-only change.
+
+### Database recovery and private staging preparation (2026-12-26)
+
+- Added opt-in PostgreSQL drills for a clean install and a nonempty upgrade from
+  the pre-reliability dashboard schema. They use the deployment role-setup SQL,
+  real `pg_dump`/`pg_restore`, exact reconciliation of **46 public tables**,
+  receipt-sequence continuity and a separately recovered MFA encryption key.
+  Runtime DDL/trigger changes are denied; history remains append-only and duplicate
+  pending payments remain prohibited before and after restore. Scratch databases
+  and roles are removed automatically.
+- Both recovery drills pass on an isolated loopback **PostgreSQL 16** server.
+  Dump/restore/reconciliation measured approximately seven seconds in this tiny
+  synthetic fixture; this is not a production recovery objective.
+- Full backend `verify` passed: **177 reported tests, no failures/errors, two skipped**
+  (the opt-in recovery drills were run separately and passed). Most service tests
+  still explicitly use H2; this is not blanket PostgreSQL concurrency evidence.
+- Full real-stack/mock browser QA passed: **79 scenarios**. The first run exposed
+  same-patient refreshes closing open messages/results after the isolation fix;
+  preserving same-patient page state corrected both existing regressions.
+- A separate **HTTPS staging** journey passed through the actual Caddy browser gate
+  and restricted PostgreSQL accounts: outsiders denied across all tested routes,
+  both configured credentials accepted, privileged MFA enforced, mobile chart
+  visibility, offline error/recovery and application logout verified.
+- App/test typechecks, frontend production build and dependency audit pass, with
+  zero npm advisories. The final private Compose model and Caddy configuration
+  validate. CI now runs recovery and a fresh disposable gated HTTPS staging stack.
+  A Docker daemon is unavailable locally; updated Docker/CI execution remains
+  pending until the branch is submitted to CI.
+- Added a [private DigitalOcean staging guide](STAGING.md), fail-closed two-credential
+  gateway, internal Mailpit and explicit synthetic-only defaults. Corrected restore
+  commands to use container credentials, fail on restore errors and restore runtime
+  database grants. No droplet, DNS, existing site or real external integration changed.
+
+This advances L09/L10's engineering verification and staging preparation. Public
+certificate issuance, the existing-site cutover, encrypted off-server backup
+recovery, approved RTO/RPO, comprehensive accessibility/load testing and external
+partner/clinical/legal acceptance remain separate checks, not completed gates.
+
 ## 3. Assessed baseline inventory and missing features
 
 References identify the implementation inspected at `9b34127`, not commercial approval.
@@ -313,8 +367,8 @@ starting. Dependencies are actual prerequisites, not an assumed serial schedule.
 | L06 | P0 / Blocked by external requirements | Select partner FHIR profile/version/terminology; validate imported shapes/statuses, identifiers and capability/Task contract | Authorized partner specification |
 | L07 | P0 / In progress; journal/version/replay core tested | Durable attempt/latest-version ledger, transactional mapping, safe source-side resubmission and admin conflict/freshness implemented; automatic backoff/dead-letter/payload replay not implemented | L06 contract; L05 authority; retention and retry policy |
 | L08 | P0 / Blocked by external requirements | Test an actual authorized EMR end to end, including duplicate/out-of-order/correction/withdrawal, outages and request acknowledgement | L05-L07; partner sandbox/access |
-| L09 | P0 / Not started | Prove clean/existing-database upgrades, restricted roles and encrypted/off-server backup restoration; record RTO/RPO and key recovery | L02 configuration; approved scratch environment, never production |
-| L10 | P0 / Not started | Shared-device/mobile/slow-network/error accessibility acceptance; no sensitive record cache or false payment confirmation | Approved pilot feature/language scope |
+| L09 | P0 / In progress; PostgreSQL clean/upgrade/restore drills passing | Exact synthetic restore, restricted roles, sequences and separate MFA-key recovery verified; encrypted off-server recovery and approved RTO/RPO remain outstanding | L02 configuration; approved scratch environment, never production |
+| L10 | P0 / In progress; targeted browser/staging checks passing | Family isolation, existing mobile/session journeys and HTTPS/offline recovery tested; comprehensive accessibility/slow-network/load acceptance remains outstanding | Approved pilot feature/language scope |
 | L11 | P0 / Blocked by external requirements | Verify approved live communication/payment/refund routes if enabled; distinguish submission from delivery/settlement | Provider accounts/contracts and L01 inclusion decisions |
 | L12 | P0 / Not started | ASVS-oriented review, dependency/static/secret/container checks, independent security assessment, measured load and operational alerting | Stable pilot scope/build; qualified independent reviewer |
 | L13 | P0 / Blocked by external requirements | Native-language/clinical UAT, training, support/incident rehearsals, all applicable release signatures | Applicable L01-L12 outcomes |

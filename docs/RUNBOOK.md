@@ -46,6 +46,11 @@ migration/runtime database credentials, a non-https address, or missing email.
 
 ## Staging
 
+For the two-person DigitalOcean test deployment, use the
+[private staging guide](STAGING.md) and **both** Compose files. That override adds
+an all-path browser password gate, internal Mailpit, sandbox payments and disabled
+demo/background jobs. Do not expose the local profile or use real patient data.
+
 A staging server is set up exactly like production (this runbook), with `MYCHART_PROFILE=staging` in `deploy/.env`.
 It has the same security settings as production, and also allows what production refuses, so complete journeys can be
 tested end to end: the payment sandbox (`MYCHART_PAYMENTS_PROVIDER=sandbox`), Chapa test keys, and the synthetic demo
@@ -116,21 +121,42 @@ restrict who can read them.
 Manual backup:
 
 ```bash
-docker compose exec -T db pg_dump -U "$MYCHART_DB_OWNER_USER" --format=custom mychart > backups/manual-$(date -u +%Y%m%d-%H%M).dump
+mkdir -p backups
+docker compose exec -T db sh -c 'PGPASSWORD="$MYCHART_DB_OWNER_PASSWORD" pg_dump -h 127.0.0.1 -U "$MYCHART_DB_OWNER_USER" --format=custom mychart' > backups/manual-$(date -u +%Y%m%d-%H%M).dump
 ```
 
 Restore (replaces all current data):
 
 ```bash
+set -e
+test -s backups/<file>.dump
+docker compose exec -T db pg_restore --list < backups/<file>.dump > /dev/null
 docker compose stop app
-docker compose exec -T db dropdb -U "$MYCHART_DB_SUPERUSER" mychart
-docker compose exec -T db createdb -U "$MYCHART_DB_SUPERUSER" -O "$MYCHART_DB_OWNER_USER" mychart
-docker compose exec -T db pg_restore -U "$MYCHART_DB_OWNER_USER" -d mychart --no-owner < backups/<file>.dump
+docker compose exec -T db sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" dropdb -h 127.0.0.1 -U "$POSTGRES_USER" mychart'
+docker compose exec -T db sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" createdb -h 127.0.0.1 -U "$POSTGRES_USER" -O "$MYCHART_DB_OWNER_USER" mychart'
+docker compose exec -T db sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" psql -h 127.0.0.1 -U "$POSTGRES_USER" -d mychart -v ON_ERROR_STOP=1 -v owner="$MYCHART_DB_OWNER_USER" -v app="$MYCHART_DB_APP_USER"' <<'SQL'
+ALTER SCHEMA public OWNER TO :"owner";
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+REVOKE ALL ON DATABASE mychart FROM PUBLIC;
+GRANT CONNECT ON DATABASE mychart TO :"app";
+GRANT USAGE ON SCHEMA public TO :"app";
+ALTER DEFAULT PRIVILEGES FOR ROLE :"owner" IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO :"app";
+ALTER DEFAULT PRIVILEGES FOR ROLE :"owner" IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO :"app";
+SQL
+docker compose exec -T db sh -c 'PGPASSWORD="$MYCHART_DB_OWNER_PASSWORD" pg_restore -h 127.0.0.1 -U "$MYCHART_DB_OWNER_USER" -d mychart --no-owner --exit-on-error' < backups/<file>.dump
 docker compose start app
 ```
 
 **Restore drill (monthly):** restore the latest backup into a scratch server or a second database, start an
 `app` against it, sign in, and open a patient. Write down the date and how long it took.
+
+Commands above assume the production Compose file. With private staging, include
+`-p mychart-staging -f docker-compose.yml -f docker-compose.staging.yml` on every
+Compose invocation. The environment references inside single quotes are expanded
+in the database container, not an operator shell that may not have loaded `.env`.
+The restore commands reapply the database/schema/default-privilege grants
+from `db-init/10-roles.sh` **without recreating existing roles** before restoring.
+The runtime account needs CONNECT/USAGE; table/sequence ACLs are restored from the dump.
 
 ## 6. Monitoring
 
@@ -199,10 +225,10 @@ cannot be rolled back by that database transaction and still require provider-si
 MyChart processes health data, which is sensitive personal data under Ethiopia's Personal Data Protection
 Proclamation No. 1321/2024 (in force since 24 July 2024, enforced by the Ethiopian Communications Authority).
 
-**Hosting location matters.** The Proclamation requires personal data collected in Ethiopia to be stored on
-servers in Ethiopia, and allows transfers abroad only under conditions. Plan to run the server, the database
-and the backups in an Ethiopian data center, and check where the email and SMS providers process data. Confirm
-this with a lawyer before choosing a host.
+**Hosting location matters.** Obtain qualified Ethiopian advice on applicable
+local-storage and cross-border transfer requirements before using real patient
+data. Include databases, backups, email and SMS processing locations. A synthetic-only
+DigitalOcean staging deployment is not approval for production health-data hosting.
 
 Before launch, with legal advice:
 

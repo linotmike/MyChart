@@ -36,6 +36,10 @@ jobs:
       MYCHART_DB_URL: jdbc:postgresql://localhost:5432/mychart_db
       MYCHART_DB_USER: mychart_ci
       MYCHART_DB_PASSWORD: mychart_ci_only
+      # Recovery checks create/drop only UUID-named scratch databases and roles on this disposable service.
+      MYCHART_RECOVERY_DB_URL: jdbc:postgresql://localhost:5432/postgres
+      MYCHART_RECOVERY_DB_USER: mychart_ci
+      MYCHART_RECOVERY_DB_PASSWORD: mychart_ci_only
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -178,9 +182,25 @@ jobs:
           retention-days: 14
 
   docker:
-    name: Production image builds
+    name: Production image and HTTPS staging QA
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      MYCHART_DOMAIN: localhost
+      MYCHART_FRONTEND_URL: https://localhost
+      MYCHART_DB_SUPERUSER_PASSWORD: ci-synthetic-superuser-only
+      MYCHART_DB_OWNER_USER: mychart_owner
+      MYCHART_DB_OWNER_PASSWORD: ci-synthetic-owner-only
+      MYCHART_DB_APP_USER: mychart_app
+      MYCHART_DB_APP_PASSWORD: ci-synthetic-app-only
+      MYCHART_BOOTSTRAP_EMAIL: admin@staging-qa.example.test
+      MYCHART_BOOTSTRAP_PASSWORD: qa-staging-password-only
+      MYCHART_STAGING_OWNER_USER: owner
+      MYCHART_STAGING_COFOUNDER_USER: cofounder
+      E2E_GATE_OWNER_USER: owner
+      E2E_GATE_OWNER_PASSWORD: ci-owner-gate-password-only
+      E2E_GATE_COFOUNDER_USER: cofounder
+      E2E_GATE_COFOUNDER_PASSWORD: ci-cofounder-gate-password-only
     steps:
       - uses: actions/checkout@v4
       - name: Build the production image
@@ -195,3 +215,59 @@ jobs:
           tail -n 40 run.log
           test "$code" -ne 0
           grep -q "MyChart cannot start in production" run.log
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Start isolated synthetic staging
+        run: |
+          cp deploy/.env.example deploy/.env
+          export MYCHART_TWO_STEP_KEY="$(openssl rand -base64 32)"
+          export MYCHART_STAGING_OWNER_HASH="$(docker run --rm caddy:2 caddy hash-password --plaintext "$E2E_GATE_OWNER_PASSWORD")"
+          export MYCHART_STAGING_COFOUNDER_HASH="$(docker run --rm caddy:2 caddy hash-password --plaintext "$E2E_GATE_COFOUNDER_PASSWORD")"
+          printf '%s\n' "MYCHART_TWO_STEP_KEY=$MYCHART_TWO_STEP_KEY" \
+            "MYCHART_STAGING_OWNER_HASH=$MYCHART_STAGING_OWNER_HASH" \
+            "MYCHART_STAGING_COFOUNDER_HASH=$MYCHART_STAGING_COFOUNDER_HASH" >> "$GITHUB_ENV"
+          for name in MYCHART_DOMAIN MYCHART_FRONTEND_URL MYCHART_DB_SUPERUSER_PASSWORD \
+            MYCHART_DB_OWNER_USER MYCHART_DB_OWNER_PASSWORD MYCHART_DB_APP_USER MYCHART_DB_APP_PASSWORD \
+            MYCHART_BOOTSTRAP_EMAIL MYCHART_BOOTSTRAP_PASSWORD MYCHART_TWO_STEP_KEY \
+            MYCHART_STAGING_OWNER_USER MYCHART_STAGING_OWNER_HASH \
+            MYCHART_STAGING_COFOUNDER_USER MYCHART_STAGING_COFOUNDER_HASH; do
+            printf "%s='%s'\n" "$name" "${!name}" >> deploy/.env
+          done
+          chmod 600 deploy/.env
+          docker tag mychart:ci mychart:latest
+          docker compose -p mychart-staging-ci -f deploy/docker-compose.yml -f deploy/docker-compose.staging.yml config --quiet
+          docker compose -p mychart-staging-ci -f deploy/docker-compose.yml -f deploy/docker-compose.staging.yml up -d --no-build
+          # localhost uses Caddy's local CA only in this disposable CI job.
+          curl --insecure --fail --silent --show-error --retry 40 --retry-connrefused --retry-delay 2 --retry-max-time 120 \
+            --user "$E2E_GATE_OWNER_USER:$E2E_GATE_OWNER_PASSWORD" https://localhost/actuator/health/readiness
+      - name: Run HTTPS staging smoke test
+        working-directory: frontend
+        env:
+          E2E_STAGING: 'true'
+          E2E_BASE_URL: https://localhost
+          E2E_MAILPIT_URL: http://127.0.0.1:18025
+          E2E_ADMIN_EMAIL: admin@staging-qa.example.test
+          E2E_ADMIN_PASSWORD: qa-staging-password-only
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          npx playwright test staging.spec.ts
+      - name: Staging diagnostics
+        if: failure()
+        run: docker compose -p mychart-staging-ci -f deploy/docker-compose.yml -f deploy/docker-compose.staging.yml logs --tail=100
+      - name: Upload staging browser reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: staging-qa-reports
+          path: frontend/test-results
+          retention-days: 7
+      - name: Stop disposable staging
+        if: always()
+        run: |
+          if [ -n "${MYCHART_STAGING_OWNER_HASH:-}" ] && [ -n "${MYCHART_STAGING_COFOUNDER_HASH:-}" ]; then
+            docker compose -p mychart-staging-ci -f deploy/docker-compose.yml -f deploy/docker-compose.staging.yml down --volumes
+          fi

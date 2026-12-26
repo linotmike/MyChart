@@ -1,0 +1,21 @@
+{
+	admin off
+	auto_https disable_redirects
+	skip_install_trust
+}
+
+{$MYCHART_DOMAIN} {
+	bind {$MYCHART_STAGING_BIND:0.0.0.0}
+	basic_auth {
+		{$MYCHART_STAGING_OWNER_USER} {$MYCHART_STAGING_OWNER_HASH}
+		{$MYCHART_STAGING_COFOUNDER_USER} {$MYCHART_STAGING_COFOUNDER_HASH}
+	}
+	encode gzip
+	reverse_proxy {$MYCHART_STAGING_UPSTREAM:app:8080} {
+		health_uri /actuator/health/readiness
+	}
+	log {
+		output stdout
+		format console
+	}
+}

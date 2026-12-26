@@ -8,7 +8,7 @@ These distinguish implemented/tested features from partner validation and produc
 
 MyChart Ethiopia is a patient portal and clinic workspace for Ethiopia. Patients see their records, results, medications and bills, book visits, message their doctors, pay by telebirr, CBE Birr or card, and give family members access, in English or Amharic. Doctors and clinic staff run their day from an In Basket, chart, schedule and billing. Every access to a record is logged and visible to the patient. It is designed for low-bandwidth connections and shared devices.
 
-The code contains a local-only care workspace, administrator application review, provider-account linking, emailed patient/staff invitations, explicit care-team grants, and record-level clinical authorization. It is not a deployable service.
+The code contains a care workspace, administrator application review, provider-account linking, emailed patient/staff invitations, explicit care-team grants, and record-level clinical authorization. It supports local development and synthetic-only staging; it is not approved for production use with real patient data. See the [private DigitalOcean staging guide](docs/STAGING.md).
 
 The authentication foundation supports a privately provisioned platform administrator and CSRF-protected session login/sign-out. Provider applications create disabled accounts; administrator approval creates a linked provider record and enables login. Clinical endpoints now require both an allowed role and database-backed patient/provider permissions. Platform administrators cannot access clinical records.
 
@@ -88,7 +88,7 @@ PostgreSQL is the only supported database. Earlier MySQL support was removed:
 there is one Liquibase changelog (`db/changelog/db.changelog-master.yaml`).
 Existing local MySQL data is not migrated; recreate synthetic data in PostgreSQL.
 
-The default `local` profile binds the server to `127.0.0.1:8080` and runs the selected Liquibase migrations on startup. Hibernate validates the schema; it does not create or update tables. API controllers are active only under the `local` profile. Clinical endpoints are permission-scoped; Swagger remains denied. Non-local profiles deny all HTTP requests. Use synthetic data on a trusted local machine only; do not expose this profile to a network or use it for real patient information.
+The default `local` profile binds the server to `127.0.0.1:8080` and runs the selected Liquibase migrations on startup. Hibernate validates the schema; it does not create or update tables. Supported API controllers also run under guarded `staging` and `prod` profiles. Clinical endpoints are permission-scoped; API documentation is local-only. Other profiles deny HTTP requests. Use synthetic data on a trusted local machine only; do not expose the local profile to a network or use it for real patient information.
 
 ### Demo clinic (local only)
 

@@ -190,6 +190,76 @@ test('clinic organization and sign-in security remain accessible alongside the d
   await expect(page.getByRole('heading', { name: "Today's schedule" })).toBeVisible();
 });
 
+async function familyPortal(page: BrowserPage) {
+  let failure: 'denied' | 'offline' | null = null;
+  let hold = false;
+  let release = () => {};
+  await page.route('**/api/v1/**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    const json = (body: unknown, status = 200) => route.fulfill({ status, json: body });
+    if (path === '/api/v1/auth/me') return json({ email: 'family@example.test', roles: ['ROLE_PATIENT'] });
+    if (path === '/api/v1/patients') return json({ content: ['Alpha', 'Beta'].map((name) => ({
+      id: name, givenName: name, familyName: 'Synthetic', dateOfBirth: '1990-01-01',
+      nationalId: null, phoneNumber: null,
+    })) });
+    if (path.endsWith('/encounters')) return json({ content: [], totalElements: 0, totalPages: 0, page: 0, size: 10 });
+    if (path.endsWith('/medications')) {
+      const name = path.split('/')[4];
+      if (name === 'Beta') {
+        if (hold) await new Promise<void>((resolve) => { release = resolve; });
+        if (failure === 'denied') return json({ detail: 'Family access revoked' }, 403);
+        if (failure === 'offline') return route.abort('internetdisconnected');
+      }
+      return json([{ id: `${name}-medicine`, name: `${name} medicine`, dose: '5 mg', instructions: 'Synthetic',
+        prescribedBy: 'Synthetic clinician', startedOn: '2026-01-01', refillsLeft: 0 }]);
+    }
+    if (path === '/api/v1/messages/threads' || /\/patients\/[^/]+\/(appointments|results|allergies|conditions|bills|refill-requests|providers)$/.test(path)) {
+      return json([]);
+    }
+    return json({ detail: `Unexpected test request: ${path}` }, 500);
+  });
+  await page.goto('/#medications');
+  await expect(page.getByRole('heading', { name: 'Alpha medicine 5 mg', exact: true })).toBeVisible();
+  return {
+    fail: (value: 'denied' | 'offline' | null) => { failure = value; },
+    hold: () => { hold = true; },
+    release: () => { hold = false; release(); },
+  };
+}
+
+test('switching family records hides the previous chart while loading and ignores a late response', async ({ page }) => {
+  const app = await familyPortal(page);
+  app.hold();
+  const pending = page.waitForRequest('**/patients/Beta/medications');
+  await page.getByRole('combobox', { name: 'Viewing record of' }).selectOption('Beta');
+  await pending;
+  await expect(page.getByText('Loading your health record…', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Alpha medicine 5 mg', exact: true })).toHaveCount(0);
+  await page.getByRole('combobox', { name: 'Viewing record of' }).selectOption('Alpha');
+  await expect(page.getByRole('heading', { name: 'Alpha medicine 5 mg', exact: true })).toBeVisible();
+  app.release();
+  await expect(page.getByRole('heading', { name: 'Beta medicine 5 mg', exact: true })).toHaveCount(0);
+  await page.getByRole('combobox', { name: 'Viewing record of' }).selectOption('Beta');
+  await expect(page.getByRole('heading', { name: 'Beta medicine 5 mg', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Alpha medicine 5 mg', exact: true })).toHaveCount(0);
+});
+
+for (const failure of ['denied', 'offline'] as const) {
+  test(`a ${failure} family chart load never shows another patient's records and retry recovers`, async ({ page }) => {
+    const app = await familyPortal(page);
+    app.fail(failure);
+    await page.getByRole('combobox', { name: 'Viewing record of' }).selectOption('Beta');
+    await expect(page.getByRole('alert')).toContainText(failure === 'denied' ? 'Family access revoked' : 'Check your connection');
+    await expect(page.getByRole('heading', { name: 'Alpha medicine 5 mg', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Request refill', exact: true })).toHaveCount(0);
+    app.fail(null);
+    await page.getByRole('button', { name: 'Try again', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Beta medicine 5 mg', exact: true })).toBeVisible();
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Alpha medicine 5 mg', exact: true })).toHaveCount(0);
+  });
+}
+
 test('patient controls respect disabled workflows and cancelled reminder history', async ({ page }) => {
   const unexpected: string[] = [];
   await page.route('**/api/v1/**', async (route) => {

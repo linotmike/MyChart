@@ -1,0 +1,40 @@
+# Synthetic-only staging. Always combine with docker-compose.yml; production never loads this override.
+services:
+  app:
+    environment:
+      SPRING_PROFILES_ACTIVE: staging
+      MYCHART_PAYMENTS_PROVIDER: sandbox
+      MYCHART_SMS_PROVIDER: log
+      MYCHART_DEMO_SEED: "false"
+      MYCHART_JOBS_ENABLED: "false"
+      MYCHART_SMTP_HOST: mailpit
+      MYCHART_SMTP_PORT: "1025"
+      MYCHART_SMTP_USERNAME: ""
+      MYCHART_SMTP_PASSWORD: ""
+      MYCHART_MAIL_FROM: mychart@staging.example.test
+      SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH: "false"
+      SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE: "false"
+      SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_REQUIRED: "false"
+    depends_on:
+      mailpit:
+        condition: service_healthy
+
+  caddy:
+    environment:
+      MYCHART_STAGING_OWNER_USER: ${MYCHART_STAGING_OWNER_USER:?Set the first private-site username}
+      MYCHART_STAGING_OWNER_HASH: ${MYCHART_STAGING_OWNER_HASH:?Set the first private-site bcrypt hash}
+      MYCHART_STAGING_COFOUNDER_USER: ${MYCHART_STAGING_COFOUNDER_USER:?Set the second private-site username}
+      MYCHART_STAGING_COFOUNDER_HASH: ${MYCHART_STAGING_COFOUNDER_HASH:?Set the second private-site bcrypt hash}
+    volumes:
+      - ./Caddyfile.staging:/etc/caddy/Caddyfile:ro
+
+  mailpit:
+    image: axllent/mailpit:v1.21
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:18025:8025"
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
