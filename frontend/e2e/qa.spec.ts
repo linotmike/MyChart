@@ -1512,4 +1512,30 @@ test.describe('QA: pharmacy', () => {
     }
     await pharmacist.dispose(); await patient.dispose(); await a.dispose(); await admin.dispose(); await visitor.dispose();
   });
+
+  test('P2 a pharmacy facility shows its setup, not clinic record settings', async ({ page }) => {
+    await signIn(page, ADMIN.email, ADMIN.password);
+    await page.locator('.shortcut-inner').getByText('Facilities').click();
+    await page.locator('li', { hasText: `QA Pharmacy ${RUN}` }).getByRole('button', { name: 'Manage' }).click();
+    const setup = page.getByTestId('pharmacy-setup');
+    await expect(setup).toBeVisible();
+    await expect(setup.locator('#ph-licence')).toHaveValue(`EFDA-${RUN}`);
+    await expect(setup.getByTestId('pharmacy-ready')).toContainText('Can receive electronic prescriptions');
+    await expect(page.getByTestId('record-system')).toHaveCount(0);
+    await expect(page.getByText('Workflow authority')).toHaveCount(0);
+    // Saving the register ID keeps the licence, and the licence card keeps the register ID.
+    await page.getByTestId('register-id').locator('#fd-register').fill(`QA-PH-${RUN}`);
+    await page.getByTestId('register-id').getByRole('button', { name: 'Save' }).click();
+    await expect(page.locator('.toast')).toContainText('Register ID saved');
+    await setup.locator('#ph-licence').fill(`EFDA-2-${RUN}`);
+    await setup.getByRole('button', { name: 'Save' }).click();
+    await expect(page.locator('.toast')).toContainText('Licence number saved');
+    const admin = await Session.login(ADMIN.email, ADMIN.password);
+    const facilities = await admin.json<{ content: { name: string; licenseNumber: string; registerId: string }[] }>(
+      admin.get('/api/v1/admin/facilities?page=0&size=100'));
+    const saved = facilities.content.find((f) => f.name === `QA Pharmacy ${RUN}`);
+    expect(saved?.licenseNumber).toBe(`EFDA-2-${RUN}`);
+    expect(saved?.registerId).toBe(`QA-PH-${RUN}`);
+    await admin.dispose();
+  });
 });
