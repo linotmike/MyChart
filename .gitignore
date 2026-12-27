@@ -50,3 +50,4 @@ application-secrets.properties
 # Deployment secrets and backups
 deploy/.env
 deploy/backups/
+deploy/.staging.lock

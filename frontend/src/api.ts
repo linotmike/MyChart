@@ -65,6 +65,7 @@ export const api = {
 export interface Session {
   email: string;
   roles: string[];
+  testLabEnabled?: boolean;
 }
 
 export type ApplicationStatus = 'PENDING' | 'APPROVED' | 'DENIED';
@@ -141,6 +142,20 @@ export interface TwoStepStatus { enabled: boolean; required: boolean; recoveryCo
 export interface TwoStepSetup { secret: string; uri: string }
 
 const json = (body: unknown) => JSON.stringify(body);
+
+export interface TestLabAccount { label: string; email: string }
+export interface TestLabSummary {
+  generation: number; createdAt: string | null; providerId: string | null; patientId: string | null;
+  facilityId: string | null; accounts: TestLabAccount[];
+}
+export interface TestLabCredentials { generation: number; password: string; accounts: TestLabAccount[] }
+export const testLabApi = {
+  status: (signal: AbortSignal) => read<TestLabSummary>('/api/v1/admin/test-lab', signal),
+  credentials: async (generation: number): Promise<TestLabCredentials> =>
+    (await mutate('/api/v1/admin/test-lab/credentials', json({ generation }), 'application/json')).json(),
+  reset: async (generation: number, confirmation: string): Promise<TestLabSummary> =>
+    (await mutate('/api/v1/admin/test-lab/reset', json({ generation, confirmation }), 'application/json')).json(),
+};
 
 /** Two-step sign-in: a code from an authenticator app after the password. */
 export const twoStepApi = {

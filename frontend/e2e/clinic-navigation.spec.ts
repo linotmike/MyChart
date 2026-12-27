@@ -1,6 +1,58 @@
 import { expect, test } from '@playwright/test';
 import type { Page as BrowserPage } from '@playwright/test';
 import type { Patient, Provider, ReviewItem } from '../src/api';
+import type { TestLabSummary } from '../src/api';
+
+test('staging administrators reveal synthetic logins and confirm safe fresh-clinic resets', async ({ page }) => {
+  let clinic: TestLabSummary = {
+    generation: 1, createdAt: '2026-12-21T08:00:00Z', providerId: 'sample-doctor', patientId: 'sample-patient',
+    facilityId: 'sample-facility', accounts: [{ label: 'Doctor', email: 'doctor@synthetic.example.test' }],
+  };
+  let denyReveal = false;
+  const resets: unknown[] = [];
+  await page.route('**/api/v1/**', async (route) => {
+    const request = route.request(), path = new URL(request.url()).pathname;
+    const json = (body: unknown, status = 200) => route.fulfill({ status, json: body });
+    if (path === '/api/v1/auth/me') return json({ email: 'admin@example.test', roles: ['ROLE_PLATFORM_ADMIN'], testLabEnabled: true });
+    if (path === '/api/v1/auth/csrf') return json({ headerName: 'X-CSRF-TOKEN', token: 'synthetic' });
+    if (path === '/api/v1/auth/two-step') return json({ enabled: true, required: true, recoveryCodesLeft: 10 });
+    if (path === '/api/v1/onboarding/provider-applications') return json({ content: [], totalElements: 0, totalPages: 0 });
+    if (path === '/api/v1/admin/test-lab') return json(clinic);
+    if (path === '/api/v1/admin/test-lab/credentials') {
+      expect(request.headers()['x-csrf-token']).toBe('synthetic');
+      expect(request.postDataJSON()).toEqual({ generation: clinic.generation });
+      return denyReveal ? json({ detail: 'The sample clinic changed. Refresh the Test Lab before continuing.' }, 409)
+        : json({ generation: clinic.generation, password: 'synthetic-generated-password', accounts: clinic.accounts });
+    }
+    if (path === '/api/v1/admin/test-lab/reset') {
+      expect(request.headers()['x-csrf-token']).toBe('synthetic');
+      resets.push(request.postDataJSON());
+      clinic = { ...clinic, generation: 2, patientId: 'fresh-patient',
+        accounts: [{ label: 'Doctor', email: 'doctor@fresh.example.test' }] };
+      return json(clinic);
+    }
+    return json({ detail: `Unexpected test request: ${path}` }, 500);
+  });
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Test Lab', exact: true }).first().click();
+  await expect(page.getByRole('heading', { name: 'Synthetic clinic 1', exact: true })).toBeVisible();
+  await expect(page.getByLabel('Generated test password')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Reveal test password', exact: true }).click();
+  await expect(page.getByLabel('Generated test password')).toHaveValue('synthetic-generated-password');
+  const reset = page.getByRole('button', { name: 'Retire and create fresh clinic', exact: true });
+  await expect(reset).toBeDisabled();
+  await page.getByLabel('Type RETIRE AND RECREATE to confirm').fill('RETIRE AND RECREATE');
+  await reset.click();
+  expect(resets).toEqual([{ generation: 1, confirmation: 'RETIRE AND RECREATE' }]);
+  await expect(page.getByRole('heading', { name: 'Synthetic clinic 2', exact: true })).toBeVisible();
+  await expect(page.getByLabel('Doctor email')).toHaveValue('doctor@fresh.example.test');
+  await expect(page.getByLabel('Generated test password')).toHaveCount(0);
+  denyReveal = true;
+  await page.getByRole('button', { name: 'Reveal test password', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('The sample clinic changed');
+  await expect(page.getByLabel('Generated test password')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Synthetic clinic 2', exact: true })).toBeVisible();
+});
 
 const doctors: Provider[] = [{ id: 'doctor-a', displayName: 'Doctor A' }, { id: 'doctor-b', displayName: 'Doctor B' }];
 const patient = (id: string, providerId = 'doctor-a'): Patient => ({
@@ -189,6 +241,76 @@ test('clinic organization and sign-in security remain accessible alongside the d
   await page.getByRole('link', { name: 'Today', exact: true }).first().click();
   await expect(page.getByRole('heading', { name: "Today's schedule" })).toBeVisible();
 });
+
+async function familyPortal(page: BrowserPage) {
+  let failure: 'denied' | 'offline' | null = null;
+  let hold = false;
+  let release = () => {};
+  await page.route('**/api/v1/**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    const json = (body: unknown, status = 200) => route.fulfill({ status, json: body });
+    if (path === '/api/v1/auth/me') return json({ email: 'family@example.test', roles: ['ROLE_PATIENT'] });
+    if (path === '/api/v1/patients') return json({ content: ['Alpha', 'Beta'].map((name) => ({
+      id: name, givenName: name, familyName: 'Synthetic', dateOfBirth: '1990-01-01',
+      nationalId: null, phoneNumber: null,
+    })) });
+    if (path.endsWith('/encounters')) return json({ content: [], totalElements: 0, totalPages: 0, page: 0, size: 10 });
+    if (path.endsWith('/medications')) {
+      const name = path.split('/')[4];
+      if (name === 'Beta') {
+        if (hold) await new Promise<void>((resolve) => { release = resolve; });
+        if (failure === 'denied') return json({ detail: 'Family access revoked' }, 403);
+        if (failure === 'offline') return route.abort('internetdisconnected');
+      }
+      return json([{ id: `${name}-medicine`, name: `${name} medicine`, dose: '5 mg', instructions: 'Synthetic',
+        prescribedBy: 'Synthetic clinician', startedOn: '2026-01-01', refillsLeft: 0 }]);
+    }
+    if (path === '/api/v1/messages/threads' || /\/patients\/[^/]+\/(appointments|results|allergies|conditions|bills|refill-requests|providers)$/.test(path)) {
+      return json([]);
+    }
+    return json({ detail: `Unexpected test request: ${path}` }, 500);
+  });
+  await page.goto('/#medications');
+  await expect(page.getByRole('heading', { name: 'Alpha medicine 5 mg', exact: true })).toBeVisible();
+  return {
+    fail: (value: 'denied' | 'offline' | null) => { failure = value; },
+    hold: () => { hold = true; },
+    release: () => { hold = false; release(); },
+  };
+}
+
+test('switching family records hides the previous chart while loading and ignores a late response', async ({ page }) => {
+  const app = await familyPortal(page);
+  app.hold();
+  const pending = page.waitForRequest('**/patients/Beta/medications');
+  await page.getByRole('combobox', { name: 'Viewing record of' }).selectOption('Beta');
+  await pending;
+  await expect(page.getByText('Loading your health record…', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Alpha medicine 5 mg', exact: true })).toHaveCount(0);
+  await page.getByRole('combobox', { name: 'Viewing record of' }).selectOption('Alpha');
+  await expect(page.getByRole('heading', { name: 'Alpha medicine 5 mg', exact: true })).toBeVisible();
+  app.release();
+  await expect(page.getByRole('heading', { name: 'Beta medicine 5 mg', exact: true })).toHaveCount(0);
+  await page.getByRole('combobox', { name: 'Viewing record of' }).selectOption('Beta');
+  await expect(page.getByRole('heading', { name: 'Beta medicine 5 mg', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Alpha medicine 5 mg', exact: true })).toHaveCount(0);
+});
+
+for (const failure of ['denied', 'offline'] as const) {
+  test(`a ${failure} family chart load never shows another patient's records and retry recovers`, async ({ page }) => {
+    const app = await familyPortal(page);
+    app.fail(failure);
+    await page.getByRole('combobox', { name: 'Viewing record of' }).selectOption('Beta');
+    await expect(page.getByRole('alert')).toContainText(failure === 'denied' ? 'Family access revoked' : 'Check your connection');
+    await expect(page.getByRole('heading', { name: 'Alpha medicine 5 mg', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Request refill', exact: true })).toHaveCount(0);
+    app.fail(null);
+    await page.getByRole('button', { name: 'Try again', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Beta medicine 5 mg', exact: true })).toBeVisible();
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Alpha medicine 5 mg', exact: true })).toHaveCount(0);
+  });
+}
 
 test('patient controls respect disabled workflows and cancelled reminder history', async ({ page }) => {
   const unexpected: string[] = [];

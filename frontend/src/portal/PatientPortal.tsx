@@ -1,4 +1,4 @@
-import { FormEvent, ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
+import { FormEvent, Fragment, ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
 import { ApiError, Appointment, Encounter, Provider, Session, Slot, careApi } from '../api';
 import { Icon, IconName, Logo } from './icons';
 import {
@@ -46,13 +46,14 @@ interface Chart {
 }
 
 function useChart(patientId: string | null, version: number) {
-  const [chart, setChart] = useState<Chart | null>(null);
-  const [error, setError] = useState('');
+  const [result, setResult] = useState<{
+    patientId: string; version: number; chart: Chart | null; error: string;
+  } | null>(null);
   useEffect(() => {
+    setResult((previous) => previous?.patientId === patientId ? previous : null);
     if (!patientId) return;
     const controller = new AbortController();
     const signal = controller.signal;
-    setError('');
     Promise.all([
       careApi.appointments(patientId, signal), careApi.encounters(patientId, 0, signal),
       careApi.patientProviders(patientId, signal), portalApi.results(patientId, signal),
@@ -60,13 +61,19 @@ function useChart(patientId: string | null, version: number) {
       portalApi.conditions(patientId, signal), portalApi.threads(signal), portalApi.bills(patientId, signal),
       portalApi.refillRequests(patientId, signal),
     ]).then(([appointments, encounters, careTeam, results, medications, allergies, conditions, messages, bills, refills]) => {
+      if (signal.aborted) return;
       // Conversations come back for every family member this account acts for; keep this patient's.
-      setChart({ appointments, encounters: encounters.content, careTeam, results, medications, allergies, conditions,
-        messages: messages.filter((item) => item.patientId === patientId), bills, refills });
-    }).catch((failure: unknown) => { if (!signal.aborted) setError(errorText(failure)); });
+      setResult({ patientId, version, error: '', chart: {
+        appointments, encounters: encounters.content, careTeam, results, medications, allergies, conditions,
+        messages: messages.filter((item) => item.patientId === patientId), bills, refills,
+      } });
+    }).catch((failure: unknown) => {
+      if (!signal.aborted) setResult({ patientId, version, chart: null, error: errorText(failure) });
+    });
     return () => controller.abort();
   }, [patientId, version]);
-  return { chart, error };
+  const current = result?.patientId === patientId ? result : null;
+  return { chart: current?.chart ?? null, error: current?.version === version ? current.error : '' };
 }
 
 const initials = (patient: PatientSummary) => `${patient.givenName[0] ?? ''}${patient.familyName[0] ?? ''}`;
@@ -93,9 +100,11 @@ export function PatientPortal({ session, onSignOut }: { session: Session; onSign
   }, []);
   useEffect(() => {
     const controller = new AbortController();
+    setLoadError('');
     portalApi.patients(controller.signal).then((list) => {
+      if (controller.signal.aborted) return;
       setPatients(list);
-      setPatientId((current) => current ?? list[0]?.id ?? null);
+      setPatientId((current) => list.some((item) => item.id === current) ? current : list[0]?.id ?? null);
     }).catch((failure: unknown) => { if (!controller.signal.aborted) setLoadError(errorText(failure)); });
     return () => controller.abort();
   }, [version]);
@@ -153,7 +162,7 @@ export function PatientPortal({ session, onSignOut }: { session: Session; onSign
         <button className="link-button" onClick={refresh}>{t('Try again')}</button></div>}
       {patients && patients.length === 0 && <EmptyCard icon="profile" title={t('Your record is not linked yet')}
         text="Ask your clinic to send you an invitation link. Once you accept it, your health record appears here." />}
-      {!patient || !chart ? (!loadError && !error && patients?.length !== 0 && <Loading />) : <>
+      {!patient || !chart || loadError ? (!loadError && !error && patients?.length !== 0 && <Loading />) : <Fragment key={patient.id}>
         {page === 'home' && <Home patient={patient} chart={chart} go={go} />}
         {page === 'messages' && <Messages patient={patient} messages={chart.messages} careTeam={chart.careTeam}
           refresh={refresh} notify={notify} />}
@@ -165,7 +174,7 @@ export function PatientPortal({ session, onSignOut }: { session: Session; onSign
         {page === 'timeline' && <Timeline patientId={patient.id} />}
         {page === 'profile' && <Profile patient={patient} session={session} refresh={refresh} notify={notify} />}
         {page === 'access' && <AccessLog patient={patient} />}
-      </>}
+      </Fragment>}
     </main>
     <footer className="portal-footer">
       <span>MyChart Ethiopia</span><a href="#access">{t('Who viewed my record')}</a><a href="#profile">{t('Personal information')}</a>

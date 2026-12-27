@@ -78,4 +78,19 @@ public class AccountService implements UserDetailsService {
     private String normalizeEmail(String email) {
         return EmailAddresses.normalize(email);
     }
+
+    @Transactional
+    public void provisionPlatformAdministrators(
+            @NotBlank @Email @Size(max = 254) String email,
+            @NotBlank @Size(min = 12) String password,
+            @NotBlank @Email @Size(max = 254) String cofounderEmail,
+            @NotBlank @Size(min = 12) String cofounderPassword
+    ) {
+        String secondEmail = normalizeEmail(cofounderEmail);
+        if (normalizeEmail(email).equals(secondEmail)) {
+            throw new IllegalStateException("Founder bootstrap emails must be different");
+        }
+        provisionPlatformAdministrator(email, password);
+        accountRepository.save(new Account(secondEmail, passwordHasher.hash(cofounderPassword), AccountRole.PLATFORM_ADMIN));
+    }
 }

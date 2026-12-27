@@ -35,6 +35,23 @@ class ProductionReadinessTest {
     }
 
     @Test
+    void testLabCannotBeEnabledInProduction() {
+        Map<String, String> settings = ready();
+        settings.put("mychart.test-lab.enabled", "true");
+        assertTrue(ProductionReadiness.problems(settings::get, new ArrayList<>()).getFirst()
+                .contains("MYCHART_TEST_LAB_ENABLED"));
+        assertEquals(List.of(), ProductionReadiness.problems(settings::get, new ArrayList<>(), true));
+        var environment = new org.springframework.mock.env.MockEnvironment().withProperty("mychart.test-lab.enabled", "true");
+        ready().forEach(environment::setProperty);
+        environment.setActiveProfiles("staging", "prod");
+        var readiness = new ProductionReadiness();
+        readiness.setEnvironment(environment);
+        assertTrue(org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+                () -> readiness.postProcessBeanFactory(new org.springframework.beans.factory.support.DefaultListableBeanFactory()))
+                .getMessage().contains("staging alone"));
+    }
+
+    @Test
     void thePaymentSandboxPlainHttpAndMissingEmailAreRefused() {
         Map<String, String> settings = ready();
         settings.put("mychart.payments.provider", "sandbox");
