@@ -40,6 +40,8 @@ jobs:
       MYCHART_RECOVERY_DB_URL: jdbc:postgresql://localhost:5432/postgres
       MYCHART_RECOVERY_DB_USER: mychart_ci
       MYCHART_RECOVERY_DB_PASSWORD: mychart_ci_only
+      # Use the same major as the service, not the runner's default PostgreSQL client.
+      MYCHART_PG_BIN: /usr/lib/postgresql/16/bin
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -47,6 +49,11 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
+      - name: Verify PostgreSQL recovery tools
+        run: |
+          "$MYCHART_PG_BIN/pg_dump" --version
+          "$MYCHART_PG_BIN/pg_restore" --version
+          "$MYCHART_PG_BIN/psql" --version
       - name: Run tests
         run: ./mvnw -B --no-transfer-progress verify
       - name: Upload test reports
@@ -243,7 +250,8 @@ jobs:
           docker compose -p mychart-staging-ci -f deploy/docker-compose.yml -f deploy/docker-compose.staging.yml config --quiet
           docker compose -p mychart-staging-ci -f deploy/docker-compose.yml -f deploy/docker-compose.staging.yml up -d --no-build
           # localhost uses Caddy's local CA only in this disposable CI job.
-          curl --insecure --fail --silent --show-error --retry 40 --retry-connrefused --retry-delay 2 --retry-max-time 120 \
+          curl --insecure --fail --silent --show-error --retry 60 --retry-all-errors --retry-delay 2 --retry-max-time 180 \
+            --connect-timeout 5 --max-time 15 \
             --user "$E2E_GATE_OWNER_USER:$E2E_GATE_OWNER_PASSWORD" https://localhost/actuator/health/readiness
       - name: Run HTTPS staging smoke test
         working-directory: frontend

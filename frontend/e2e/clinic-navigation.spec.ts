@@ -43,8 +43,8 @@ test('staging administrators reveal synthetic logins and confirm safe fresh-clin
   await expect(reset).toBeDisabled();
   await page.getByLabel('Type RETIRE AND RECREATE to confirm').fill('RETIRE AND RECREATE');
   await reset.click();
-  expect(resets).toEqual([{ generation: 1, confirmation: 'RETIRE AND RECREATE' }]);
   await expect(page.getByRole('heading', { name: 'Synthetic clinic 2', exact: true })).toBeVisible();
+  expect(resets).toEqual([{ generation: 1, confirmation: 'RETIRE AND RECREATE' }]);
   await expect(page.getByLabel('Doctor email')).toHaveValue('doctor@fresh.example.test');
   await expect(page.getByLabel('Generated test password')).toHaveCount(0);
   denyReveal = true;
