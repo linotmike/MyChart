@@ -11,5 +11,7 @@ public enum OrganizationRole {
     ADMIN,
     CLINICIAN,
     FRONT_DESK,
-    BILLING
+    BILLING,
+    /** Pharmacy staff who receive, prepare and dispense electronic prescriptions. Never opens clinical records. */
+    PHARMACIST
 }

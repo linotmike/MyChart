@@ -66,6 +66,10 @@ public class Patient {
     @OneToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "account_id", unique = true)
     private Account account;
+    /** The pharmacy the patient chose; prescriptions go here unless they pick another. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "preferred_pharmacy_id")
+    private Facility preferredPharmacy;
 
     public Patient() {
     }
@@ -169,4 +173,7 @@ public class Patient {
 
     public java.util.UUID getMergedIntoId() { return mergedIntoId; }
     public void setMergedIntoId(java.util.UUID mergedIntoId) { this.mergedIntoId = mergedIntoId; }
+
+    public Facility getPreferredPharmacy() { return preferredPharmacy; }
+    public void setPreferredPharmacy(Facility preferredPharmacy) { this.preferredPharmacy = preferredPharmacy; }
 }
