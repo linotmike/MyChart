@@ -228,6 +228,26 @@ partner/clinical/legal acceptance remain separate checks, not completed gates.
   existing-site rollback, encrypted off-server recovery or production approval.
   See the [complete SSH and Test Lab guide](STAGING.md).
 
+### Linux CI follow-up
+
+The first PR #50 CI run exposed runner/startup issues not covered by native
+Windows execution: default PostgreSQL clients added a `transaction_timeout`
+setting unsupported by the PostgreSQL 16 recovery target, and curl exited on an
+initial TLS broken pipe before Caddy finished starting. CI now selects the
+PostgreSQL 16 client directory explicitly on Ubuntu 24.04 (installing the client
+if missing), rather than relying on Ubuntu latest's changing bundled tools,
+and retries startup transport/TLS
+failures within a bounded readiness deadline. These changes do not suppress
+restore errors or relax application/gateway assertions. Updated Linux execution
+must pass before treating the staging release as verified.
+The Test Lab browser regression also waits for the updated clinic UI before
+asserting the captured request, rather than racing the asynchronous CSRF fetch.
+The disposable Docker job binds HTTPS only to loopback port 18443 so a runner's
+existing port-443 listener cannot collide with it; droplet ports are unchanged.
+Session-expiry QA waits for the initial chart to finish loading and confirms
+the setup logout succeeded before requesting a protected page, rather than
+expiring a partially loaded chart with requests already in flight.
+
 ## 3. Assessed baseline inventory and missing features
 
 References identify the implementation inspected at `9b34127`, not commercial approval.

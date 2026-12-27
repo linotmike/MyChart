@@ -1,0 +1,5 @@
+# Disposable CI only. Never publish the droplet through these loopback test ports.
+services:
+  caddy:
+    ports: !override
+      - "127.0.0.1:18443:443"
