@@ -1494,8 +1494,13 @@ test.describe('QA: pharmacy', () => {
     await signIn(page, pharmacistEmail);
     await page.getByRole('tab', { name: 'Ready' }).click();
     const handover = page.getByTestId('rx-card').filter({ hasText: medicine });
-    await handover.getByLabel('Pickup code from the patient').fill(code);
+    const codeBox = handover.getByLabel('Pickup code from the patient');
+    await expect(codeBox).toBeEditable();
+    await codeBox.fill(code);
+    await expect(codeBox).toHaveValue(code);
     await handover.getByRole('button', { name: 'Hand over' }).click();
+    await expect(page.locator('.toast, .banner.error').first()).toBeVisible();
+    await expect(page.locator('.banner.error'), 'no error after hand-over').toHaveCount(0);
     await expect(page.locator('.toast')).toContainText('Handed over');
     await page.getByRole('tab', { name: 'Done' }).click();
     await expect(page.getByTestId('rx-card').filter({ hasText: medicine })).toContainText('Picked up');
