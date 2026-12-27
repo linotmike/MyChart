@@ -15,7 +15,7 @@ concurrency:
 jobs:
   backend:
     name: Backend tests (PostgreSQL)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     services:
       postgres:
@@ -49,8 +49,12 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
-      - name: Verify PostgreSQL recovery tools
+      - name: Prepare PostgreSQL recovery tools
         run: |
+          if [ ! -x "$MYCHART_PG_BIN/pg_dump" ]; then
+            sudo apt-get update
+            sudo apt-get install -y postgresql-client-16
+          fi
           "$MYCHART_PG_BIN/pg_dump" --version
           "$MYCHART_PG_BIN/pg_restore" --version
           "$MYCHART_PG_BIN/psql" --version

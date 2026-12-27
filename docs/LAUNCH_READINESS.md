@@ -234,7 +234,9 @@ The first PR #50 CI run exposed runner/startup issues not covered by native
 Windows execution: default PostgreSQL clients added a `transaction_timeout`
 setting unsupported by the PostgreSQL 16 recovery target, and curl exited on an
 initial TLS broken pipe before Caddy finished starting. CI now selects the
-PostgreSQL 16 client directory explicitly and retries startup transport/TLS
+PostgreSQL 16 client directory explicitly on Ubuntu 24.04 (installing the client
+if missing), rather than relying on Ubuntu latest's changing bundled tools,
+and retries startup transport/TLS
 failures within a bounded readiness deadline. These changes do not suppress
 restore errors or relax application/gateway assertions. Updated Linux execution
 must pass before treating the staging release as verified.
