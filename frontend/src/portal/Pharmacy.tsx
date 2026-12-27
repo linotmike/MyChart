@@ -24,6 +24,9 @@ export function PrescriptionPanel({ patientId, medications, notify, clinician = 
   const [error, setError] = useState('');
   const [choosing, setChoosing] = useState(false);
   const [sending, setSending] = useState<string | null>(null);
+  // Another patient's prescriptions never stay on screen while the next record loads.
+  const [shownFor, setShownFor] = useState(patientId);
+  if (shownFor !== patientId) { setShownFor(patientId); setData(null); setError(''); setSending(null); setChoosing(false); }
   useEffect(() => {
     const controller = new AbortController();
     pharmacyApi.forPatient(patientId, controller.signal).then(setData)

@@ -94,11 +94,18 @@ class DatabaseRecoveryPostgresTest {
         Files.writeString(temporary.resolve("baseline.yaml"), master.substring(0, boundary));
         migrate(source, "baseline.yaml");
         seed(source);
-        Map<String, List<String>> before = snapshot(source);
+        List<String> existing = List.of("accounts", "account_two_step", "providers", "patients", "patient_provider_grants",
+                "patient_identifiers", "conditions", "bills", "payments", "payment_events", "access_events");
+        // Later changesets may add columns; the upgrade must leave every value that existed before unchanged.
+        Map<String, List<String>> columns = new TreeMap<>();
+        for (String table : existing) {
+            columns.put(table, jdbc(source, owner).queryForList("SELECT column_name FROM information_schema.columns "
+                    + "WHERE table_schema = 'public' AND table_name = ? ORDER BY ordinal_position", String.class, table));
+        }
+        Map<String, List<String>> before = snapshot(source, columns);
         migrate(source, MASTER);
-        Map<String, List<String>> after = snapshot(source);
-        for (String table : List.of("accounts", "account_two_step", "providers", "patients", "patient_provider_grants",
-                "patient_identifiers", "conditions", "bills", "payments", "payment_events", "access_events")) {
+        Map<String, List<String>> after = snapshot(source, columns);
+        for (String table : existing) {
             assertEquals(before.get(table), after.get(table), "Upgrade changed existing " + table);
         }
         assertEquals(0, jdbc(source, owner).queryForObject(
@@ -220,6 +227,18 @@ class DatabaseRecoveryPostgresTest {
                 "INSERT INTO payments (id,bill_id,tx_ref,gateway,method,amount_santim,currency,status,started_by_account_id,created_at) "
                         + "SELECT gen_random_uuid(),bill_id,'duplicate-recovery','sandbox','CARD',amount_santim,currency,'PENDING',started_by_account_id,now() FROM payments"));
         assertEquals("23505", assertInstanceOf(java.sql.SQLException.class, duplicate.getMostSpecificCause()).getSQLState());
+    }
+
+    /** The given columns of the given tables, so columns added by an upgrade are left out of the comparison. */
+    private Map<String, List<String>> snapshot(String database, Map<String, List<String>> columns) {
+        JdbcTemplate jdbc = jdbc(database, owner);
+        Map<String, List<String>> rows = new TreeMap<>();
+        columns.forEach((table, names) -> {
+            String select = String.join(", ", names.stream().map(DatabaseRecoveryPostgresTest::quote).toList());
+            rows.put(table, jdbc.queryForList("SELECT row_to_json(t)::text FROM (SELECT " + select + " FROM " + quote(table)
+                    + ") t ORDER BY row_to_json(t)::text", String.class));
+        });
+        return rows;
     }
 
     private Map<String, List<String>> snapshot(String database) {
