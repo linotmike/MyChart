@@ -2,6 +2,15 @@
 
 ## 1.1 (in progress)
 
+- **Staging Test Lab and easy SSH deployment.** Private staging automatically
+  creates a synthetic native clinic with doctor, assigned staff, patient and
+  front-desk logins. Administrators reveal generated encrypted credentials and
+  retire/recreate the fixture without deleting history or changing founder
+  accounts. Normal role permissions/MFA remain. Two founders can bootstrap
+  separate administrators together. The deployment helper privately initializes
+  configuration, builds a reviewed commit, checks gated HTTPS readiness, backs
+  up the database, clears bootstrap secrets and stops without deleting volumes.
+  See the [SSH commands and Test Lab guide](STAGING.md).
 - **Private staging for two testers.** The staging Compose override protects all
   application/API/health paths with two configured Caddy browser credentials, in
   addition to MyChart login/MFA. Missing credentials fail configuration. It uses

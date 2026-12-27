@@ -21,6 +21,8 @@ const ACTIONS: [string, string][] = [
   ['IDENTITY_LINK', 'Records linked'], ['IDENTITY_UNLINK', 'Records unlinked'], ['IDENTITY_DISMISS', 'Duplicate dismissed'],
   ['PATIENT_VIEW', 'Patient record opened'], ['PATIENT_LIST', 'Patient list viewed'],
   ['AUDIT_SEARCH', 'Access log searched'], ['AUDIT_EXPORT', 'Access log exported'],
+  ['TEST_LAB_INITIALIZE', 'Test Lab starter data initialized'], ['TEST_LAB_CREDENTIALS', 'Test logins revealed'],
+  ['TEST_LAB_RETIRE', 'Synthetic clinic retired'], ['TEST_LAB_RESET', 'Fresh synthetic clinic created'],
 ];
 const label = (action: string) => ACTIONS.find(([id]) => id === action)?.[1] ?? action.replace(/_/g, ' ').toLowerCase();
 const when = (iso: string) => new Intl.DateTimeFormat('en-US', {

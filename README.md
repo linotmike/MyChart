@@ -109,6 +109,13 @@ runs under the `prod` profile.
 
 ## Local account and session foundation
 
+For private two-founder droplet testing, use the [SSH deployment commands](docs/STAGING.md).
+The staging **Test Lab** automatically creates a synthetic clinic and offers
+audited role-logins and safe retire/recreate resets. It preserves clinical,
+financial and audit history; normal permissions and MFA still apply. Both
+founders can bootstrap separate administrator accounts on the same first start.
+Do not use the published local demo passwords for private staging.
+
 The agreed onboarding model is:
 
 - Platform administrators review provider applications; providers cannot approve themselves.

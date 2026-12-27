@@ -38,6 +38,10 @@ public class ProductionReadiness implements BeanFactoryPostProcessor, Environmen
         List<String> warnings = new ArrayList<>();
         boolean staging = environment.acceptsProfiles(org.springframework.core.env.Profiles.of("staging"));
         List<String> problems = problems(environment::getProperty, warnings, staging);
+        if (environment.getProperty("mychart.test-lab.enabled", Boolean.class, false)
+                && !environment.acceptsProfiles(org.springframework.core.env.Profiles.of("staging & !prod & !local"))) {
+            problems.add("Test Lab requires staging alone, without local or prod.");
+        }
         String where = staging ? "staging" : "production";
         warnings.forEach(warning -> logger.warn("{} setting: {}", where, warning));
         if (!problems.isEmpty()) {
@@ -60,6 +64,9 @@ public class ProductionReadiness implements BeanFactoryPostProcessor, Environmen
      */
     static List<String> problems(Settings settings, List<String> warnings, boolean staging) {
         List<String> problems = new ArrayList<>();
+        if (!staging && value(settings, "mychart.test-lab.enabled").equalsIgnoreCase("true")) {
+            problems.add("Turn off MYCHART_TEST_LAB_ENABLED. Test Lab is synthetic staging only.");
+        }
         String payments = value(settings, "mychart.payments.provider");
         if (staging && payments.equalsIgnoreCase("sandbox")) {
             warnings.add("Payments use the sandbox: bills can be marked paid without real money. Staging only.");

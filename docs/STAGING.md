@@ -18,6 +18,106 @@ Use the [operations runbook](RUNBOOK.md) for database roles, recovery and incide
 
 The repository does not replace or delete the currently hosted site automatically.
 
+## Quick SSH commands
+
+These commands target **Ubuntu 22.04/24.04**, with Docker Engine and Compose v2
+already installed. Check `cat /etc/os-release`, `sudo docker version` and
+`sudo docker compose version` first. For another distribution, use its Docker
+installation instructions rather than running Ubuntu package commands.
+
+Install the small helper prerequisites (this does not replace Docker):
+
+```bash
+sudo apt-get update
+sudo apt-get install -y git curl openssl jq util-linux
+```
+
+If Docker is absent on a fresh Ubuntu droplet, use the official repository:
+
+```bash
+sudo apt-get install -y ca-certificates
+sudo install -m 0755 -d /etc/apt/keyrings
+sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+sudo chmod a+r /etc/apt/keyrings/docker.asc
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo "$VERSION_CODENAME") stable" | sudo tee /etc/apt/sources.list.d/docker.list >/dev/null
+sudo apt-get update
+sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+```
+
+**Do not run that installation block over an existing Docker/containerd
+installation used by the old site.** Keep the current runtime, or arrange a
+reviewed runtime upgrade separately. Do not uninstall conflicting packages just
+to force these commands to work.
+
+After taking the backups in section 1, clone into a new directory. Replace the
+commit placeholder with the full validated release commit supplied with the
+release; do not use an unreviewed moving branch head:
+
+```bash
+git clone --branch feature/private-staging-readiness https://github.com/linotmike/MyChart.git ~/mychart-staging
+cd ~/mychart-staging
+REVIEWED_COMMIT='<full-validated-40-character-commit>'
+git checkout --detach "$REVIEWED_COMMIT"
+sudo bash deploy/staging.sh init
+```
+
+`init` prompts for the domain, your two different administrator emails, and four
+different passwords: each person's MyChart password and browser-gate password.
+Use 24-64 printable ASCII characters, without spaces, single quotes or
+backslashes. Passwords are entered without terminal echo; gate passwords go to
+Caddy through stdin, not command arguments. Save them in your password manager.
+The helper generates separate database passwords and the encryption key, and
+creates a private `.env` without overwriting an existing one. Outer usernames
+are **owner** and **cofounder**; application usernames are your two emails.
+
+Arrange the old site's controlled cutover so 80/443 are available, and point the
+DNS name at the droplet. Then:
+
+```bash
+sudo bash deploy/staging.sh up "$REVIEWED_COMMIT"
+sudo bash deploy/staging.sh status
+```
+
+`up` validates both Compose files, requires a clean tracked worktree at the exact
+commit, builds before changing containers, and checks valid public HTTPS,
+outsider denial and private readiness. Curl prompts for the **owner browser-gate
+password**, not the MyChart password. A failure is not a successful deployment:
+inspect `sudo bash deploy/staging.sh logs` and preserve the rollback deployment.
+It never stops the old site, deletes volumes or modifies DNS/firewall rules.
+The staging image has its own `mychart-staging:latest` tag.
+
+Open the HTTPS site. Each founder signs in with their own gate credentials and
+their own MyChart administrator account, enrolls MFA, and saves recovery codes.
+After **both** accounts work, clear all four first-start credentials before any
+restart:
+
+```bash
+sudo bash deploy/staging.sh clear-bootstrap
+```
+
+This changes only the bootstrap fields in `.env`, recreates only MyChart, and
+checks private readiness again. It does not reset passwords, MFA, or sample data.
+Back up `.env` encrypted and store its `MYCHART_TWO_STEP_KEY` separately from
+database backups. Do not print `.env`, commit it, or send it through chat.
+
+For subsequent reviewed upgrades:
+
+```bash
+cd ~/mychart-staging
+sudo bash deploy/staging.sh backup
+git fetch origin
+REVIEWED_COMMIT='<next-full-validated-40-character-commit>'
+git checkout --detach "$REVIEWED_COMMIT"
+sudo bash deploy/staging.sh up "$REVIEWED_COMMIT"
+```
+
+The backup command creates a custom-format database archive and checks that
+`pg_restore` can read its contents; it is **not** a restore drill. Copy the archive
+off-server encrypted and follow the runbook for an actual scratch restore.
+`sudo bash deploy/staging.sh stop` stops only this project and keeps its volumes.
+Upgrades migrate the existing database and keep the current Test Lab generation.
+Do not change database passwords or the encryption key as an ordinary upgrade.
+
 ## 2. Configure the private staging stack
 
 Use a Linux droplet with Docker/Compose, adequate disk space and a staging DNS
@@ -36,6 +136,7 @@ cp .env.example .env
 chmod 600 .env
 ```
 
+This is the manual alternative to `staging.sh init`; do not do both.
 Fill `.env` privately:
 
 - Set `MYCHART_PROFILE=staging`, `MYCHART_DOMAIN=<staging-domain>` and
@@ -45,6 +146,10 @@ Fill `.env` privately:
   `openssl rand -base64 32`, and back it up securely, separately from the database.
 - Set a first administrator's bootstrap email/password. Remove both bootstrap
   values immediately after the first successful sign-in and MFA enrollment.
+  For two separate administrators, also set `MYCHART_BOOTSTRAP_COFOUNDER_EMAIL`
+  and `MYCHART_BOOTSTRAP_COFOUNDER_PASSWORD` on the **same empty-database first
+  start**, with a different email/password. Clear all four values after both
+  founders enroll MFA. Existing deployments cannot use bootstrap to add accounts.
 - Set two **distinct** outer-gate usernames, `MYCHART_STAGING_OWNER_USER` and
   `MYCHART_STAGING_COFOUNDER_USER`. Choose separate random passwords (at least
   24 characters), different from MyChart passwords. Generate each bcrypt hash
@@ -71,8 +176,9 @@ including assets, API, FHIR metadata and health. There is no public health/login
 exception. Missing usernames/hashes fail configuration. TLS certificate challenges
 are handled by Caddy, not by an application-access exception.
 
-It also forces staging, sandbox payments, logging-only SMS, disabled demo seeding
-and disabled background jobs. Email is captured by an internal Mailpit instance;
+It also forces staging, sandbox payments, logging-only SMS, disabled legacy demo
+seeding, enabled Test Lab starter data and disabled background jobs.
+Email is captured by an internal Mailpit instance;
 it is not delivered to real inboxes. MFA remains required for privileged MyChart
 accounts. The app and database have no published host ports.
 
@@ -84,6 +190,46 @@ ssh -L 18025:127.0.0.1:18025 <ssh-user>@<droplet>
 
 Then open `http://127.0.0.1:18025` locally.
 
+## Test Lab: starter data, test roles and safe resets
+
+The private override enables `MYCHART_TEST_LAB_ENABLED` and
+`MYCHART_TEST_LAB_SEED_ON_START`. On first start, after administrator bootstrap,
+one synthetic native facility/organization is created with a doctor, assigned
+clinic staff member, patient, and separate front-desk account. The sample patient
+has two conditions, one allergy, two medications, three results (two released),
+a past encounter, an upcoming appointment, messages, a refill request and two
+unpaid institutional bills. They are registered at the sample clinic, so the
+front desk can book and bill without seeing clinical records.
+
+Sign into either founder's administrator account and choose **Test Lab**:
+
+- **Reveal test password** explicitly retrieves the current generated password
+  and role emails. Credentials are encrypted with the existing MFA key, responses
+  are `no-store`, and each reveal is audited. No fixed public staging passwords,
+  browser storage or password-containing links are used.
+  This is the fixture's initial password: if you change an account's password,
+  use your changed password or retire/recreate the fixture.
+- Use a separate private browser window, or log out and sign in as the selected
+  synthetic role. Keep using your own outer-gate login. Doctor and staff accounts
+  must enroll MFA normally; there is no impersonation/MFA bypass.
+- Use the clinic/front-desk pages to add data. Cancel appointments, void bills,
+  and use entered-in-error corrections rather than deleting history.
+- Type **RETIRE AND RECREATE** to disable/sign out only the four tracked current
+  synthetic accounts, suspend their facility and organization, and create fresh
+  starter data and logins. Clinical, financial and audit history remains.
+  Founder accounts and unrelated clinics are untouched. Data you add to the
+  sample clinic stays with its retired history; separately invited accounts are
+  not auto-disabled and lose institutional access when the organization suspends.
+- A stale browser tab cannot reset or reveal a newer generation; refresh first.
+  Required audit failure rolls back the whole operation and does not end sessions.
+
+Startup is idempotent and preserves the current generation on upgrades/restarts.
+The initial automatic seed uses an enabled administrator context, with a distinct
+`TEST_LAB_INITIALIZE` audit event identifying automatic provisioning. It never
+creates or modifies founder accounts itself. Test Lab endpoints/navigation are
+absent when disabled or outside staging; production refuses enabled Test Lab
+configuration, including mixed staging/production profiles.
+
 ## 3. Acceptance and cutover
 
 1. Without browser-gate credentials, `/`, `/api/v1/auth/csrf`,
@@ -91,7 +237,8 @@ Then open `http://127.0.0.1:18025` locally.
 2. Each of the two gate credentials must work; unconfigured/incorrect credentials
    must fail. Confirm a valid public HTTPS certificate without certificate bypasses.
 3. Sign into MyChart separately, enroll privileged MFA and save recovery codes.
-   Provider/patient accounts still follow the normal approval/invitation workflow.
+   Test Lab accounts are synthetic fixtures; all other provider/patient accounts
+   still follow the normal approval/invitation workflow.
 4. Check readiness (curl prompts for the password):
    ```bash
    curl --fail --user <gate-user> https://<staging-domain>/actuator/health/readiness

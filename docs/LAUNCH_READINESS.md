@@ -195,6 +195,39 @@ certificate issuance, the existing-site cutover, encrypted off-server backup
 recovery, approved RTO/RPO, comprehensive accessibility/load testing and external
 partner/clinical/legal acceptance remain separate checks, not completed gates.
 
+### Subsequent private Test Lab verification
+
+- Private staging now provisions a native synthetic clinic once and offers an
+  administrator-only Test Lab: generated encrypted role credentials, explicit
+  audited reveal, and confirmed retire/recreate. Only tracked fixture accounts
+  are disabled/signed out; clinical, financial and audit history remains.
+  Founder administrators and unrelated clinics are preserved. Normal care,
+  institutional billing and MFA permissions remain enforced.
+- Two different founder administrators can bootstrap atomically on the same
+  empty-database first start. The SSH helper creates private configuration,
+  requires the exact clean reviewed commit, builds before container changes,
+  checks public TLS/gate/readiness, creates readable backup archives, clears
+  first-start secrets, and stops without deleting volumes.
+- Full backend verification: **186 tests, zero failures/errors/skips**, including
+  both PostgreSQL 16 recovery drills. Both drills restore/reconcile **47 tables**,
+  including the new Test Lab state table. Tiny-fixture dump/restore took roughly
+  10-11 seconds; this is not a production RTO.
+- All **12 focused clinic/navigation/Test Lab browser tests** pass; frontend app
+  and test typechecks and production build pass. Deployment-helper mocked safety
+  tests pass (private prompts/configuration, exact password bounds, no overwrite,
+  clean reviewed commit, build failure, outsider denial, bootstrap cleanup,
+  readable archive and non-destructive stop). Workflow/Compose/migration YAML parses.
+- The expanded **real gated HTTPS** journey passes against the packaged app,
+  restricted PostgreSQL deployment roles, native Caddy and captured email:
+  starter fixture, admin/doctor MFA, credential reveal, mobile layout, retirement,
+  immediate old-session invalidation, new generation, patient/outage/logout.
+  A bootstrap-free restart preserves the same generation, patient ID and account/
+  patient counts on real PostgreSQL, and returns HTTPS readiness UP.
+- Docker image/Compose execution on Linux and the actual droplet cutover remain
+  pending; local native tests do not certify Docker, public certificate issuance,
+  existing-site rollback, encrypted off-server recovery or production approval.
+  See the [complete SSH and Test Lab guide](STAGING.md).
+
 ## 3. Assessed baseline inventory and missing features
 
 References identify the implementation inspected at `9b34127`, not commercial approval.

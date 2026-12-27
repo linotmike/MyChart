@@ -49,7 +49,11 @@ migration/runtime database credentials, a non-https address, or missing email.
 For the two-person DigitalOcean test deployment, use the
 [private staging guide](STAGING.md) and **both** Compose files. That override adds
 an all-path browser password gate, internal Mailpit, sandbox payments and disabled
-demo/background jobs. Do not expose the local profile or use real patient data.
+legacy demo/background jobs. It enables Test Lab starter data with generated
+role credentials, safe retire/recreate resets, and optional two-founder bootstrap.
+The [SSH helper commands](STAGING.md#quick-ssh-commands) initialize, deploy, check,
+back up and stop only the private staging project. Do not expose the local
+profile or use real patient data.
 
 A staging server is set up exactly like production (this runbook), with `MYCHART_PROFILE=staging` in `deploy/.env`.
 It has the same security settings as production, and also allows what production refuses, so complete journeys can be

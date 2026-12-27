@@ -43,6 +43,9 @@ mychart:
   demo:
     # local profile only: fill an empty database with a synthetic demo clinic (see DemoDataSeeder).
     seed: ${MYCHART_DEMO_SEED:false}
+  test-lab:
+    enabled: ${MYCHART_TEST_LAB_ENABLED:false}
+    seed-on-start: ${MYCHART_TEST_LAB_SEED_ON_START:false}
   invitations:
     validity-hours: 48
   payments:

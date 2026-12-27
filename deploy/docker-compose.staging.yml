@@ -1,11 +1,14 @@
 # Synthetic-only staging. Always combine with docker-compose.yml; production never loads this override.
 services:
   app:
+    image: mychart-staging:latest
     environment:
       SPRING_PROFILES_ACTIVE: staging
       MYCHART_PAYMENTS_PROVIDER: sandbox
       MYCHART_SMS_PROVIDER: log
       MYCHART_DEMO_SEED: "false"
+      MYCHART_TEST_LAB_ENABLED: "true"
+      MYCHART_TEST_LAB_SEED_ON_START: "true"
       MYCHART_JOBS_ENABLED: "false"
       MYCHART_SMTP_HOST: mailpit
       MYCHART_SMTP_PORT: "1025"

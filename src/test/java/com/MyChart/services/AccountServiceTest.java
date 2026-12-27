@@ -59,6 +59,28 @@ class AccountServiceTest {
     }
 
     @Test
+    void bothFoundersCanBeProvisionedTogetherButNotIntoAnExistingDatabase() {
+        service.provisionPlatformAdministrators("OWNER@example.test", "synthetic-owner-password",
+                "COFOUNDER@example.test", "synthetic-cofounder-password");
+        ArgumentCaptor<Account> captor = ArgumentCaptor.forClass(Account.class);
+        verify(repository, org.mockito.Mockito.times(2)).save(captor.capture());
+        assertEquals(java.util.List.of("owner@example.test", "cofounder@example.test"),
+                captor.getAllValues().stream().map(Account::getEmail).toList());
+        assertTrue(captor.getAllValues().stream().allMatch(account -> account.getRole() == AccountRole.PLATFORM_ADMIN));
+        assertTrue(hasher.matches("synthetic-cofounder-password", captor.getAllValues().get(1).getPasswordHash()));
+        when(repository.count()).thenReturn(2L);
+        assertThrows(IllegalStateException.class, () -> service.provisionPlatformAdministrators(
+                "other@example.test", "synthetic-owner-password", "another@example.test", "synthetic-cofounder-password"));
+    }
+
+    @Test
+    void matchingFounderEmailsCannotCreateAnyAccounts() {
+        assertThrows(IllegalStateException.class, () -> service.provisionPlatformAdministrators(
+                "OWNER@example.test", "synthetic-owner-password", "owner@example.test", "synthetic-cofounder-password"));
+        verify(repository, never()).save(any());
+    }
+
+    @Test
     void loginNormalizesEmailAndRejectsUnknownAccounts() {
         Account account = new Account("admin@example.test", "stored hash", AccountRole.PLATFORM_ADMIN);
         when(repository.findByEmail("admin@example.test")).thenReturn(Optional.of(account));

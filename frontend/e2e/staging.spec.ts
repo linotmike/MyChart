@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, APIResponse } from '@playwright/test';
 import { ADMIN, BASE, PASSWORD, RUN, emailToken, totp } from './helpers';
+import type { TestLabSummary } from '../src/api';
 
 const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(new URL(BASE).hostname);
 test.use({
@@ -81,6 +82,34 @@ test('synthetic staging enforces HTTPS/MFA and supports mobile patient access, o
   await enroll(api);
   expect((await json<{ roles: string[] }>(await api.get('/api/v1/auth/me'))).roles).toContain('ROLE_PLATFORM_ADMIN');
 
+  const sample = await json<TestLabSummary>(await api.get('/api/v1/admin/test-lab'));
+  expect(sample.generation).toBe(1);
+  expect(sample.accounts).toHaveLength(4);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Menu', exact: true }).click();
+  await page.getByRole('complementary').getByRole('link', { name: 'Test Lab', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Synthetic clinic 1', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Reveal test password', exact: true }).click();
+  const samplePassword = await page.getByLabel('Generated test password').inputValue();
+  expect(samplePassword.length).toBe(32);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+  const sampleDoctor = await playwright.request.newContext({ baseURL: BASE, ignoreHTTPSErrors: loopback,
+    httpCredentials: { username: setting('E2E_GATE_OWNER_USER'), password: setting('E2E_GATE_OWNER_PASSWORD') } });
+  try {
+    await passwordLogin(sampleDoctor, sample.accounts[0].email, samplePassword);
+    expect((await sampleDoctor.get('/api/v1/admin/test-lab')).status()).toBe(403);
+    await enroll(sampleDoctor);
+    const medications = await json<unknown[]>(await sampleDoctor.get(`/api/v1/patients/${sample.patientId}/medications`));
+    expect(medications).toHaveLength(2);
+    await page.getByLabel('Type RETIRE AND RECREATE to confirm').fill('RETIRE AND RECREATE');
+    await page.getByRole('button', { name: 'Retire and create fresh clinic', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Synthetic clinic 2', exact: true })).toBeVisible();
+    await expect(page.getByLabel('Generated test password')).toHaveCount(0);
+    expect((await sampleDoctor.get('/api/v1/auth/me')).status()).toBe(401);
+    const fresh = await json<TestLabSummary>(await api.get('/api/v1/admin/test-lab'));
+    expect(fresh.patientId).not.toBe(sample.patientId);
+  } finally { await sampleDoctor.dispose(); }
+
   const doctorEmail = `staging-doctor.${RUN}@qa.example.test`;
   const patientEmail = `staging-patient.${RUN}@qa.example.test`;
   const application = await json<{ id: string }>(await send(api, '/api/v1/onboarding/provider-applications',
@@ -106,6 +135,7 @@ test('synthetic staging enforces HTTPS/MFA and supports mobile patient access, o
     expect((await api.get('/api/v1/admin/facilities')).status()).toBe(403);
 
     await page.goto('/#health');
+    await page.reload();
     await expect(page.getByText('Synthetic staging health issue', { exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
     await page.context().setOffline(true);

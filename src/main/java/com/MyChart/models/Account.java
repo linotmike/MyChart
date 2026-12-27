@@ -76,6 +76,10 @@ public class Account {
         enabled = true;
     }
 
+    public void disable() {
+        enabled = false;
+    }
+
     public int getFailedLoginCount() {
         return failedLoginCount;
     }

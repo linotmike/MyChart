@@ -46,6 +46,10 @@ class DemoDataSeederTest {
         assertEquals(2, count("bills"));
         assertEquals(2, count("messages"));
         assertEquals(1, count("refill_requests"));
+        mvc.perform(get("/api/v1/admin/test-lab").with(user(DemoDataSeeder.ADMIN).roles("PLATFORM_ADMIN")))
+                .andExpect(status().isNotFound());
+        mvc.perform(get("/api/v1/auth/me").with(user(DemoDataSeeder.ADMIN).roles("PLATFORM_ADMIN")))
+                .andExpect(jsonPath("$.testLabEnabled").value(false));
 
         // Running again (a restart with the setting still on) changes nothing.
         seeder.run(null);

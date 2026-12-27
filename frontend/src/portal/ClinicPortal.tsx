@@ -23,11 +23,12 @@ import {
 import './portal.css';
 import { DoctorReviewQueue, ReviewFlagForm } from './DoctorReviewQueue';
 import { Timeline } from './Timeline';
+import { TestLab } from './TestLab';
 
 // The clinic side: doctors, front-desk staff and platform administrators.
 
 type ClinicPatient = Patient;
-type Page = 'today' | 'inbox' | 'patients' | 'chart' | 'register' | 'schedule' | 'staff' | 'applications' | 'facilities' | 'identity' | 'organizations' | 'organization' | 'audit' | 'security' | 'frontdesk';
+type Page = 'today' | 'inbox' | 'patients' | 'chart' | 'register' | 'schedule' | 'staff' | 'applications' | 'facilities' | 'identity' | 'organizations' | 'organization' | 'audit' | 'security' | 'frontdesk' | 'testlab';
 const name = (p: ClinicPatient) => `${p.givenName} ${p.familyName}`;
 const initials = (p: ClinicPatient) => `${p.givenName[0] ?? ''}${p.familyName[0] ?? ''}`;
 const age = (dob: string) => {
@@ -116,6 +117,7 @@ export function ClinicPortal({ session, onSignOut }: { session: Session; onSignO
       { id: 'patients', label: 'Patients', icon: 'users' },
       { id: 'schedule', label: 'Schedule', icon: 'visits' }, ...(isProvider ? [{ id: 'staff' as Page, label: 'Staff', icon: 'profile' as IconName }] : []),
       ...(administers ? [{ id: 'organization' as Page, label: 'Organization', icon: 'home' as IconName }] : [])];
+  if (isAdmin && session.testLabEnabled) nav.push({ id: 'testlab', label: 'Test Lab', icon: 'clipboard' });
   if (!isAdmin && atFrontDesk) nav.unshift({ id: 'frontdesk', label: 'Front desk', icon: 'clipboard' });
   if (!isAdmin && deskOnly) nav.splice(1, nav.length - 1, ...nav.slice(1).filter((item) => item.id === 'organization'));
   const who = isAdmin ? 'Platform administrator' : isProvider ? (me?.displayName.split(' · ')[0] ?? session.email) : deskOnly ? 'Front desk' : 'Clinic staff';
@@ -155,6 +157,7 @@ export function ClinicPortal({ session, onSignOut }: { session: Session; onSignO
         : isAdmin ? (page === 'facilities' ? <AdminFacilities notify={notify} /> : page === 'identity' ? <AdminIdentity notify={notify} />
           : page === 'organizations' ? <AdminOrganizations notify={notify} />
           : page === 'audit' ? <AdminAudit />
+          : page === 'testlab' && session.testLabEnabled ? <TestLab />
           : <Applications notify={notify} />) : !providers ? (!error && <Loading />) : <>
         {providers.length > 1 && <label className="form">Clinic doctor
           <select aria-label="Clinic doctor" value={me?.id ?? ''} onChange={(event) => {

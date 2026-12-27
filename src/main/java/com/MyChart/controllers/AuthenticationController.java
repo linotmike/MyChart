@@ -23,9 +23,12 @@ import org.springframework.web.bind.annotation.RestController;
 @Profile({"local", "staging", "prod"})
 public class AuthenticationController {
     private final PasswordResetService passwordReset;
+    private final org.springframework.beans.factory.ObjectProvider<com.MyChart.testlab.TestLabService> testLab;
 
-    public AuthenticationController(PasswordResetService passwordReset) {
+    public AuthenticationController(PasswordResetService passwordReset,
+            org.springframework.beans.factory.ObjectProvider<com.MyChart.testlab.TestLabService> testLab) {
         this.passwordReset = passwordReset;
+        this.testLab = testLab;
     }
 
     /** Always 202, whether or not the account exists. */
@@ -50,6 +53,8 @@ public class AuthenticationController {
     public SessionResponse me(Authentication authentication) {
         return new SessionResponse(
                 authentication.getName(),
-                authentication.getAuthorities().stream().map(GrantedAuthority::getAuthority).toList());
+                authentication.getAuthorities().stream().map(GrantedAuthority::getAuthority).toList(),
+                testLab.getIfAvailable() != null && authentication.getAuthorities().stream()
+                        .anyMatch(role -> role.getAuthority().equals("ROLE_PLATFORM_ADMIN")));
     }
 }
