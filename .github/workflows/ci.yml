@@ -198,7 +198,7 @@ jobs:
     timeout-minutes: 20
     env:
       MYCHART_DOMAIN: localhost
-      MYCHART_FRONTEND_URL: https://localhost
+      MYCHART_FRONTEND_URL: https://localhost:18443
       MYCHART_DB_SUPERUSER_PASSWORD: ci-synthetic-superuser-only
       MYCHART_DB_OWNER_USER: mychart_owner
       MYCHART_DB_OWNER_PASSWORD: ci-synthetic-owner-only
@@ -251,17 +251,17 @@ jobs:
           done
           chmod 600 deploy/.env
           docker tag mychart:ci mychart-staging:latest
-          docker compose -p mychart-staging-ci -f deploy/docker-compose.yml -f deploy/docker-compose.staging.yml config --quiet
-          docker compose -p mychart-staging-ci -f deploy/docker-compose.yml -f deploy/docker-compose.staging.yml up -d --no-build
+          docker compose -p mychart-staging-ci -f deploy/docker-compose.yml -f deploy/docker-compose.staging.yml -f deploy/docker-compose.staging-ci.yml config --quiet
+          docker compose -p mychart-staging-ci -f deploy/docker-compose.yml -f deploy/docker-compose.staging.yml -f deploy/docker-compose.staging-ci.yml up -d --no-build
           # localhost uses Caddy's local CA only in this disposable CI job.
           curl --insecure --fail --silent --show-error --retry 60 --retry-all-errors --retry-delay 2 --retry-max-time 180 \
             --connect-timeout 5 --max-time 15 \
-            --user "$E2E_GATE_OWNER_USER:$E2E_GATE_OWNER_PASSWORD" https://localhost/actuator/health/readiness
+            --user "$E2E_GATE_OWNER_USER:$E2E_GATE_OWNER_PASSWORD" https://localhost:18443/actuator/health/readiness
       - name: Run HTTPS staging smoke test
         working-directory: frontend
         env:
           E2E_STAGING: 'true'
-          E2E_BASE_URL: https://localhost
+          E2E_BASE_URL: https://localhost:18443
           E2E_MAILPIT_URL: http://127.0.0.1:18025
           E2E_ADMIN_EMAIL: admin@staging-qa.example.test
           E2E_ADMIN_PASSWORD: qa-staging-password-only
@@ -271,7 +271,7 @@ jobs:
           npx playwright test staging.spec.ts
       - name: Staging diagnostics
         if: failure()
-        run: docker compose -p mychart-staging-ci -f deploy/docker-compose.yml -f deploy/docker-compose.staging.yml logs --tail=100
+        run: docker compose -p mychart-staging-ci -f deploy/docker-compose.yml -f deploy/docker-compose.staging.yml -f deploy/docker-compose.staging-ci.yml logs --tail=100
       - name: Upload staging browser reports
         if: failure()
         uses: actions/upload-artifact@v4
@@ -283,5 +283,5 @@ jobs:
         if: always()
         run: |
           if [ -n "${MYCHART_STAGING_OWNER_HASH:-}" ] && [ -n "${MYCHART_STAGING_COFOUNDER_HASH:-}" ]; then
-            docker compose -p mychart-staging-ci -f deploy/docker-compose.yml -f deploy/docker-compose.staging.yml down --volumes
+            docker compose -p mychart-staging-ci -f deploy/docker-compose.yml -f deploy/docker-compose.staging.yml -f deploy/docker-compose.staging-ci.yml down --volumes
           fi

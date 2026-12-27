@@ -887,11 +887,12 @@ test.describe('QA: screens', () => {
 
   test('U10 an expired session returns to the sign-in screen with a message', async ({ page }) => {
     await signIn(page, PATIENT_EMAIL);
-    await expect(page.locator('.portal-header')).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: /Abebe/ })).toBeVisible();
     // End the session behind the page's back, as a timeout would.
     await page.evaluate(async () => {
       const token = await (await fetch('/api/v1/auth/csrf')).json() as { headerName: string; token: string };
-      await fetch('/api/v1/auth/logout', { method: 'POST', headers: { [token.headerName]: token.token } });
+      const response = await fetch('/api/v1/auth/logout', { method: 'POST', headers: { [token.headerName]: token.token } });
+      if (response.status !== 204) throw new Error(`Session expiry setup failed: logout returned ${response.status}`);
     });
     await page.evaluate(() => { location.hash = 'access'; });
     await expect(page.locator('#login-email')).toBeVisible();

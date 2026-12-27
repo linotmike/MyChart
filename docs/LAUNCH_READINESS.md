@@ -242,6 +242,11 @@ restore errors or relax application/gateway assertions. Updated Linux execution
 must pass before treating the staging release as verified.
 The Test Lab browser regression also waits for the updated clinic UI before
 asserting the captured request, rather than racing the asynchronous CSRF fetch.
+The disposable Docker job binds HTTPS only to loopback port 18443 so a runner's
+existing port-443 listener cannot collide with it; droplet ports are unchanged.
+Session-expiry QA waits for the initial chart to finish loading and confirms
+the setup logout succeeded before requesting a protected page, rather than
+expiring a partially loaded chart with requests already in flight.
 
 ## 3. Assessed baseline inventory and missing features
 
