@@ -265,12 +265,12 @@ export const auditApi = {
 };
 
 export type OrganizationKind = 'HOSPITAL' | 'CLINIC' | 'HEALTH_CENTER' | 'LABORATORY' | 'PHARMACY' | 'DIAGNOSTIC_IMAGING' | 'HEALTH_SYSTEM' | 'OTHER';
-export type OrganizationRole = 'ADMIN' | 'CLINICIAN' | 'FRONT_DESK' | 'BILLING';
+export type OrganizationRole = 'ADMIN' | 'CLINICIAN' | 'FRONT_DESK' | 'BILLING' | 'PHARMACIST';
 export interface OrganizationSummary {
   id: string; name: string; kind: OrganizationKind; status: 'ACTIVE' | 'SUSPENDED'; facilityCount: number; adminCount: number;
 }
 export interface OrganizationDetail { id: string; name: string; kind: OrganizationKind; status: 'ACTIVE' | 'SUSPENDED'; facilities: Facility[] }
-export interface Membership { organizationId: string; organizationName: string; role: OrganizationRole }
+export interface Membership { organizationId: string; organizationName: string; role: OrganizationRole; organizationKind?: OrganizationKind }
 export interface OrganizationMember {
   id: string; accountId: string; email: string; name: string | null; accountRole: 'PROVIDER' | 'STAFF';
   accountEnabled: boolean; role: OrganizationRole; addedAt: string;
@@ -363,6 +363,47 @@ export const frontDeskApi = {
   takePayment: async (patient: string, bill: string, method: 'CASH' | 'CARD', amountEtb: string, reference: string): Promise<CounterPayment> =>
     (await mutate(`/api/v1/patients/${patient}/bills/${bill}/counter-payments`, json({ method, amountEtb, reference }),
       'application/json')).json() as Promise<CounterPayment>,
+};
+
+export interface Pharmacy { id: string; name: string; city: string; subCity: string | null; addressLine: string | null; phone: string | null }
+export type PharmacyOrderStatus = 'SENT' | 'ACCEPTED' | 'READY' | 'DISPENSED' | 'DECLINED' | 'CANCELLED';
+export interface PharmacyOrder {
+  id: string; serialNumber: string; status: PharmacyOrderStatus; medicationId: string; medicationName: string; dose: string;
+  instructions: string; refill: boolean; pharmacy: Pharmacy; prescriber: string | null; priceEtb: number | null;
+  pharmacyNote: string | null; pickupCode: string | null; sentAt: string; acceptedAt: string | null; readyAt: string | null;
+  closedAt: string | null; patientId: string; patientName: string; patientDateOfBirth: string | null;
+}
+export const openPharmacyStatus = (status: PharmacyOrderStatus) => status === 'SENT' || status === 'ACCEPTED' || status === 'READY';
+
+/** Electronic prescriptions to a pharmacy: the patient's side, and the pharmacy's queue. */
+export const pharmacyApi = {
+  directory: (q: string, signal: AbortSignal) => read<Pharmacy[]>(`/api/v1/pharmacies?q=${encodeURIComponent(q)}`, signal),
+  forPatient: (patient: string, signal: AbortSignal) =>
+    read<{ preferredPharmacy: Pharmacy | null; orders: PharmacyOrder[] }>(`/api/v1/patients/${patient}/pharmacy-orders`, signal),
+  setPreferred: async (patient: string, pharmacyId: string | null): Promise<void> => {
+    await mutate(`/api/v1/patients/${patient}/preferred-pharmacy`, json({ pharmacyId }), 'application/json', 'PUT');
+  },
+  send: async (patient: string, medication: string, pharmacyId: string | null): Promise<PharmacyOrder> =>
+    (await mutate(`/api/v1/patients/${patient}/medications/${medication}/pharmacy-orders`, json({ pharmacyId }),
+      'application/json')).json() as Promise<PharmacyOrder>,
+  cancel: async (patient: string, order: string): Promise<void> => {
+    await mutate(`/api/v1/patients/${patient}/pharmacy-orders/${order}/cancel`, json({}), 'application/json');
+  },
+  workplaces: (signal: AbortSignal) => read<Pharmacy[]>('/api/v1/pharmacy', signal),
+  queue: (pharmacy: string, closed: boolean, signal: AbortSignal) =>
+    read<PharmacyOrder[]>(`/api/v1/pharmacy/${pharmacy}/orders?closed=${closed}`, signal),
+  accept: async (pharmacy: string, order: string, priceEtb: string, note: string): Promise<void> => {
+    await mutate(`/api/v1/pharmacy/${pharmacy}/orders/${order}/accept`, json({ priceEtb, note }), 'application/json');
+  },
+  decline: async (pharmacy: string, order: string, reason: string): Promise<void> => {
+    await mutate(`/api/v1/pharmacy/${pharmacy}/orders/${order}/decline`, json({ reason }), 'application/json');
+  },
+  ready: async (pharmacy: string, order: string): Promise<void> => {
+    await mutate(`/api/v1/pharmacy/${pharmacy}/orders/${order}/ready`, json({}), 'application/json');
+  },
+  dispense: async (pharmacy: string, order: string, pickupCode: string): Promise<void> => {
+    await mutate(`/api/v1/pharmacy/${pharmacy}/orders/${order}/dispense`, json({ pickupCode }), 'application/json');
+  },
 };
 
 export interface IdentitySide {

@@ -1,3 +1,4 @@
+import { PrescriptionPanel } from './Pharmacy';
 import { FormEvent, Fragment, ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
 import { ApiError, Appointment, Encounter, Provider, Session, Slot, careApi } from '../api';
 import { Icon, IconName, Logo } from './icons';
@@ -682,6 +683,8 @@ function Medications({ patient, medications, refills, refresh, notify }: {
             {t(pending ? 'Refill requested' : 'Request refill')}</button>
         </section>;
       })}</div>}
+    {medications.length > 0 && <PrescriptionPanel patientId={patient.id} notify={notify}
+      medications={medications.filter((m) => !m.source).map((m) => ({ id: m.id, name: m.name, dose: m.dose, status: m.status, prescribedBy: m.prescribedBy }))} />}
   </div>;
 }
 
@@ -1011,6 +1014,10 @@ export const ACTIONS: Record<string, string> = {
   AUDIT_SEARCH: 'Searched the access log for your record', AUDIT_EXPORT: 'Exported the access log for your record',
   FRONT_DESK_PATIENT_REGISTER: 'Registered you at the front desk', FRONT_DESK_PATIENT_LINK: 'Registered you at another hospital',
   FRONT_DESK_PATIENT_VIEW: 'Opened your details at the front desk', COUNTER_PAYMENT_RECORD: 'Recorded a payment taken at the counter',
+  PHARMACY_ORDER_SEND: 'Sent a prescription to a pharmacy', PHARMACY_ORDER_CANCEL: 'Cancelled a prescription at a pharmacy',
+  PHARMACY_ORDER_LIST: 'Looked at your pharmacy prescriptions', PREFERRED_PHARMACY_UPDATE: 'Changed your pharmacy',
+  PHARMACY_ORDER_ACCEPT: 'A pharmacy accepted your prescription', PHARMACY_ORDER_DECLINE: 'A pharmacy declined your prescription',
+  PHARMACY_ORDER_READY: 'A pharmacy prepared your medicine', PHARMACY_ORDER_DISPENSE: 'A pharmacist handed over your medicine',
   PATIENT_VIEW: 'Opened your record', PATIENT_LIST: 'Viewed patient list', PATIENT_CREATE: 'Created your record',
   PATIENT_INVITE: 'Sent you an invitation', ENCOUNTER_LIST: 'Viewed your visits', ENCOUNTER_VIEW: 'Opened a visit',
   ENCOUNTER_CREATE: 'Recorded a visit', APPOINTMENT_LIST: 'Viewed your appointments', APPOINTMENT_BOOK: 'Booked an appointment',

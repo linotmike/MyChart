@@ -1422,3 +1422,94 @@ test.describe('QA: front desk', () => {
     await context.close();
   });
 });
+
+// Electronic prescriptions, end to end: the patient picks a pharmacy and sends a prescription; the pharmacist prices
+// it, marks it ready, and hands it over for the patient's pickup code.
+test.describe('QA: pharmacy', () => {
+  test('P1 a prescription goes from the patient to a pharmacy and is handed over with the pickup code', async ({ page }) => {
+    const pharmacistEmail = email('pharmacist');
+    const pharmacyName = `QA Pharmacy ${RUN}`;
+    const medicine = `Amoxicillin QA${RUN}`;
+    const admin = await Session.login(ADMIN.email, ADMIN.password);
+    const pharmacy = await admin.json<{ id: string; organizationId: string }>(admin.post('/api/v1/admin/facilities', {
+      name: pharmacyName, type: 'PHARMACY', ownership: 'PRIVATE', region: 'Addis Ababa', city: 'Addis Ababa',
+      subCity: 'Bole', licenseNumber: `EFDA-${RUN}` }), 201);
+    const before = Date.now() - 1000;
+    await admin.json(admin.post(`/api/v1/organizations/${pharmacy.organizationId}/invitations`, { email: pharmacistEmail, role: 'PHARMACIST' }), 201);
+    const token = await emailToken(pharmacistEmail, 'staff', before);
+    const visitor = await Session.anonymous();
+    expect(await status(visitor.post('/api/v1/staff-invitations/accept', { token, email: pharmacistEmail, password: PASSWORD }))).toBe(204);
+
+    const patient = await Session.login(PATIENT_EMAIL);
+    const records = await patient.json<{ content: { id: string; familyName: string }[] }>(patient.get('/api/v1/patients?page=0&size=100'));
+    const own = records.content.find((p) => p.familyName === `QA${RUN}`);
+    expect(own, 'the demo patient record').toBeTruthy();
+    const a = await Session.login(DR_A.email);
+    await a.json(a.post(`/api/v1/patients/${own!.id}/medications`, { name: medicine, dose: '500 mg capsule',
+      instructions: '1 capsule 3 times a day for 7 days', startedOn: addisDate(0), refills: 0 }), 201);
+
+    // The patient chooses the pharmacy and sends the prescription.
+    await signIn(page, PATIENT_EMAIL);
+    await page.goto('/#medications');
+    const panel = page.getByTestId('prescriptions');
+    await panel.getByRole('button', { name: /Choose a pharmacy|Change/ }).click();
+    const picker = panel.getByTestId('pharmacy-picker');
+    await picker.getByRole('searchbox').or(picker.getByLabel('Search pharmacies')).first().fill(`Pharmacy ${RUN}`);
+    await picker.getByRole('button', { name: 'Search' }).click();
+    await picker.getByTestId('pharmacy-option').filter({ hasText: pharmacyName }).getByRole('button', { name: 'Choose' }).click();
+    await expect(page.locator('.toast')).toContainText(`${pharmacyName} is now the pharmacy`);
+    await panel.locator('.send-row').filter({ hasText: medicine }).getByRole('button', { name: 'Send to a pharmacy' }).click();
+    await panel.getByTestId('send-prescription').getByRole('button', { name: 'Send', exact: true }).click();
+    await expect(page.locator('.toast')).toContainText('sent to');
+    const order = panel.getByTestId('prescription-order').filter({ hasText: medicine });
+    await expect(order).toContainText(/RX-\d{4}-\d{6}/);
+    await expect(order).toContainText('waiting for the pharmacy');
+    await signOut(page);
+
+    // The pharmacist prices it and marks it ready.
+    await signIn(page, pharmacistEmail);
+    const desk = page.getByTestId('pharmacy-workspace');
+    await expect(desk).toBeVisible();
+    const card = desk.getByTestId('rx-card').filter({ hasText: medicine });
+    await expect(card).toContainText('1 capsule 3 times a day');
+    await card.getByLabel('Price (ETB)').fill('85');
+    await card.getByRole('button', { name: 'Accept' }).click();
+    await expect(page.locator('.toast')).toContainText('Accepted');
+    await page.getByRole('tab', { name: 'Preparing' }).click();
+    await desk.getByTestId('rx-card').filter({ hasText: medicine }).getByRole('button', { name: 'Ready for pickup' }).click();
+    await expect(page.locator('.toast')).toContainText('is ready');
+    await signOut(page);
+
+    // The patient sees the price and the pickup code.
+    await signIn(page, PATIENT_EMAIL);
+    await page.goto('/#medications');
+    const ready = page.getByTestId('prescription-order').filter({ hasText: medicine });
+    await expect(ready).toContainText('Ready to pick up');
+    await expect(ready).toContainText('85');
+    const code = (await ready.getByTestId('pickup-code').locator('strong').innerText()).trim();
+    expect(code).toMatch(/^\d{6}$/);
+    await signOut(page);
+
+    // The pharmacist hands it over for the code.
+    await signIn(page, pharmacistEmail);
+    await page.getByRole('tab', { name: 'Ready' }).click();
+    const handover = page.getByTestId('rx-card').filter({ hasText: medicine });
+    const codeBox = handover.getByLabel('Pickup code from the patient');
+    await expect(codeBox).toBeEditable();
+    await codeBox.fill(code);
+    await expect(codeBox).toHaveValue(code);
+    await handover.getByRole('button', { name: 'Hand over' }).click();
+    await expect(page.locator('.toast, .banner.error').first()).toBeVisible();
+    await expect(page.locator('.banner.error'), 'no error after hand-over').toHaveCount(0);
+    await expect(page.locator('.toast')).toContainText('Handed over');
+    await page.getByRole('tab', { name: 'Done' }).click();
+    await expect(page.getByTestId('rx-card').filter({ hasText: medicine })).toContainText('Picked up');
+
+    // The pharmacist never opens the record.
+    const pharmacist = await Session.login(pharmacistEmail);
+    for (const path of ['', '/medications', '/conditions', '/timeline']) {
+      expect(await status(pharmacist.get(`/api/v1/patients/${own!.id}${path}`)), `pharmacist ${path}`).toBe(403);
+    }
+    await pharmacist.dispose(); await patient.dispose(); await a.dispose(); await admin.dispose(); await visitor.dispose();
+  });
+});

@@ -1,0 +1,54 @@
+databaseChangeLog:
+  - changeSet:
+      id: 72-pharmacy-orders
+      author: mychart
+      comment: >
+        Electronic prescriptions sent to a pharmacy. Each carries a unique serial number (EFDA directive) and moves
+        from sent to accepted (with a price) to ready (with a pickup code) to dispensed by a pharmacist, or is
+        declined or cancelled. open_medication_id holds the medication while the order is open, so a medication has
+        at most one open order. Patients may name a preferred pharmacy.
+      changes:
+        - createSequence:
+            sequenceName: prescription_serial_seq
+            startValue: 1
+            incrementBy: 1
+        - addColumn:
+            tableName: patients
+            columns:
+              - column: { name: preferred_pharmacy_id, type: UUID, constraints: { foreignKeyName: fk_patient_preferred_pharmacy, references: facilities(id) } }
+        - createTable:
+            tableName: pharmacy_orders
+            columns:
+              - column: { name: id, type: UUID, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: serial_number, type: VARCHAR(24), constraints: { nullable: false, unique: true, uniqueConstraintName: uk_pharmacy_order_serial } }
+              - column: { name: patient_id, type: UUID, constraints: { nullable: false, foreignKeyName: fk_pharmacy_order_patient, references: patients(id) } }
+              - column: { name: medication_id, type: UUID, constraints: { nullable: false, foreignKeyName: fk_pharmacy_order_medication, references: medications(id) } }
+              - column: { name: open_medication_id, type: UUID, constraints: { unique: true, uniqueConstraintName: uk_pharmacy_order_open_medication } }
+              - column: { name: pharmacy_id, type: UUID, constraints: { nullable: false, foreignKeyName: fk_pharmacy_order_pharmacy, references: facilities(id) } }
+              - column: { name: prescriber_id, type: UUID, constraints: { foreignKeyName: fk_pharmacy_order_prescriber, references: providers(id) } }
+              - column: { name: medication_name, type: VARCHAR(120), constraints: { nullable: false } }
+              - column: { name: dose, type: VARCHAR(80), constraints: { nullable: false } }
+              - column: { name: instructions, type: VARCHAR(300), constraints: { nullable: false } }
+              - column: { name: refill, type: BOOLEAN, defaultValueBoolean: false, constraints: { nullable: false } }
+              - column: { name: status, type: VARCHAR(20), constraints: { nullable: false } }
+              - column: { name: price_santim, type: BIGINT }
+              - column: { name: pharmacy_note, type: VARCHAR(300) }
+              - column: { name: pickup_code, type: VARCHAR(6) }
+              - column: { name: sent_by_account_id, type: UUID, constraints: { nullable: false } }
+              - column: { name: sent_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+              - column: { name: accepted_at, type: TIMESTAMP WITH TIME ZONE }
+              - column: { name: ready_at, type: TIMESTAMP WITH TIME ZONE }
+              - column: { name: closed_at, type: TIMESTAMP WITH TIME ZONE }
+              - column: { name: closed_by_account_id, type: UUID }
+              - column: { name: version, type: BIGINT, defaultValueNumeric: 0, constraints: { nullable: false } }
+        - createIndex:
+            tableName: pharmacy_orders
+            indexName: idx_pharmacy_order_queue
+            columns:
+              - column: { name: pharmacy_id }
+              - column: { name: status }
+        - createIndex:
+            tableName: pharmacy_orders
+            indexName: idx_pharmacy_order_patient
+            columns:
+              - column: { name: patient_id }

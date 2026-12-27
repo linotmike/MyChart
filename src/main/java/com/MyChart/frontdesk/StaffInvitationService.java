@@ -54,7 +54,7 @@ public class StaffInvitationService {
     private static final Duration VALIDITY = Duration.ofHours(72);
     private static final Map<OrganizationRole, String> ROLE_NAMES = Map.of(OrganizationRole.ADMIN, "an administrator",
             OrganizationRole.CLINICIAN, "a clinician", OrganizationRole.FRONT_DESK, "front desk staff",
-            OrganizationRole.BILLING, "billing staff");
+            OrganizationRole.BILLING, "billing staff", OrganizationRole.PHARMACIST, "a pharmacist");
 
     private final OrganizationInvitationRepository invitations;
     private final OrganizationRepository organizations;

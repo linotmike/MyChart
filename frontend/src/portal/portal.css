@@ -485,3 +485,17 @@
 .portal .form label.option:has(input:checked) { border-color: var(--brand); background: var(--brand-tint); }
 .portal label.option strong { display: block; margin-bottom: 2px; }
 .portal label.option .muted { display: block; }
+
+/* Pharmacy prescriptions */
+.portal .pharmacy-choice { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
+  padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px; margin-bottom: 8px; }
+.portal .pharmacy-choice > span { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.portal .pharmacy-picker { margin: 8px 0 12px; }
+.portal .rx-status { display: block; font-weight: 600; font-size: 14px; color: var(--muted); }
+.portal .rx-status.rx-ready { color: #1a7f37; }
+.portal .rx-status.rx-declined { color: #b42318; }
+.portal .pickup-code { display: block; margin-top: 6px; padding: 8px 10px; background: var(--brand-tint); border-radius: 6px; }
+.portal .pickup-code strong { font-size: 20px; letter-spacing: 3px; margin: 0 4px; }
+.portal .send-row { justify-content: space-between; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.portal .send-form { padding: 12px 14px; border: 1px solid var(--brand); border-radius: 8px; margin: 8px 0; }
+.portal button.link { background: none; border: 0; padding: 0; color: var(--brand); font-weight: 600; text-decoration: underline; cursor: pointer; }

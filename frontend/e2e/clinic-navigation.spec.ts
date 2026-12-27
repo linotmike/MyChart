@@ -265,6 +265,7 @@ async function familyPortal(page: BrowserPage) {
       return json([{ id: `${name}-medicine`, name: `${name} medicine`, dose: '5 mg', instructions: 'Synthetic',
         prescribedBy: 'Synthetic clinician', startedOn: '2026-01-01', refillsLeft: 0 }]);
     }
+    if (path.endsWith('/pharmacy-orders')) return json({ preferredPharmacy: null, orders: [] });
     if (path === '/api/v1/messages/threads' || /\/patients\/[^/]+\/(appointments|results|allergies|conditions|bills|refill-requests|providers)$/.test(path)) {
       return json([]);
     }
@@ -353,6 +354,7 @@ test('patient controls respect disabled workflows and cancelled reminder history
       '/api/v1/patients/sms-patient/connected-facilities', '/api/v1/patients/sms-patient/facility-requests',
       '/api/v1/messages/threads', '/api/v1/access/patients/sms-patient/providers', '/api/v1/providers',
     ].includes(path)) return json([]);
+    if (path === '/api/v1/patients/sms-patient/pharmacy-orders') return json({ preferredPharmacy: null, orders: [] });
     unexpected.push(path);
     return json({ detail: `Unexpected test request: ${path}` }, 500);
   });
