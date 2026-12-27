@@ -2,6 +2,17 @@
 
 ## 1.1 (in progress)
 
+- **Electronic prescriptions to pharmacies.** A pharmacy (a facility of type Pharmacy with its EFDA licence number on
+  file) invites its staff as **Pharmacists**. Patients choose their pharmacy on **Medications**, and patients or their
+  care team send an active medication there. Each prescription gets a unique serial number (`RX-YYYY-NNNNNN`).
+  Pharmacies see a **Prescriptions** queue (New, Preparing, Ready, Done): accept with a price or decline with a
+  reason, then mark it ready. The patient gets a 6-digit pickup code, and only a pharmacist hands medicine over, for
+  that code. A repeat after the first dispensing uses one of the prescriber's refills. Patients are told at each
+  step, and they can cancel or send a declined prescription elsewhere. Pharmacy staff see only the prescription and
+  the patient's name and birth date, never the record; every step is in the patient's access log. Controlled
+  medicines (narcotics and psychotropics) are refused for now and still need a paper prescription. Payment is at the
+  pharmacy for now.
+
 - **Staging Test Lab and easy SSH deployment.** Private staging automatically
   creates a synthetic native clinic with doctor, assigned staff, patient and
   front-desk logins. Administrators reveal generated encrypted credentials and

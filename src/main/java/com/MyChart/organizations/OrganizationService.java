@@ -40,7 +40,7 @@ public class OrganizationService {
     public record OrganizationDetail(UUID id, String name, OrganizationKind kind, FacilityStatus status,
                                      List<FacilityResponse> facilities) {}
 
-    public record Membership(UUID organizationId, String organizationName, OrganizationRole role) {}
+    public record Membership(UUID organizationId, String organizationName, OrganizationRole role, OrganizationKind organizationKind) {}
 
     public record MemberRequest(@NotBlank @Size(max = 254) String email, @NotNull OrganizationRole role) {}
 
@@ -128,7 +128,7 @@ public class OrganizationService {
         if (account.getRole() != AccountRole.PROVIDER && account.getRole() != AccountRole.STAFF) return List.of();
         return members.activeFor(account.getId()).stream()
                 .map(member -> new Membership(member.getOrganization().getId(), member.getOrganization().getName(),
-                        member.getRole()))
+                        member.getRole(), member.getOrganization().getKind()))
                 .toList();
     }
 

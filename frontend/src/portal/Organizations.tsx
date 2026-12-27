@@ -16,6 +16,7 @@ const ROLES: { id: OrganizationRole; label: string; help: string }[] = [
   { id: 'CLINICIAN', label: 'Clinician', help: '' },
   { id: 'FRONT_DESK', label: 'Front desk', help: 'Registers patients, books them with doctors here, bills and takes cash or card payments' },
   { id: 'BILLING', label: 'Billing', help: 'Manages institutional bills for patients already accessible' },
+  { id: 'PHARMACIST', label: 'Pharmacist', help: 'At a pharmacy: receives prescriptions sent there, prices them and hands medicine over' },
 ];
 const kindLabel = (kind: OrganizationKind) => KINDS.find((k) => k.id === kind)?.label ?? kind;
 const roleLabel = (role: OrganizationRole) => ROLES.find((r) => r.id === role)?.label ?? role;
