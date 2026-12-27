@@ -85,6 +85,14 @@ export function AdminFacilities({ notify }: { notify: (text: string) => void }) 
 function FacilityDetail({ facility, notify, back }: { facility: Facility; notify: (text: string) => void; back: () => void }) {
   const [connection, setConnection] = useState<Connection | null>(null);
   const [recordSystem, setRecordSystem] = useState<Connection['recordSystem'] | null>(null);
+  const [licence, setLicence] = useState(facility.licenseNumber ?? '');
+  const [organizationName, setOrganizationName] = useState<string | null>(null);
+  useEffect(() => {
+    if (facility.type !== 'PHARMACY' || !facility.organizationId) return;
+    const controller = new AbortController();
+    organizationApi.detail(facility.organizationId, controller.signal).then((o) => setOrganizationName(o.name)).catch(() => undefined);
+    return () => controller.abort();
+  }, [facility.type, facility.organizationId]);
   const [keys, setKeys] = useState<IntegrationKey[]>([]);
   const [doctors, setDoctors] = useState<{ id: string; displayName: string }[]>([]);
   const [directory, setDirectory] = useState<AdminProvider[]>([]);
@@ -109,6 +117,7 @@ function FacilityDetail({ facility, notify, back }: { facility: Facility; notify
     try { await work(); if (done) notify(done); setVersion((v) => v + 1); } catch (failure) { setError(errorText(failure)); } finally { setBusy(false); }
   };
   if (!connection) return error ? <div className="banner error" role="alert">{error}</div> : <Loading />;
+  const isPharmacy = facility.type === 'PHARMACY';
   const system = recordSystem ?? connection.recordSystem;
   const setSystem = (value: Connection['recordSystem']) => setRecordSystem(value);
   const external = connection.capabilities
@@ -128,7 +137,7 @@ function FacilityDetail({ facility, notify, back }: { facility: Facility; notify
         void act(() => adminApi.updateFacility(facility.id, {
           name: facility.name, type: facility.type, ownership: facility.ownership, region: facility.region, city: facility.city,
           subCity: facility.subCity ?? '', addressLine: facility.addressLine ?? '', phone: facility.phone ?? '',
-          licenseNumber: facility.licenseNumber ?? '', registerId,
+          licenseNumber: licence, registerId,
         }), registerId ? 'Register ID saved.' : 'Register ID removed.');
       }}>
         <label htmlFor="fd-register">Master Facility Register ID</label>
@@ -142,6 +151,35 @@ function FacilityDetail({ facility, notify, back }: { facility: Facility; notify
     </section>
     {error && <div className="banner error" role="alert">{error}</div>}
 
+    {isPharmacy ? <section className="card" data-testid="pharmacy-setup"><h2>Pharmacy setup</h2>
+      <p className="muted">A pharmacy keeps no charts, so it has no record or workflow settings. It needs its EFDA licence
+        number and at least one pharmacist.</p>
+      <p className={licence ? 'refill-status ok' : 'refill-status denied'} data-testid="pharmacy-ready">{licence
+        ? 'Can receive electronic prescriptions. Patients find it when they choose a pharmacy.'
+        : 'Not receiving prescriptions yet: add its EFDA licence number.'}</p>
+      <form className="form" onSubmit={(event) => {
+        event.preventDefault();
+        const next = String(new FormData(event.currentTarget).get('licence') ?? '').trim();
+        void act(async () => {
+          await adminApi.updateFacility(facility.id, {
+            name: facility.name, type: facility.type, ownership: facility.ownership, region: facility.region, city: facility.city,
+            subCity: facility.subCity ?? '', addressLine: facility.addressLine ?? '', phone: facility.phone ?? '',
+            licenseNumber: next,
+          });
+          setLicence(next);
+        }, next ? 'Licence number saved.' : 'Licence number removed.');
+      }}>
+        <label htmlFor="ph-licence">EFDA licence number</label>
+        <div className="input-row">
+          <input id="ph-licence" name="licence" maxLength={60} defaultValue={licence} disabled={busy} />
+          <button className="button" disabled={busy}>Save</button>
+        </div>
+      </form>
+      <h3>Pharmacists</h3>
+      <p>Invite them from <strong>Organizations</strong> → <strong>{organizationName ?? 'this pharmacy'}</strong> →
+        <strong> Invite someone by email</strong>, with the role <strong>Pharmacist</strong>. Only pharmacists can hand
+        medicine over. A pharmacist sees the prescriptions sent here, never patients' health records.</p>
+    </section> : <>
     <section className="card" data-testid="record-system"><h2>Facility-wide record defaults</h2>
       <p className="muted">Workflow overrides below take precedence. Changing these defaults does not clear saved overrides.</p>
       <form className="form" onSubmit={(event) => {
@@ -262,5 +300,6 @@ function FacilityDetail({ facility, notify, back }: { facility: Facility; notify
         <div className="actions"><button className="button primary" disabled={busy}>Add</button></div>
       </form>}
     </section>
+    </>}
   </div>;
 }
