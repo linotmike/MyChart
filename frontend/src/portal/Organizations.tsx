@@ -202,24 +202,52 @@ function OrganizationPanel({ organizationId, platformAdmin, notify, back }: {
           question={`Remove ${d.name} from ${f.name}? Patients they already have stay with them.`}
           onConfirm={() => void run(() => organizationDoctorsApi.remove(organizationId, d.id, f.id), `${d.name} removed from ${f.name}.`)} />)}</span>
       </li>)}</ul>}
-      {detail.facilities.some((f) => f.status === 'ACTIVE') && <form className="form" data-testid="add-doctor" onSubmit={(event) => {
+      {detail.facilities.some((f) => f.status === 'ACTIVE') && <form className="form" data-testid="invite-doctor" onSubmit={(event) => {
         event.preventDefault();
         const form = event.currentTarget;
         const f = new FormData(form);
         const email = String(f.get('email') ?? '').trim();
-        void run(() => organizationDoctorsApi.add(organizationId, email, String(f.get('facility') ?? '')), `${email} added.`)
+        void run(() => staffInvitationApi.inviteDoctor(organizationId, { email, displayName: String(f.get('name') ?? '').trim(),
+          licenseNumber: String(f.get('licence') ?? '').trim(), facilityId: String(f.get('facility') ?? '') }), `Invitation sent to ${email}.`)
           .then((ok) => { if (ok) form.reset(); });
       }}>
-        <h3>Add a doctor</h3>
-        <div className="two-col"><div><label htmlFor="doc-email">Doctor's MyChart email</label>
-          <input id="doc-email" name="email" type="email" required maxLength={254} disabled={busy} /></div>
-          <div><label htmlFor="doc-facility">Works at</label>
-            <select id="doc-facility" name="facility" disabled={busy}>
+        <h3>Invite a doctor</h3>
+        <p className="muted">For your own doctors. You confirm their licence; they get an email to set up their MyChart doctor
+          account and start working here straight away. A doctor who already applied to MyChart uses the same email and password.</p>
+        <div className="two-col"><div><label htmlFor="idoc-name">Name as patients see it</label>
+          <input id="idoc-name" name="name" required maxLength={120} placeholder="e.g. Dr. Almaz Bekele · Internal medicine" disabled={busy} /></div>
+          <div><label htmlFor="idoc-email">Email</label>
+            <input id="idoc-email" name="email" type="email" required maxLength={254} disabled={busy} /></div></div>
+        <div className="two-col"><div><label htmlFor="idoc-licence">Licence number you checked</label>
+          <input id="idoc-licence" name="licence" required maxLength={60} disabled={busy} /></div>
+          <div><label htmlFor="idoc-facility">Works at</label>
+            <select id="idoc-facility" name="facility" disabled={busy}>
               {detail.facilities.filter((f) => f.status === 'ACTIVE').map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}</select></div></div>
-        <p className="hint">The doctor needs an approved MyChart account. If they don't have one, ask them to apply with
-          "Are you a doctor or clinic? Apply to join" on the sign-in page; the MyChart team checks their licence first.</p>
-        <div className="actions"><button className="button primary" disabled={busy}>Add doctor</button></div>
+        <div className="actions"><button className="button primary" disabled={busy}>Invite doctor</button></div>
       </form>}
+      {pending.some((i) => i.doctorName) && <><h3>Doctors invited</h3><ul className="rows">{pending.filter((i) => i.doctorName).map((i) =>
+        <li key={i.id} data-testid="pending-doctor"><span><strong>{i.doctorName}</strong><span className="muted">{i.email} · waiting to accept</span></span>
+          <span className="row-end"><ConfirmButton disabled={busy} label="Cancel invitation" confirmLabel="Cancel it"
+            question={`Cancel the invitation to ${i.email}?`}
+            onConfirm={() => void run(() => staffInvitationApi.revoke(organizationId, i.id), 'Invitation cancelled.')} /></span></li>)}</ul></>}
+      {detail.facilities.some((f) => f.status === 'ACTIVE') && <details className="form">
+        <summary>Add a doctor who already has a MyChart account</summary>
+        <form className="form" data-testid="add-doctor" onSubmit={(event) => {
+          event.preventDefault();
+          const form = event.currentTarget;
+          const f = new FormData(form);
+          const email = String(f.get('email') ?? '').trim();
+          void run(() => organizationDoctorsApi.add(organizationId, email, String(f.get('facility') ?? '')), `${email} added.`)
+            .then((ok) => { if (ok) form.reset(); });
+        }}>
+          <div className="two-col"><div><label htmlFor="doc-email">Doctor's MyChart email</label>
+            <input id="doc-email" name="email" type="email" required maxLength={254} disabled={busy} /></div>
+            <div><label htmlFor="doc-facility">Works at</label>
+              <select id="doc-facility" name="facility" disabled={busy}>
+                {detail.facilities.filter((f) => f.status === 'ACTIVE').map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}</select></div></div>
+          <div className="actions"><button className="button primary" disabled={busy}>Add doctor</button></div>
+        </form>
+      </details>}
     </section>}
 
     <section className="card"><h2>Members</h2>
@@ -258,7 +286,7 @@ function OrganizationPanel({ organizationId, platformAdmin, notify, back }: {
             desk staff and add the hospital's doctors from their own Organization page.</p>}
         <div className="actions"><button className="button primary" disabled={busy}>Send invitation</button></div>
       </form>
-      {pending.length > 0 && <><h3>Waiting to accept</h3><ul className="rows">{pending.map((i) => <li key={i.id} data-testid="pending-invitation">
+      {pending.some((i) => !i.doctorName) && <><h3>Waiting to accept</h3><ul className="rows">{pending.filter((i) => !i.doctorName).map((i) => <li key={i.id} data-testid="pending-invitation">
         <span><strong>{i.email}</strong><span className="muted">{roleLabel(i.role, detail.kind)} · link expires {new Date(i.expiresAt).toLocaleString()}</span></span>
         <span className="row-end"><ConfirmButton disabled={busy} label="Cancel invitation" confirmLabel="Cancel it"
           question={`Cancel the invitation to ${i.email}?`}

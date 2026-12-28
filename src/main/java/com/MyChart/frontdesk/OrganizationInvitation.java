@@ -35,6 +35,14 @@ public class OrganizationInvitation {
     private Instant usedAt;
     @Column(name = "revoked_at")
     private Instant revokedAt;
+    /** For a doctor invited by their hospital: the name, the licence number the hospital checked, and where they work. */
+    @Column(name = "display_name", length = 120, updatable = false)
+    private String displayName;
+    @Column(name = "license_number", length = 60, updatable = false)
+    private String licenseNumber;
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "facility_id", updatable = false)
+    private com.MyChart.models.Facility facility;
 
     protected OrganizationInvitation() {}
 
@@ -52,6 +60,17 @@ public class OrganizationInvitation {
     public boolean open(Instant now) {
         return usedAt == null && revokedAt == null && deliveredAt != null && expiresAt.isAfter(now);
     }
+    /** Marks this invitation as the hospital vouching for a doctor. */
+    public OrganizationInvitation forDoctor(String displayName, String licenseNumber, com.MyChart.models.Facility facility) {
+        this.displayName = displayName;
+        this.licenseNumber = licenseNumber;
+        this.facility = facility;
+        return this;
+    }
+    public boolean isDoctor() { return displayName != null && facility != null; }
+    public String getDisplayName() { return displayName; }
+    public String getLicenseNumber() { return licenseNumber; }
+    public com.MyChart.models.Facility getFacility() { return facility; }
     public void delivered(Instant at) { this.deliveredAt = at; }
     public void use(Instant at) { this.usedAt = at; }
     public void revoke(Instant at) { if (usedAt == null && revokedAt == null) this.revokedAt = at; }

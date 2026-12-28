@@ -17,6 +17,8 @@ public interface ProviderApplicationRepository extends JpaRepository<ProviderApp
 
     Page<ProviderApplication> findByStatus(ProviderApplicationStatus status, Pageable pageable);
 
+    java.util.Optional<ProviderApplication> findByAccount_Id(java.util.UUID accountId);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select a from ProviderApplication a where a.id = :id")
     Optional<ProviderApplication> findByIdForUpdate(@Param("id") UUID id);
