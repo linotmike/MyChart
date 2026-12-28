@@ -305,6 +305,17 @@ export const organizationApi = {
   },
 };
 
+export interface OrganizationDoctor { id: string; name: string; email: string | null; facilities: { id: string; name: string }[] }
+/** A hospital's administrators choose which approved MyChart doctors work at its facilities. */
+export const organizationDoctorsApi = {
+  list: (organization: string, signal: AbortSignal) => read<OrganizationDoctor[]>(`/api/v1/organizations/${organization}/doctors`, signal),
+  add: async (organization: string, email: string, facilityId: string): Promise<void> => {
+    await mutate(`/api/v1/organizations/${organization}/doctors`, json({ email, facilityId }), 'application/json');
+  },
+  remove: async (organization: string, doctor: string, facilityId: string): Promise<void> => {
+    await mutate(`/api/v1/organizations/${organization}/doctors/${doctor}?facilityId=${facilityId}`, undefined, undefined, 'DELETE');
+  },
+};
 export interface PendingInvitation { id: string; email: string; role: OrganizationRole; sentAt: string | null; expiresAt: string }
 /** Staff invitations: an organization's administrators invite people to join by email. */
 export const staffInvitationApi = {

@@ -2,6 +2,12 @@
 
 ## 1.1 (in progress)
 
+- **Hospitals add their own doctors.** A hospital's or clinic's **Administrator** has a **Doctors** card on the
+  Organization page: add an approved MyChart doctor by email to one of its facilities, or remove one. The front desk
+  can then book patients with them. Approving a doctor's licence stays with the MyChart team. Inviting the first
+  member of an organization now defaults to Administrator, and the header shows an administrator's organization
+  and role instead of "Front desk".
+
 - **Pay for prescriptions in MyChart.** When a pharmacy accepts a prescription with a price, MyChart adds the
   pharmacy's bill. The patient can pay it online under **Billing**, or at the pharmacy. At hand-over, the pharmacy
   sees whether it's paid; if not, the pharmacist records cash or card and the patient gets a receipt. A prescription

@@ -501,3 +501,4 @@
 .portal button.link { background: none; border: 0; padding: 0; color: var(--brand); font-weight: 600; text-decoration: underline; cursor: pointer; }
 .portal .rx-pay { display: block; margin-top: 4px; font-weight: 600; color: #8a5a00; }
 .portal .rx-paid { display: block; margin-top: 4px; font-weight: 600; color: #1a7f37; }
+.portal .header-who { min-width: 0; max-width: 40vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

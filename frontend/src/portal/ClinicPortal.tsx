@@ -126,7 +126,10 @@ export function ClinicPortal({ session, onSignOut }: { session: Session; onSignO
     const keep = nav.filter((item) => item.id === 'frontdesk' || item.id === 'pharmacy' || item.id === 'organization');
     nav.splice(0, nav.length, ...keep);
   }
-  const who = isAdmin ? 'Platform administrator' : isProvider ? (me?.displayName.split(' · ')[0] ?? session.email) : deskOnly ? (atFrontDesk ? 'Front desk' : 'Pharmacy') : 'Clinic staff';
+  const adminOf = memberships.find((m) => m.role === 'ADMIN');
+  const who = isAdmin ? 'Platform administrator' : isProvider ? (me?.displayName.split(' · ')[0] ?? session.email)
+    : adminOf ? `${adminOf.organizationName} · ${adminOf.organizationKind === 'PHARMACY' ? 'Pharmacy manager' : 'Administrator'}`
+    : deskOnly ? (atFrontDesk ? 'Front desk' : 'Pharmacy') : 'Clinic staff';
 
   return <div className="portal clinic">
     <a className="skip" href="#clinic-main">Skip to main content</a>

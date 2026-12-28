@@ -1,7 +1,7 @@
 import { FormEvent, useEffect, useState } from 'react';
 import {
   Facility, FacilityContact, Membership, OrganizationDetail, OrganizationKind, OrganizationMember, OrganizationRole,
-  OrganizationSummary, PendingInvitation, adminApi, organizationApi, staffInvitationApi,
+  OrganizationSummary, PendingInvitation, OrganizationDoctor, adminApi, organizationApi, organizationDoctorsApi, staffInvitationApi,
 } from '../api';
 import { ConfirmButton, EmptyCard, Loading, PageTitle, errorText } from './PatientPortal';
 import { Icon } from './icons';
@@ -101,6 +101,7 @@ function OrganizationPanel({ organizationId, platformAdmin, notify, back }: {
   const [detail, setDetail] = useState<OrganizationDetail | null>(null);
   const [members, setMembers] = useState<OrganizationMember[]>([]);
   const [pending, setPending] = useState<PendingInvitation[]>([]);
+  const [doctors, setDoctors] = useState<OrganizationDoctor[]>([]);
   const [allFacilities, setAllFacilities] = useState<Facility[]>([]);
   const [editing, setEditing] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -112,6 +113,7 @@ function OrganizationPanel({ organizationId, platformAdmin, notify, back }: {
       platformAdmin ? adminApi.facilities(s).then((page) => page.content) : Promise.resolve([] as Facility[])])
       .then(([d, m, f]) => { setDetail(d); setMembers(m); setAllFacilities(f); })
       .then(() => staffInvitationApi.pending(organizationId, s).then(setPending).catch(() => setPending([])))
+      .then(() => organizationDoctorsApi.list(organizationId, s).then(setDoctors).catch(() => setDoctors([])))
       .catch((failure: unknown) => { if (!s.aborted) setError(errorText(failure)); });
     return () => controller.abort();
   }, [organizationId, platformAdmin, version]);
@@ -190,6 +192,36 @@ function OrganizationPanel({ organizationId, platformAdmin, notify, back }: {
       </form>}
     </section>
 
+    {detail.kind !== 'PHARMACY' && <section className="card" data-testid="organization-doctors"><h2>Doctors</h2>
+      <p className="muted">Approved MyChart doctors who work here. The front desk books patients with them, and patients see them
+        under this hospital. Working here opens no patient record by itself.</p>
+      {doctors.length === 0 ? <p className="muted">No doctors yet.</p> : <ul className="rows">{doctors.map((d) => <li key={d.id} data-testid="organization-doctor">
+        <span><strong>{d.name}</strong><span className="muted">{d.email ? `${d.email} · ` : ''}{d.facilities.map((f) => f.name).join(', ')}</span></span>
+        <span className="row-end">{d.facilities.map((f) => <ConfirmButton key={f.id} disabled={busy}
+          label={d.facilities.length > 1 ? `Remove from ${f.name}` : 'Remove'} confirmLabel="Remove"
+          question={`Remove ${d.name} from ${f.name}? Patients they already have stay with them.`}
+          onConfirm={() => void run(() => organizationDoctorsApi.remove(organizationId, d.id, f.id), `${d.name} removed from ${f.name}.`)} />)}</span>
+      </li>)}</ul>}
+      {detail.facilities.some((f) => f.status === 'ACTIVE') && <form className="form" data-testid="add-doctor" onSubmit={(event) => {
+        event.preventDefault();
+        const form = event.currentTarget;
+        const f = new FormData(form);
+        const email = String(f.get('email') ?? '').trim();
+        void run(() => organizationDoctorsApi.add(organizationId, email, String(f.get('facility') ?? '')), `${email} added.`)
+          .then((ok) => { if (ok) form.reset(); });
+      }}>
+        <h3>Add a doctor</h3>
+        <div className="two-col"><div><label htmlFor="doc-email">Doctor's MyChart email</label>
+          <input id="doc-email" name="email" type="email" required maxLength={254} disabled={busy} /></div>
+          <div><label htmlFor="doc-facility">Works at</label>
+            <select id="doc-facility" name="facility" disabled={busy}>
+              {detail.facilities.filter((f) => f.status === 'ACTIVE').map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}</select></div></div>
+        <p className="hint">The doctor needs an approved MyChart account. If they don't have one, ask them to apply with
+          "Are you a doctor or clinic? Apply to join" on the sign-in page; the MyChart team checks their licence first.</p>
+        <div className="actions"><button className="button primary" disabled={busy}>Add doctor</button></div>
+      </form>}
+    </section>}
+
     <section className="card"><h2>Members</h2>
       <p className="muted">People with a MyChart doctor or staff account. Membership does not open any patient record:
         that still depends on each patient's care team. {detail.kind === 'PHARMACY'
@@ -218,10 +250,12 @@ function OrganizationPanel({ organizationId, platformAdmin, notify, back }: {
           <input id="inv-email" name="email" type="email" required maxLength={254} disabled={busy} /></div>
           <div><label htmlFor="inv-role">Role</label>
             <select id="inv-role" name="role" disabled={busy} key={detail.kind}
-              defaultValue={detail.kind === 'PHARMACY' ? (members.some((m) => m.role === 'ADMIN') ? 'PHARMACIST' : 'ADMIN') : 'FRONT_DESK'}>
+              defaultValue={!members.some((m) => m.role === 'ADMIN') ? 'ADMIN' : detail.kind === 'PHARMACY' ? 'PHARMACIST' : 'FRONT_DESK'}>
               {rolesFor(detail.kind).map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}</select></div></div>
-        {detail.kind === 'PHARMACY' && <p className="hint">Start with the <strong>Pharmacy manager</strong>, the store's own login.
-          They can then invite their pharmacists from their own Organization page.</p>}
+        {detail.kind === 'PHARMACY' ? <p className="hint">Start with the <strong>Pharmacy manager</strong>, the store's own login.
+          They can then invite their pharmacists from their own Organization page.</p>
+          : <p className="hint">Start with an <strong>Administrator</strong>, the hospital's own login. They can then invite front
+            desk staff and add the hospital's doctors from their own Organization page.</p>}
         <div className="actions"><button className="button primary" disabled={busy}>Send invitation</button></div>
       </form>
       {pending.length > 0 && <><h3>Waiting to accept</h3><ul className="rows">{pending.map((i) => <li key={i.id} data-testid="pending-invitation">
