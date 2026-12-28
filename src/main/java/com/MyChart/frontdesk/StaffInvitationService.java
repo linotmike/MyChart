@@ -248,7 +248,7 @@ public class StaffInvitationService {
             provider.setAccount(account);
             provider = providers.saveAndFlush(provider);
             account.enable();
-            log.security(AccessAction.PROVIDER_APPLICATION_APPROVED_BY_HOSPITAL, AccessOutcome.ALLOWED, to, invitation.getOrganization().getId());
+            log.security(AccessAction.PROVIDER_APPROVED_BY_HOSPITAL, AccessOutcome.ALLOWED, to, invitation.getOrganization().getId());
         } else if (!account.isEnabled()) {
             throw new BadRequestException("This doctor account is disabled. Contact MyChart support.");
         }
