@@ -1,0 +1,12 @@
+databaseChangeLog:
+  - changeSet:
+      id: 73-prescription-payment
+      author: mychart
+      comment: >
+        An accepted prescription carries the pharmacy's bill for it, which the patient may pay online in MyChart or at
+        the counter when picking it up.
+      changes:
+        - addColumn:
+            tableName: pharmacy_orders
+            columns:
+              - column: { name: bill_id, type: UUID, constraints: { unique: true, uniqueConstraintName: uk_pharmacy_order_bill, foreignKeyName: fk_pharmacy_order_bill, references: bills(id) } }

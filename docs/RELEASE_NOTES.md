@@ -2,6 +2,12 @@
 
 ## 1.1 (in progress)
 
+- **Pay for prescriptions in MyChart.** When a pharmacy accepts a prescription with a price, MyChart adds the
+  pharmacy's bill. The patient can pay it online under **Billing**, or at the pharmacy. At hand-over, the pharmacy
+  sees whether it's paid; if not, the pharmacist records cash or card and the patient gets a receipt. A prescription
+  the patient has paid for can't be declined or cancelled by accident, and an unpaid one's bill is voided when it
+  closes. Pharmacies that don't bill in MyChart keep "paid at the pharmacy".
+
 - **A pharmacy is a store with its own login.** For a pharmacy, the roles are **Pharmacy manager** (the pharmacist in
   charge) and **Pharmacist**. The platform administrator invites the manager. The manager's login sees the
   pharmacy's prescriptions, can hand medicine over, and invites the store's pharmacists from its own Organization

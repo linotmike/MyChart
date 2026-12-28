@@ -67,6 +67,9 @@ public class PharmacyOrder {
     private Instant closedAt;
     @Column(name = "closed_by_account_id")
     private UUID closedBy;
+    /** The pharmacy's bill for this prescription, when the pharmacy bills in MyChart. */
+    @Column(name = "bill_id")
+    private UUID billId;
 
     protected PharmacyOrder() {}
 
@@ -124,4 +127,6 @@ public class PharmacyOrder {
     public Instant getAcceptedAt() { return acceptedAt; }
     public Instant getReadyAt() { return readyAt; }
     public Instant getClosedAt() { return closedAt; }
+    public UUID getBillId() { return billId; }
+    void billedAs(UUID billId) { this.billId = billId; }
 }
