@@ -1406,6 +1406,28 @@ test.describe('QA: front desk', () => {
     await staff.dispose(); await a.dispose(); await admin.dispose();
   });
 
+  test('F3 the hospital adds its own doctors from its Organization page', async ({ page }) => {
+    const hospital = `QA Front Desk Hospital ${RUN}`;
+    await signIn(page, ADMIN.email, ADMIN.password);
+    await page.locator('.shortcut-inner').getByText('Organizations').click();
+    await page.getByTestId('organization-row').filter({ hasText: hospital }).getByRole('button', { name: 'Open' }).click();
+    const card = page.getByTestId('organization-doctors');
+    await expect(card.getByTestId('organization-doctor')).toHaveCount(1);
+    const add = card.getByTestId('add-doctor');
+    await add.locator('#doc-email').fill('someone-not-a-doctor@example.test');
+    await add.getByRole('button', { name: 'Add doctor' }).click();
+    await expect(page.locator('.banner.error, .field-error').first()).toContainText('No approved MyChart doctor');
+    await add.locator('#doc-email').fill(DR_B.email);
+    await add.getByRole('button', { name: 'Add doctor' }).click();
+    await expect(page.locator('.toast')).toContainText('added');
+    await expect(card.getByTestId('organization-doctor')).toHaveCount(2);
+    const staff = await Session.login(email('front.desk'));
+    const facility = (await staff.json<{ organizationId: string }[]>(staff.get('/api/v1/organizations/mine')))[0];
+    const desk = await staff.json<{ doctors: { name: string }[] }>(staff.get(`/api/v1/front-desk/${facility.organizationId}`));
+    expect(desk.doctors).toHaveLength(2);
+    await staff.dispose();
+  });
+
   test('F2 the front desk fits a phone screen', async ({ browser }) => {
     const context = await browser.newContext({ viewport: { width: 360, height: 780 }, timezoneId: 'Africa/Addis_Ababa' });
     const page = await context.newPage();

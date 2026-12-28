@@ -126,7 +126,15 @@ export function ClinicPortal({ session, onSignOut }: { session: Session; onSignO
     const keep = nav.filter((item) => item.id === 'frontdesk' || item.id === 'pharmacy' || item.id === 'organization');
     nav.splice(0, nav.length, ...keep);
   }
-  const who = isAdmin ? 'Platform administrator' : isProvider ? (me?.displayName.split(' · ')[0] ?? session.email) : deskOnly ? (atFrontDesk ? 'Front desk' : 'Pharmacy') : 'Clinic staff';
+  const adminOf = memberships.find((m) => m.role === 'ADMIN');
+  // The badge names the kind of place: the organization the person works for, else a doctor's own clinic.
+  const KIND_TAG: Record<string, string> = { HOSPITAL: 'Hospital', CLINIC: 'Clinic', HEALTH_CENTER: 'Health center',
+    LABORATORY: 'Laboratory', PHARMACY: 'Pharmacy', DIAGNOSTIC_IMAGING: 'Imaging', HEALTH_SYSTEM: 'Health system' };
+  const placeKind = (adminOf ?? memberships[0])?.organizationKind;
+  const place = (placeKind && KIND_TAG[placeKind]) || 'Clinic';
+  const who = isAdmin ? 'Platform administrator' : isProvider ? (me?.displayName.split(' · ')[0] ?? session.email)
+    : adminOf ? `${adminOf.organizationName} · ${adminOf.organizationKind === 'PHARMACY' ? 'Pharmacy manager' : 'Administrator'}`
+    : deskOnly ? (atFrontDesk ? 'Front desk' : 'Pharmacy') : 'Clinic staff';
 
   return <div className="portal clinic">
     <a className="skip" href="#clinic-main">Skip to main content</a>
@@ -134,7 +142,7 @@ export function ClinicPortal({ session, onSignOut }: { session: Session; onSignO
       <div className="portal-header-inner">
         <button className="menu-button" aria-label="Menu" onClick={() => setMenuOpen(true)} aria-expanded={menuOpen}><Icon name="menu" /><span>Menu</span></button>
         <button className="portal-brand as-button" onClick={() => go(isAdmin ? 'applications' : 'today')}>
-          <Logo /><span>MyChart <b>Ethiopia</b><small className="brand-tag">{isAdmin ? 'Admin' : 'Clinic'}</small></span></button>
+          <Logo /><span>MyChart <b>Ethiopia</b><small className="brand-tag">{isAdmin ? 'Admin' : place}</small></span></button>
         <div className="header-actions">
           <span className="header-who">{who}</span>
           <button className="header-link" aria-label="Log out" onClick={onSignOut}><Icon name="signout" size={20} /><span>Log out</span></button>
