@@ -42,6 +42,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.security.SecureRandom;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.Year;
 import java.time.ZoneId;
 import java.util.List;
@@ -342,28 +343,84 @@ public class BillingService {
         if (request.amountEtb().compareTo(due) != 0) {
             throw new BadRequestException("Enter the full amount due, ETB " + due.toPlainString() + ". Part payments are not supported yet.");
         }
-        Instant now = Instant.now();
-        var open = payments.findFirstByBill_IdAndStatusOrderByCreatedAtDesc(billId, PaymentStatus.PENDING);
-        if (open.isPresent()) {
-            Payment pending = payments.lockByTxRef(open.get().getTxRef()).orElseThrow();
-            verify(pending, now);
-            if (pending.getStatus() == PaymentStatus.PENDING) {
-                throw new ConflictException("The patient has started paying this bill online. Ask them to finish or cancel it, then try again.");
-            }
-            if (bills.lock(billId).orElseThrow().getStatus() != BillStatus.DUE) {
-                throw new ConflictException("This bill was just paid online. Refresh to see the receipt.");
-            }
+        return takeAtCounter(bill, request.method(), request.reference(), access.currentAccount());
+    }
+
+    /**
+     * Records the full amount of a due bill as taken at a counter. Callers authorize first: the front desk through
+     * recordCounterPayment, a pharmacy through PharmacyService. The bill must be locked by the caller's transaction.
+     */
+    public CounterPaymentResponse takeAtCounter(Bill bill, PaymentMethod method, String rawReference, Account cashier) {
+        if (method != PaymentMethod.CASH && method != PaymentMethod.CARD) {
+            throw new BadRequestException("Choose cash or card for a payment taken at the counter");
         }
-        Account cashier = access.currentAccount();
-        String reference = request.reference() == null || request.reference().isBlank() ? null : request.reference().trim();
-        Payment payment = payments.saveAndFlush(new Payment(bill, newTxRef(), "counter", request.method(), cashier.getId()));
+        if (bill.getStatus() != BillStatus.DUE) {
+            throw new ConflictException(bill.getStatus() == BillStatus.PAID
+                    ? "This bill is already paid (receipt " + bill.getReceiptNumber() + ")." : "This bill was voided.");
+        }
+        UUID billId = bill.getId();
+        BigDecimal due = etb(bill.getAmountSantim());
+        Instant now = Instant.now();
+        requireNoOnlinePayment(billId, now);
+        String reference = rawReference == null || rawReference.isBlank() ? null : rawReference.trim();
+        Payment payment = payments.saveAndFlush(new Payment(bill, newTxRef(), "counter", method, cashier.getId()));
         payment.succeed(reference, now);
         record(payment, PaymentEvent.Kind.RECEIVED_AT_COUNTER,
-                (request.method() == PaymentMethod.CASH ? "Cash" : "Card") + " taken at the counter" + (reference == null ? "" : ", reference " + reference),
+                (method == PaymentMethod.CASH ? "Cash" : "Card") + " taken at the counter" + (reference == null ? "" : ", reference " + reference),
                 cashier.getId(), now);
         String receipt = markPaid(bill, due, now);
-        return new CounterPaymentResponse(payment.getTxRef(), receipt, due, request.method(), reference, now,
+        return new CounterPaymentResponse(payment.getTxRef(), receipt, due, method, reference, now,
                 cashier.getEmail(), response(bill));
+    }
+
+    /** Refuses while the patient is paying the bill online, after checking that payment with the gateway. */
+    private void requireNoOnlinePayment(UUID billId, Instant now) {
+        var open = payments.findFirstByBill_IdAndStatusOrderByCreatedAtDesc(billId, PaymentStatus.PENDING);
+        if (open.isEmpty()) return;
+        Payment pending = payments.lockByTxRef(open.get().getTxRef()).orElseThrow();
+        verify(pending, now);
+        if (pending.getStatus() == PaymentStatus.PENDING) {
+            throw new ConflictException("The patient has started paying this bill online. Ask them to finish or cancel it, then try again.");
+        }
+        if (bills.lock(billId).orElseThrow().getStatus() != BillStatus.DUE) {
+            throw new ConflictException("This bill was just paid online. Refresh to see the receipt.");
+        }
+    }
+
+    /**
+     * A bill from a pharmacy for an accepted prescription, which the patient may pay online. Null where the pharmacy
+     * does not bill in MyChart: then the patient pays at the pharmacy. Callers authorize first.
+     */
+    public Bill issuePharmacyBill(com.MyChart.models.Patient patient, com.MyChart.models.Facility pharmacy, Account issuer,
+                                  String description, long santim) {
+        if (santim <= 0 || !pharmacy.isOperational()
+                || pharmacy.getCapabilities().billing() != com.MyChart.models.WorkflowAuthority.NATIVE) {
+            return null;
+        }
+        LocalDate today = LocalDate.now(ADDIS);
+        Bill bill = bills.save(new Bill(patient, pharmacy, issuer.getId(), pharmacy.getName(), description, today, today.plusDays(14), santim));
+        return bill;
+    }
+
+    /** Voids a pharmacy bill that is still due, once nobody is paying it online. Callers authorize first. */
+    public void voidPharmacyBill(UUID billId, String reason) {
+        Bill bill = bills.lock(billId).orElseThrow();
+        if (bill.getStatus() != BillStatus.DUE) return;
+        requireNoOnlinePayment(billId, Instant.now());
+        bills.lock(billId).orElseThrow().voidBill(reason);
+    }
+
+    /** Locks a bill in the caller's transaction, for takeAtCounter. */
+    public Bill lockBill(UUID billId) {
+        return bills.lock(billId).orElseThrow(() -> new ResourceNotFoundException("Bill not found"));
+    }
+
+    public BillStatus statusOf(UUID billId) {
+        return bills.findById(billId).map(Bill::getStatus).orElse(null);
+    }
+
+    public String receiptOf(UUID billId) {
+        return bills.findById(billId).map(Bill::getReceiptNumber).orElse(null);
     }
 
     /** Every payment on a patient's bills, newest first, with its history: for the clinic's billing staff. */

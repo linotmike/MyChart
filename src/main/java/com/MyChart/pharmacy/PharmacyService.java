@@ -65,9 +65,12 @@ public class PharmacyService {
     private final FacilityRepository facilities;
     private final ClinicalAccess access;
     private final Notifier notifier;
+    private final com.MyChart.services.BillingService billing;
 
     public PharmacyService(PharmacyOrderRepository orders, MedicationRepository medications, PatientRepository patients,
-                           FacilityRepository facilities, ClinicalAccess access, Notifier notifier) {
+                           FacilityRepository facilities, ClinicalAccess access, Notifier notifier,
+                           com.MyChart.services.BillingService billing) {
+        this.billing = billing;
         this.orders = orders;
         this.medications = medications;
         this.patients = patients;
@@ -81,7 +84,8 @@ public class PharmacyService {
     public record Order(UUID id, String serialNumber, String status, UUID medicationId, String medicationName, String dose,
                         String instructions, boolean refill, Pharmacy pharmacy, String prescriber, BigDecimal priceEtb,
                         String pharmacyNote, String pickupCode, Instant sentAt, Instant acceptedAt, Instant readyAt,
-                        Instant closedAt, UUID patientId, String patientName, java.time.LocalDate patientDateOfBirth) {}
+                        Instant closedAt, UUID patientId, String patientName, java.time.LocalDate patientDateOfBirth,
+                        UUID billId, String payment, String receipt) {}
 
     public record PatientOrders(Pharmacy preferredPharmacy, List<Order> orders) {}
 
@@ -90,7 +94,9 @@ public class PharmacyService {
     public record AcceptRequest(@NotNull @DecimalMin("0.00") @DecimalMax("1000000.00") @Digits(integer = 7, fraction = 2) BigDecimal priceEtb,
                                 @Size(max = 300) String note) {}
     public record DeclineRequest(@NotBlank @Size(max = 300) String reason) {}
-    public record DispenseRequest(@NotBlank @Pattern(regexp = "^[0-9]{6}$", message = "Enter the 6-digit pickup code") String pickupCode) {}
+    /** At hand-over: the pickup code, and how an unpaid prescription was paid at the counter. */
+    public record DispenseRequest(@NotBlank @Pattern(regexp = "^[0-9]{6}$", message = "Enter the 6-digit pickup code") String pickupCode,
+                                  com.MyChart.models.PaymentMethod paidWith, @Size(max = 100) String reference) {}
 
     // --- Patients and their care team ---
 
@@ -162,6 +168,8 @@ public class PharmacyService {
         PharmacyOrder order = orders.lock(orderId).filter(o -> o.getPatient().getId().equals(patientId))
                 .orElseThrow(() -> new ResourceNotFoundException("Order not found"));
         if (!order.getStatus().open()) throw new ConflictException("This order is already closed");
+        releaseBill(order, "The prescription was cancelled",
+                "This prescription is already paid. Pick it up, or ask the pharmacy about a refund.");
         order.close(PharmacyOrderStatus.CANCELLED, null, access.currentAccount().getId(), Instant.now());
         return view(order, true);
     }
@@ -192,9 +200,14 @@ public class PharmacyService {
         if (order.getStatus() != PharmacyOrderStatus.SENT) throw new ConflictException("Only a new prescription can be accepted");
         long santim = request.priceEtb().movePointRight(2).longValueExact();
         order.accept(santim, blank(request.note()), Instant.now());
+        com.MyChart.models.Bill bill = billing.issuePharmacyBill(order.getPatient(), order.getPharmacy(), access.currentAccount(),
+                "Prescription " + order.getSerialNumber() + ": " + order.getMedicationName() + " " + order.getDose(), santim);
+        if (bill != null) order.billedAs(bill.getId());
+        String price = "ETB " + BillingDtos.etb(santim).toPlainString();
         notifier.patient(order.getPatient(), order.getPharmacy().getName() + " accepted your prescription",
-                order.getPharmacy().getName() + " will prepare " + order.getMedicationName() + ". Price: ETB "
-                        + BillingDtos.etb(santim).toPlainString() + ", paid at the pharmacy. We'll tell you when it's ready.", "medications");
+                order.getPharmacy().getName() + " will prepare " + order.getMedicationName() + ". Price: " + price
+                        + (bill != null ? ". Pay now in MyChart under Billing, or at the pharmacy." : ", paid at the pharmacy.")
+                        + " We'll tell you when it's ready.", bill != null ? "billing" : "medications");
         return view(order, false);
     }
 
@@ -203,6 +216,8 @@ public class PharmacyService {
     public Order decline(UUID pharmacyId, UUID orderId, DeclineRequest request) {
         PharmacyOrder order = atPharmacy(pharmacyId, orderId);
         if (!order.getStatus().open()) throw new ConflictException("This order is already closed");
+        releaseBill(order, "The pharmacy declined the prescription",
+                "The patient already paid for this prescription. Hand it over, or contact MyChart support for a refund.");
         order.close(PharmacyOrderStatus.DECLINED, request.reason().trim(), access.currentAccount().getId(), Instant.now());
         notifier.patient(order.getPatient(), order.getPharmacy().getName() + " can't fill your prescription",
                 order.getPharmacy().getName() + " can't fill " + order.getMedicationName() + ": " + request.reason().trim()
@@ -231,6 +246,13 @@ public class PharmacyService {
         if (!java.security.MessageDigest.isEqual(order.getPickupCode().getBytes(), request.pickupCode().getBytes())) {
             throw new BadRequestException("That pickup code doesn't match. Ask the patient to check MyChart.");
         }
+        if (order.getBillId() != null && billing.statusOf(order.getBillId()) == com.MyChart.models.BillStatus.DUE) {
+            if (request.paidWith() == null) {
+                throw new BadRequestException("Not paid yet: choose how the patient paid at the counter (cash or card).");
+            }
+            com.MyChart.models.Bill bill = billing.lockBill(order.getBillId());
+            billing.takeAtCounter(bill, request.paidWith(), request.reference(), access.currentAccount());
+        }
         if (order.isRefill()) {
             Medication medication = medications.findById(order.getMedication().getId()).orElseThrow();
             if (medication.getRefillsLeft() <= 0) {
@@ -240,6 +262,14 @@ public class PharmacyService {
         }
         order.close(PharmacyOrderStatus.DISPENSED, null, access.currentAccount().getId(), Instant.now());
         return view(order, false);
+    }
+
+    /** Voids an unpaid bill when a prescription closes without hand-over; refuses once the patient has paid. */
+    private void releaseBill(PharmacyOrder order, String reason, String alreadyPaid) {
+        if (order.getBillId() == null) return;
+        com.MyChart.models.BillStatus status = billing.statusOf(order.getBillId());
+        if (status == com.MyChart.models.BillStatus.PAID) throw new ConflictException(alreadyPaid);
+        if (status == com.MyChart.models.BillStatus.DUE) billing.voidPharmacyBill(order.getBillId(), reason);
     }
 
     private PharmacyOrder atPharmacy(UUID pharmacyId, UUID orderId) {
@@ -270,7 +300,7 @@ public class PharmacyService {
     }
 
     /** The pickup code is the patient's to give; pharmacy staff never see it. */
-    private static Order view(PharmacyOrder o, boolean forPatient) {
+    private Order view(PharmacyOrder o, boolean forPatient) {
         Patient p = o.getPatient();
         return new Order(o.getId(), o.getSerialNumber(), o.getStatus().name(), o.getMedication().getId(), o.getMedicationName(),
                 o.getDose(), o.getInstructions(), o.isRefill(), pharmacy(o.getPharmacy()),
@@ -278,6 +308,14 @@ public class PharmacyService {
                 o.getPriceSantim() == null ? null : BillingDtos.etb(o.getPriceSantim()), o.getPharmacyNote(),
                 forPatient && o.getStatus() == PharmacyOrderStatus.READY ? o.getPickupCode() : null,
                 o.getSentAt(), o.getAcceptedAt(), o.getReadyAt(), o.getClosedAt(), p.getId(),
-                p.getGivenName() + " " + p.getFamilyName(), forPatient ? null : p.getDateOfBirth());
+                p.getGivenName() + " " + p.getFamilyName(), forPatient ? null : p.getDateOfBirth(),
+                o.getBillId(), payment(o), o.getBillId() == null ? null : billing.receiptOf(o.getBillId()));
+    }
+
+    /** NONE: priced at the pharmacy only; DUE, PAID or VOID for the bill in MyChart. */
+    private String payment(PharmacyOrder o) {
+        if (o.getBillId() == null) return o.getPriceSantim() == null ? null : "AT_PHARMACY";
+        com.MyChart.models.BillStatus status = billing.statusOf(o.getBillId());
+        return status == null ? null : status.name();
     }
 }

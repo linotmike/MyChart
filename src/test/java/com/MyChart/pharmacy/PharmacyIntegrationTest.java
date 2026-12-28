@@ -135,6 +135,12 @@ class PharmacyIntegrationTest {
         JsonNode ready = mine.get("orders").get(0);
         assertEquals("READY", ready.get("status").asText());
         assertEquals(120.5, ready.get("priceEtb").asDouble());
+        // Accepting made a bill from the pharmacy, which the patient can pay in MyChart.
+        assertEquals("DUE", ready.get("payment").asText());
+        String bill = ready.get("billId").asText();
+        mvc.perform(get("/api/v1/patients/" + patientId + "/bills").with(patient))
+                .andExpect(jsonPath("$[?(@.id == '" + bill + "')].status").value("DUE"))
+                .andExpect(jsonPath("$[?(@.id == '" + bill + "')].amountEtb").value(120.5));
         String code = ready.get("pickupCode").asText();
         assertTrue(code.matches("\\d{6}"));
 
@@ -143,7 +149,14 @@ class PharmacyIntegrationTest {
         mvc.perform(json(post(queue + "/" + order + "/dispense"), Map.of("pickupCode", code)).with(otherPharmacist)).andExpect(status().isForbidden());
         String wrong = code.equals("000000") ? "111111" : "000000";
         mvc.perform(json(post(queue + "/" + order + "/dispense"), Map.of("pickupCode", wrong)).with(pharmacist)).andExpect(status().isBadRequest());
-        postJson(queue + "/" + order + "/dispense", assistant, Map.of("pickupCode", code), 200);
+        // Unpaid: the counter payment is recorded at hand-over.
+        mvc.perform(json(post(queue + "/" + order + "/dispense"), Map.of("pickupCode", code)).with(assistant)).andExpect(status().isBadRequest());
+        postJson(queue + "/" + order + "/dispense", assistant, Map.of("pickupCode", code, "paidWith", "CASH"), 200);
+        JsonNode handed = read(mvc.perform(get("/api/v1/patients/" + patientId + "/pharmacy-orders").with(patient))).get("orders").get(0);
+        assertEquals("PAID", handed.get("payment").asText());
+        assertTrue(handed.get("receipt").asText().matches("MC-\\d{4}-\\d{6}"));
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM payments WHERE bill_id = ? AND gateway = 'counter' AND status = 'SUCCEEDED'",
+                Integer.class, UUID.fromString(bill)));
         mvc.perform(get(queue).with(pharmacist)).andExpect(jsonPath("$", hasSize(0)));
         mvc.perform(get(queue).param("closed", "true").with(pharmacist)).andExpect(jsonPath("$[0].status").value("DISPENSED"));
 
@@ -155,7 +168,7 @@ class PharmacyIntegrationTest {
         postJson(otherQueue + "/ready", otherPharmacist, Map.of(), 200);
         String code2 = read(mvc.perform(get("/api/v1/patients/" + patientId + "/pharmacy-orders").with(patient)))
                 .get("orders").get(0).get("pickupCode").asText();
-        postJson(otherQueue + "/dispense", otherPharmacist, Map.of("pickupCode", code2), 200);
+        postJson(otherQueue + "/dispense", otherPharmacist, Map.of("pickupCode", code2, "paidWith", "CARD", "reference", "SLIP-1"), 200);
         assertEquals(0, jdbc.queryForObject("SELECT refills_left FROM medications WHERE id = ?", Integer.class, UUID.fromString(medication)));
         mvc.perform(json(post(send), Map.of()).with(patient)).andExpect(status().isConflict());
 
@@ -170,12 +183,18 @@ class PharmacyIntegrationTest {
         String send = "/api/v1/patients/" + patientId + "/medications/" + medication + "/pharmacy-orders";
         mvc.perform(json(post(send), Map.of()).with(patient)).andExpect(status().isBadRequest());
         String order = postJson(send, patient, Map.of("pharmacyId", pharmacy), 201).get("id").asText();
+        postJson("/api/v1/pharmacy/" + pharmacy + "/orders/" + order + "/accept", pharmacist, Map.of("priceEtb", "40"), 200);
         postJson("/api/v1/pharmacy/" + pharmacy + "/orders/" + order + "/decline", pharmacist, Map.of("reason", "Out of stock"), 200);
         mvc.perform(get("/api/v1/patients/" + patientId + "/pharmacy-orders").with(patient))
                 .andExpect(jsonPath("$.orders[0].status").value("DECLINED"))
+                .andExpect(jsonPath("$.orders[0].payment").value("VOID"))
                 .andExpect(jsonPath("$.orders[0].pharmacyNote").value("Out of stock"));
         String second = postJson(send, patient, Map.of("pharmacyId", otherPharmacy), 201).get("id").asText();
-        postJson("/api/v1/patients/" + patientId + "/pharmacy-orders/" + second + "/cancel", patient, Map.of(), 200);
+        postJson("/api/v1/pharmacy/" + otherPharmacy + "/orders/" + second + "/accept", otherPharmacist, Map.of("priceEtb", "55"), 200);
+        JsonNode cancelled = postJson("/api/v1/patients/" + patientId + "/pharmacy-orders/" + second + "/cancel", patient, Map.of(), 200);
+        assertEquals("VOID", cancelled.get("payment").asText());
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM bills WHERE patient_id = ? AND status = 'DUE'", Integer.class,
+                UUID.fromString(patientId)));
         postJson(send, doctor, Map.of("pharmacyId", pharmacy), 201);
 
         String tramadol = medication("Tramadol 50 mg", 0);

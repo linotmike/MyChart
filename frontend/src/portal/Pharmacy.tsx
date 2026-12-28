@@ -60,8 +60,11 @@ export function PrescriptionPanel({ patientId, medications, notify, clinician = 
       <span><strong>{o.medicationName} <span className="muted">{o.dose}</span></strong>
         <span className={`rx-status rx-${o.status.toLowerCase()}`}>{STATUS_TEXT[o.status]}</span>
         <span className="muted">{o.pharmacy.name} · {o.serialNumber} · sent {shortDate(o.sentAt)}{o.refill ? ' · refill' : ''}
-          {o.priceEtb !== null ? ` · ${birr.format(o.priceEtb)}, paid at the pharmacy` : ''}</span>
+          {o.priceEtb !== null ? ` · ${birr.format(o.priceEtb)}${o.payment === 'AT_PHARMACY' ? ', paid at the pharmacy' : ''}` : ''}</span>
         {o.pharmacyNote && <span className="muted">Pharmacy: {o.pharmacyNote}</span>}
+        {o.payment === 'DUE' && openPharmacyStatus(o.status) && <span className="rx-pay" data-testid="prescription-pay">
+          Not paid yet · <a href="#billing">Pay now in Billing</a>{clinician ? '' : ' or at the pharmacy'}</span>}
+        {o.payment === 'PAID' && <span className="rx-paid" data-testid="prescription-paid">Paid{o.receipt ? ` · receipt ${o.receipt}` : ''}</span>}
         {o.status === 'READY' && o.pickupCode && <span className="pickup-code" data-testid="pickup-code">
           Pickup code <strong>{o.pickupCode}</strong> · Show it with your ID at the pharmacy</span>}
       </span>
@@ -185,13 +188,15 @@ export function PharmacyWorkspace({ notify }: { notify: (text: string) => void }
         accept={(price, note) => run(() => pharmacyApi.accept(pharmacyId, o.id, price, note), `Accepted ${o.serialNumber}.`)}
         decline={(reason) => run(() => pharmacyApi.decline(pharmacyId, o.id, reason), `Declined ${o.serialNumber}.`)}
         ready={() => run(() => pharmacyApi.ready(pharmacyId, o.id), `${o.serialNumber} is ready. The patient was told.`)}
-        dispense={(code) => run(() => pharmacyApi.dispense(pharmacyId, o.id, code), `Handed over ${o.serialNumber}.`)} />)}</div>}
+        dispense={(code, paidWith, reference) => run(() => pharmacyApi.dispense(pharmacyId, o.id, code, paidWith, reference),
+          `Handed over ${o.serialNumber}${paidWith ? ', payment recorded' : ''}.`)} />)}</div>}
   </div>;
 }
 
 function QueueCard({ order: o, busy, accept, decline, ready, dispense }: {
   order: PharmacyOrder; busy: boolean; accept: (price: string, note: string) => Promise<boolean>;
-  decline: (reason: string) => Promise<boolean>; ready: () => Promise<boolean>; dispense: (code: string) => Promise<boolean>;
+  decline: (reason: string) => Promise<boolean>; ready: () => Promise<boolean>;
+  dispense: (code: string, paidWith: 'CASH' | 'CARD' | null, reference: string) => Promise<boolean>;
 }) {
   const [declining, setDeclining] = useState(false);
   const submit = (handler: (f: FormData) => Promise<boolean>) => (event: FormEvent<HTMLFormElement>) => {
@@ -208,6 +213,8 @@ function QueueCard({ order: o, busy, accept, decline, ready, dispense }: {
       <div><dt>Prescription</dt><dd>{o.serialNumber}{o.refill ? ' · refill' : ''}</dd></div>
       <div><dt>Received</dt><dd>{shortDate(o.sentAt)} {time(o.sentAt)}</dd></div>
       {o.priceEtb !== null && <div><dt>Price</dt><dd>{birr.format(o.priceEtb)}</dd></div>}
+      {o.payment && <div><dt>Payment</dt><dd data-testid="rx-payment">{o.payment === 'PAID' ? `Paid${o.receipt ? `, receipt ${o.receipt}` : ''}`
+        : o.payment === 'DUE' ? 'Not paid yet (the patient can pay in MyChart or here)' : o.payment === 'VOID' ? 'Bill voided' : 'Pay at the pharmacy'}</dd></div>}
       {o.pharmacyNote && <div><dt>Note</dt><dd>{o.pharmacyNote}</dd></div>}
       {!openPharmacyStatus(o.status) && <div><dt>Outcome</dt><dd>{STATUS_TEXT[o.status]}{o.closedAt ? `, ${shortDate(o.closedAt)}` : ''}</dd></div>}
     </dl>
@@ -227,7 +234,15 @@ function QueueCard({ order: o, busy, accept, decline, ready, dispense }: {
     </form>}
     {o.status === 'ACCEPTED' && <div className="actions">
       <button className="button primary" disabled={busy} onClick={() => void ready()}>Ready for pickup</button></div>}
-    {o.status === 'READY' && <form className="form" onSubmit={submit((f) => dispense(String(f.get('code') ?? '').trim()))}>
+    {o.status === 'READY' && <form className="form" onSubmit={submit((f) => dispense(String(f.get('code') ?? '').trim(),
+      o.payment === 'DUE' ? (f.get('paid') as 'CASH' | 'CARD') : null, String(f.get('reference') ?? '').trim()))}>
+      {o.payment === 'DUE' && <>
+        <fieldset className="choice"><legend>Not paid yet. How does the patient pay {o.priceEtb !== null ? birr.format(o.priceEtb) : ''}?</legend>
+          <label><input type="radio" name="paid" value="CASH" defaultChecked /> Cash</label>
+          <label><input type="radio" name="paid" value="CARD" /> Card</label></fieldset>
+        <label htmlFor={`ref-${o.id}`}>Card slip or reference (optional)</label>
+        <input id={`ref-${o.id}`} name="reference" maxLength={100} disabled={busy} />
+      </>}
       <label htmlFor={`code-${o.id}`}>Pickup code from the patient</label>
       <div className="input-row"><input id={`code-${o.id}`} name="code" inputMode="numeric" pattern="[0-9]{6}" maxLength={6}
         required autoComplete="off" disabled={busy} />

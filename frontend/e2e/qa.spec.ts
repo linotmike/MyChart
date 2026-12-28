@@ -1486,6 +1486,11 @@ test.describe('QA: pharmacy', () => {
     const ready = page.getByTestId('prescription-order').filter({ hasText: medicine });
     await expect(ready).toContainText('Ready to pick up');
     await expect(ready).toContainText('85');
+    // The pharmacy's bill can be paid in MyChart; this patient pays at the counter instead.
+    await expect(ready.getByTestId('prescription-pay')).toContainText('Pay now in Billing');
+    await page.getByRole('link', { name: 'Pay now in Billing' }).first().click();
+    await expect(page.getByText(`${medicine} 500 mg capsule`).first()).toBeVisible();
+    await page.goto('/#medications');
     const code = (await ready.getByTestId('pickup-code').locator('strong').innerText()).trim();
     expect(code).toMatch(/^\d{6}$/);
     await signOut(page);
@@ -1503,7 +1508,9 @@ test.describe('QA: pharmacy', () => {
     await expect(page.locator('.banner.error'), 'no error after hand-over').toHaveCount(0);
     await expect(page.locator('.toast')).toContainText('Handed over');
     await page.getByRole('tab', { name: 'Done' }).click();
-    await expect(page.getByTestId('rx-card').filter({ hasText: medicine })).toContainText('Picked up');
+    const done = page.getByTestId('rx-card').filter({ hasText: medicine });
+    await expect(done).toContainText('Picked up');
+    await expect(done.getByTestId('rx-payment')).toContainText(/Paid, receipt MC-\d{4}-\d{6}/);
 
     // The pharmacist never opens the record.
     const pharmacist = await Session.login(pharmacistEmail);

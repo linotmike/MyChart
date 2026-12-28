@@ -372,6 +372,8 @@ export interface PharmacyOrder {
   instructions: string; refill: boolean; pharmacy: Pharmacy; prescriber: string | null; priceEtb: number | null;
   pharmacyNote: string | null; pickupCode: string | null; sentAt: string; acceptedAt: string | null; readyAt: string | null;
   closedAt: string | null; patientId: string; patientName: string; patientDateOfBirth: string | null;
+  /** AT_PHARMACY when the pharmacy doesn't bill in MyChart; otherwise the status of its bill. */
+  billId: string | null; payment: 'AT_PHARMACY' | 'DUE' | 'PAID' | 'VOID' | null; receipt: string | null;
 }
 export const openPharmacyStatus = (status: PharmacyOrderStatus) => status === 'SENT' || status === 'ACCEPTED' || status === 'READY';
 
@@ -401,8 +403,8 @@ export const pharmacyApi = {
   ready: async (pharmacy: string, order: string): Promise<void> => {
     await mutate(`/api/v1/pharmacy/${pharmacy}/orders/${order}/ready`, json({}), 'application/json');
   },
-  dispense: async (pharmacy: string, order: string, pickupCode: string): Promise<void> => {
-    await mutate(`/api/v1/pharmacy/${pharmacy}/orders/${order}/dispense`, json({ pickupCode }), 'application/json');
+  dispense: async (pharmacy: string, order: string, pickupCode: string, paidWith: 'CASH' | 'CARD' | null, reference: string): Promise<void> => {
+    await mutate(`/api/v1/pharmacy/${pharmacy}/orders/${order}/dispense`, json({ pickupCode, paidWith, reference }), 'application/json');
   },
 };
 
