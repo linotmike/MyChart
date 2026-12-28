@@ -138,11 +138,12 @@ class PharmacyIntegrationTest {
         String code = ready.get("pickupCode").asText();
         assertTrue(code.matches("\\d{6}"));
 
-        // Only a pharmacist hands it over, and only with the patient's code.
-        mvc.perform(json(post(queue + "/" + order + "/dispense"), Map.of("pickupCode", code)).with(assistant)).andExpect(status().isForbidden());
+        // Only the pharmacy's pharmacists and its manager hand it over, and only with the patient's code.
+        mvc.perform(json(post(queue + "/" + order + "/dispense"), Map.of("pickupCode", code)).with(doctor)).andExpect(status().isForbidden());
+        mvc.perform(json(post(queue + "/" + order + "/dispense"), Map.of("pickupCode", code)).with(otherPharmacist)).andExpect(status().isForbidden());
         String wrong = code.equals("000000") ? "111111" : "000000";
         mvc.perform(json(post(queue + "/" + order + "/dispense"), Map.of("pickupCode", wrong)).with(pharmacist)).andExpect(status().isBadRequest());
-        postJson(queue + "/" + order + "/dispense", pharmacist, Map.of("pickupCode", code), 200);
+        postJson(queue + "/" + order + "/dispense", assistant, Map.of("pickupCode", code), 200);
         mvc.perform(get(queue).with(pharmacist)).andExpect(jsonPath("$", hasSize(0)));
         mvc.perform(get(queue).param("closed", "true").with(pharmacist)).andExpect(jsonPath("$[0].status").value("DISPENSED"));
 

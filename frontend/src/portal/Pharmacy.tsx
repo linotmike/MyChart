@@ -232,7 +232,7 @@ function QueueCard({ order: o, busy, accept, decline, ready, dispense }: {
       <div className="input-row"><input id={`code-${o.id}`} name="code" inputMode="numeric" pattern="[0-9]{6}" maxLength={6}
         required autoComplete="off" disabled={busy} />
         <button className="button primary" disabled={busy}>Hand over</button></div>
-      <p className="hint">Only a pharmacist can hand medicine over. Check the patient's ID matches the name above.</p>
+      <p className="hint">Only a pharmacist or the pharmacy manager can hand medicine over. Check the patient's ID matches the name above.</p>
     </form>}
   </section>;
 }

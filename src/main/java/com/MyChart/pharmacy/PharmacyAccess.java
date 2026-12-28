@@ -25,9 +25,12 @@ public class PharmacyAccess {
         return check(pharmacyId, List.of(OrganizationRole.PHARMACIST, OrganizationRole.ADMIN));
     }
 
-    /** Only a pharmacist hands medicine over. */
+    /**
+     * Only a pharmacist hands medicine over: the pharmacy's pharmacists and its manager, who is the pharmacist in
+     * charge of the store (EFDA licenses a pharmacy with a responsible pharmacist).
+     */
     public boolean isPharmacistAt(UUID pharmacyId) {
-        return check(pharmacyId, List.of(OrganizationRole.PHARMACIST));
+        return check(pharmacyId, List.of(OrganizationRole.PHARMACIST, OrganizationRole.ADMIN));
     }
 
     private boolean check(UUID pharmacyId, List<OrganizationRole> roles) {

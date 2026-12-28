@@ -195,9 +195,9 @@ export function Onboarding() {
   }
   if (staff !== null) {
     return <AcceptInvitation busy={busy} error={error} onAccept={(email, password) => void joinStaff(email, password)}
-      onCancel={() => { setStaff(null); clearMessages(); }} title="Join your hospital's staff"
+      onCancel={() => { setStaff(null); clearMessages(); }} title="Join your team on MyChart"
       signedInAs={session?.email} onSignOut={() => void signOutForInvitation()}
-      intro="You've been invited to work in MyChart for a hospital or clinic. Enter the email address the invitation was sent to and choose a password of at least 12 characters. If you already have a MyChart staff account, enter its password." />;
+      intro="You've been invited to work in MyChart for a hospital, clinic or pharmacy. Enter the email address the invitation was sent to and choose a password of at least 12 characters. If you already have a MyChart staff account, enter its password." />;
   }
   if (reset !== null) {
     return <ResetPassword busy={busy} error={error} onReset={(password) => void choosePassword(password)}
