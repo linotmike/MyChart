@@ -107,9 +107,12 @@ public class StaffInvitationService {
             return invitations.saveAndFlush(new OrganizationInvitation(organization, to, request.role(),
                     InvitationTokens.hash(token), by, now.plus(VALIDITY)));
         }));
-        String organizationName = transactions.execute(status -> organizations.findById(organizationId).orElseThrow().getName());
+        Organization invitedTo = transactions.execute(status -> organizations.findById(organizationId).orElseThrow());
+        String organizationName = invitedTo.getName();
+        String roleName = invitedTo.getKind() == com.MyChart.organizations.OrganizationKind.PHARMACY && request.role() == OrganizationRole.ADMIN
+                ? "the pharmacy manager" : ROLE_NAMES.get(request.role());
         try {
-            email.sendStaffInvitation(to, token, created.getExpiresAt(), organizationName, ROLE_NAMES.get(request.role()));
+            email.sendStaffInvitation(to, token, created.getExpiresAt(), organizationName, roleName);
         } catch (MailException failure) {
             transactions.executeWithoutResult(status -> invitations.findById(created.getId()).orElseThrow().revoke(Instant.now()));
             logger.warn("Staff invitation email failed; invitation {} revoked", created.getId());

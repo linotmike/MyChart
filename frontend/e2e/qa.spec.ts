@@ -1538,4 +1538,42 @@ test.describe('QA: pharmacy', () => {
     expect(saved?.registerId).toBe(`QA-PH-${RUN}`);
     await admin.dispose();
   });
+
+  test('P3 the pharmacy manager is the store login and invites its own pharmacists', async ({ page }) => {
+    const store = `QA Store Pharmacy ${RUN}`;
+    const managerEmail = email('pharmacy.manager');
+    const admin = await Session.login(ADMIN.email, ADMIN.password);
+    await admin.json(admin.post('/api/v1/admin/facilities', { name: store, type: 'PHARMACY', ownership: 'PRIVATE',
+      region: 'Addis Ababa', city: 'Addis Ababa', licenseNumber: `EFDA-S-${RUN}` }), 201);
+    await admin.dispose();
+
+    await signIn(page, ADMIN.email, ADMIN.password);
+    await page.locator('.shortcut-inner').getByText('Organizations').click();
+    await page.getByTestId('organization-row').filter({ hasText: store }).getByRole('button', { name: 'Open' }).click();
+    const invite = page.getByTestId('invite-staff');
+    // A pharmacy offers only its own roles, starting with the manager.
+    await expect(invite.locator('#inv-role option')).toHaveText(['Pharmacy manager', 'Pharmacist']);
+    await expect(invite.locator('#inv-role')).toHaveValue('ADMIN');
+    const before = Date.now() - 1000;
+    await invite.locator('#inv-email').fill(managerEmail);
+    await invite.getByRole('button', { name: 'Send invitation' }).click();
+    await expect(page.getByTestId('pending-invitation').filter({ hasText: managerEmail })).toContainText('Pharmacy manager');
+    await signOut(page);
+
+    await page.goto(`/#staff=${await emailToken(managerEmail, 'staff', before)}`);
+    await page.locator('#invite-email').fill(managerEmail);
+    await page.locator('#invite-password').fill(PASSWORD);
+    await page.locator('#invite-confirm').fill(PASSWORD);
+    await page.getByRole('button', { name: 'Accept invitation' }).click();
+    await expect(page.getByTestId('pharmacy-workspace')).toContainText(store);
+
+    // The manager invites a pharmacist from their own Organization page.
+    await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Organization' }).click();
+    const own = page.getByTestId('invite-staff');
+    await expect(own.locator('#inv-role')).toHaveValue('PHARMACIST');
+    await own.locator('#inv-email').fill(email('store.pharmacist'));
+    await own.getByRole('button', { name: 'Send invitation' }).click();
+    await expect(page.locator('.toast')).toContainText('Invitation sent');
+    await expect(page.getByTestId('pending-invitation').filter({ hasText: email('store.pharmacist') })).toContainText('Pharmacist');
+  });
 });

@@ -175,10 +175,11 @@ function FacilityDetail({ facility, notify, back }: { facility: Facility; notify
           <button className="button" disabled={busy}>Save</button>
         </div>
       </form>
-      <h3>Pharmacists</h3>
-      <p>Invite them from <strong>Organizations</strong> → <strong>{organizationName ?? 'this pharmacy'}</strong> →
-        <strong> Invite someone by email</strong>, with the role <strong>Pharmacist</strong>. Only pharmacists can hand
-        medicine over. A pharmacist sees the prescriptions sent here, never patients' health records.</p>
+      <h3>The pharmacy's login</h3>
+      <p>Open <strong>Organizations</strong> → <strong>{organizationName ?? 'this pharmacy'}</strong> → <strong>Invite someone
+        by email</strong> and invite the <strong>Pharmacy manager</strong>, the pharmacist in charge. That is the store's
+        login: it sees the prescriptions sent here and invites its own pharmacists from its Organization page. Pharmacy
+        staff never see patients' health records.</p>
     </section> : <>
     <section className="card" data-testid="record-system"><h2>Facility-wide record defaults</h2>
       <p className="muted">Workflow overrides below take precedence. Changing these defaults does not clear saved overrides.</p>

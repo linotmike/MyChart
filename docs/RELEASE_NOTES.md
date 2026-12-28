@@ -2,6 +2,12 @@
 
 ## 1.1 (in progress)
 
+- **A pharmacy is a store with its own login.** For a pharmacy, the roles are **Pharmacy manager** (the pharmacist in
+  charge) and **Pharmacist**. The platform administrator invites the manager. The manager's login sees the
+  pharmacy's prescriptions, can hand medicine over, and invites the store's pharmacists from its own Organization
+  page. Hospitals no longer see the Pharmacist role, and pharmacies don't see hospital roles. Invitations no longer
+  say "hospital".
+
 - **Electronic prescriptions to pharmacies.** A pharmacy (a facility of type Pharmacy with its EFDA licence number on
   file) invites its staff as **Pharmacists**. Patients choose their pharmacy on **Medications**, and patients or their
   care team send an active medication there. Each prescription gets a unique serial number (`RX-YYYY-NNNNNN`).

@@ -18,8 +18,15 @@ const ROLES: { id: OrganizationRole; label: string; help: string }[] = [
   { id: 'BILLING', label: 'Billing', help: 'Manages institutional bills for patients already accessible' },
   { id: 'PHARMACIST', label: 'Pharmacist', help: 'At a pharmacy: receives prescriptions sent there, prices them and hands medicine over' },
 ];
+/** A pharmacy is a store: its manager (the pharmacist in charge) and its pharmacists. */
+const PHARMACY_ROLES: { id: OrganizationRole; label: string; help: string }[] = [
+  { id: 'ADMIN', label: 'Pharmacy manager', help: 'The pharmacist in charge: invites pharmacists and does everything a pharmacist does' },
+  { id: 'PHARMACIST', label: 'Pharmacist', help: 'Receives prescriptions sent here, prices them and hands medicine over' },
+];
+const rolesFor = (kind?: OrganizationKind) => kind === 'PHARMACY' ? PHARMACY_ROLES : ROLES.filter((r) => r.id !== 'PHARMACIST');
 const kindLabel = (kind: OrganizationKind) => KINDS.find((k) => k.id === kind)?.label ?? kind;
-const roleLabel = (role: OrganizationRole) => ROLES.find((r) => r.id === role)?.label ?? role;
+const roleLabel = (role: OrganizationRole, kind?: OrganizationKind) =>
+  [...rolesFor(kind), ...ROLES].find((r) => r.id === role)?.label ?? role;
 
 /** Platform administrators: every organization, create one, and assign facilities to it. */
 export function AdminOrganizations({ notify }: { notify: (text: string) => void }) {
@@ -185,9 +192,10 @@ function OrganizationPanel({ organizationId, platformAdmin, notify, back }: {
 
     <section className="card"><h2>Members</h2>
       <p className="muted">People with a MyChart doctor or staff account. Membership does not open any patient record:
-        that still depends on each patient's care team. Front desk staff see the patients registered here: their details, visits
-        here and bills, never their health records.</p>
-      {members.length === 0 ? <p className="muted">No members yet. Add an administrator first.</p>
+        that still depends on each patient's care team. {detail.kind === 'PHARMACY'
+          ? 'Pharmacy staff see only the prescriptions sent here, never patients\' health records.'
+          : 'Front desk staff see the patients registered here: their details, visits here and bills, never their health records.'}</p>
+      {members.length === 0 ? <p className="muted">No members yet. {detail.kind === 'PHARMACY' ? 'Invite the pharmacy manager first.' : 'Add an administrator first.'}</p>
         : <ul className="rows">{members.map((m) => <li key={m.id} data-testid="organization-member">
           <span><strong>{m.name ?? m.email}</strong><span className="muted">{m.name ? `${m.email} · ` : ''}
             {m.accountRole === 'PROVIDER' ? 'Doctor' : 'Staff'}{m.accountEnabled ? '' : ' · Account disabled'}</span></span>
@@ -195,8 +203,9 @@ function OrganizationPanel({ organizationId, platformAdmin, notify, back }: {
             <label className="sr-only" htmlFor={`role-${m.id}`}>Role for {m.email}</label>
             <select id={`role-${m.id}`} value={m.role} disabled={busy}
               onChange={(event) => void run(() => organizationApi.changeRole(organizationId, m.id, event.target.value as OrganizationRole),
-                `${m.email} is now ${roleLabel(event.target.value as OrganizationRole).toLowerCase()}.`)}>
-              {ROLES.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}</select>
+                `${m.email} is now ${roleLabel(event.target.value as OrganizationRole, detail.kind).toLowerCase()}.`)}>
+              {rolesFor(detail.kind).concat(rolesFor(detail.kind).some((r) => r.id === m.role) ? [] : ROLES.filter((r) => r.id === m.role))
+                .map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}</select>
             <ConfirmButton disabled={busy} label="Remove" confirmLabel="Remove"
               question={`Remove ${m.email} from ${detail.name}?`}
               onConfirm={() => void run(() => organizationApi.removeMember(organizationId, m.id), `${m.email} removed.`)} />
@@ -208,12 +217,15 @@ function OrganizationPanel({ organizationId, platformAdmin, notify, back }: {
         <div className="two-col"><div><label htmlFor="inv-email">Email</label>
           <input id="inv-email" name="email" type="email" required maxLength={254} disabled={busy} /></div>
           <div><label htmlFor="inv-role">Role</label>
-            <select id="inv-role" name="role" disabled={busy} defaultValue="FRONT_DESK">
-              {ROLES.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}</select></div></div>
+            <select id="inv-role" name="role" disabled={busy} key={detail.kind}
+              defaultValue={detail.kind === 'PHARMACY' ? (members.some((m) => m.role === 'ADMIN') ? 'PHARMACIST' : 'ADMIN') : 'FRONT_DESK'}>
+              {rolesFor(detail.kind).map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}</select></div></div>
+        {detail.kind === 'PHARMACY' && <p className="hint">Start with the <strong>Pharmacy manager</strong>, the store's own login.
+          They can then invite their pharmacists from their own Organization page.</p>}
         <div className="actions"><button className="button primary" disabled={busy}>Send invitation</button></div>
       </form>
       {pending.length > 0 && <><h3>Waiting to accept</h3><ul className="rows">{pending.map((i) => <li key={i.id} data-testid="pending-invitation">
-        <span><strong>{i.email}</strong><span className="muted">{roleLabel(i.role)} · link expires {new Date(i.expiresAt).toLocaleString()}</span></span>
+        <span><strong>{i.email}</strong><span className="muted">{roleLabel(i.role, detail.kind)} · link expires {new Date(i.expiresAt).toLocaleString()}</span></span>
         <span className="row-end"><ConfirmButton disabled={busy} label="Cancel invitation" confirmLabel="Cancel it"
           question={`Cancel the invitation to ${i.email}?`}
           onConfirm={() => void run(() => staffInvitationApi.revoke(organizationId, i.id), 'Invitation cancelled.')} /></span>
@@ -224,7 +236,7 @@ function OrganizationPanel({ organizationId, platformAdmin, notify, back }: {
           <input id="mem-email" name="email" type="email" required maxLength={254} disabled={busy} /></div>
           <div><label htmlFor="mem-role">Role</label>
             <select id="mem-role" name="role" disabled={busy} defaultValue={members.length === 0 ? 'ADMIN' : 'CLINICIAN'}>
-              {ROLES.map((r) => <option key={r.id} value={r.id}>{r.label}{r.help ? ` (${r.help.toLowerCase()})` : ''}</option>)}</select></div></div>
+              {rolesFor(detail.kind).map((r) => <option key={r.id} value={r.id}>{r.label}{r.help ? ` (${r.help.toLowerCase()})` : ''}</option>)}</select></div></div>
         <div className="actions"><button className="button primary" disabled={busy}>Add member</button></div>
       </form>
     </section>
