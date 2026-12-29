@@ -63,8 +63,12 @@ sudo bash deploy/staging.sh init
 
 `init` prompts for the domain, your two different administrator emails, and four
 different passwords: each person's MyChart password and browser-gate password.
-Use 24-64 printable ASCII characters, without spaces, single quotes or
-backslashes. Passwords are entered without terminal echo; gate passwords go to
+Private synthetic staging has no password-length minimum: use nonempty passwords
+of up to 64 printable ASCII characters, without spaces, single quotes or
+backslashes. Strong passwords remain recommended because the site is internet-facing.
+This exception applies only to first-start founder passwords and the browser gate;
+production/local bootstrap, signup and password-reset rules are unchanged.
+Passwords are entered without terminal echo; gate passwords go to
 Caddy through stdin, not command arguments. Save them in your password manager.
 The helper generates separate database passwords and the encryption key, and
 creates a private `.env` without overwriting an existing one. Outer usernames
@@ -151,8 +155,9 @@ Fill `.env` privately:
   start**, with a different email/password. Clear all four values after both
   founders enroll MFA. Existing deployments cannot use bootstrap to add accounts.
 - Set two **distinct** outer-gate usernames, `MYCHART_STAGING_OWNER_USER` and
-  `MYCHART_STAGING_COFOUNDER_USER`. Choose separate random passwords (at least
-  24 characters), different from MyChart passwords. Generate each bcrypt hash
+  `MYCHART_STAGING_COFOUNDER_USER`. Choose separate nonempty passwords,
+  different from MyChart passwords; long random passwords are recommended.
+  Generate each bcrypt hash
   interactively, without putting its password in command arguments:
 
   ```bash

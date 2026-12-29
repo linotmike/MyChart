@@ -38,11 +38,11 @@ email_pattern='^[A-Za-z0-9._%+-]+@([A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-
 
 password_prompt() {
   local name="$1" label="$2" value repeated
-  read -r -s -p "$label (24-64 printable ASCII characters): " value
+  read -r -s -p "$label (nonempty, up to 64 printable ASCII characters): " value
   printf '\n'
-  [[ ${#value} -ge 24 && ${#value} -le 64 && "$value" =~ ^[[:graph:]]+$ \
+  [[ -n "$value" && ${#value} -le 64 && "$value" =~ ^[[:graph:]]+$ \
       && "$value" != *"'"* && "$value" != *'\'* ]] \
-    || die "Use 24-64 printable ASCII characters, without spaces, single quotes or backslashes."
+    || die "Use a nonempty password of up to 64 printable ASCII characters, without spaces, single quotes or backslashes."
   read -r -s -p "Repeat $label: " repeated
   printf '\n'
   [[ "$value" == "$repeated" ]] || die "Passwords did not match."
@@ -51,6 +51,7 @@ password_prompt() {
 
 initialize() {
   [[ ! -e "$env_file" ]] || die ".env already exists; edit it privately instead of running init again."
+  printf '%s\n' 'Warning: private synthetic staging permits short passwords. Strong passwords are still recommended for this internet-facing site.'
   local domain owner_email cofounder_email owner_password cofounder_password owner_gate cofounder_gate
   local owner_hash cofounder_hash key db_super db_owner db_app
   read -r -p 'Public staging DNS name (no https:// or port): ' domain
