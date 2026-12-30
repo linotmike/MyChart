@@ -2,6 +2,17 @@
 
 ## 1.1 (in progress)
 
+- **Hospital console: payments, reports and the end-of-day cash count.** Two new tabs. **Payments** lists every
+  payment in a period (today, yesterday, last 7 days, this month, last month or chosen dates), filtered by cash, card
+  or online and by who took it, with totals, a by-cashier table, refunds shown apart, and each cashier's end-of-day
+  cash count with any difference and their note. **Reports** shows, for a period, check-ins, patients seen, those who
+  left without being seen, average wait, new patients, amounts billed and collected, the busiest hours of the day,
+  each department, and a day-by-day table. Both download as a CSV file that opens in Excel (Amharic names included;
+  cells that start with = are not run as formulas). At the front desk, **Payments today** has **Close my cash**: the
+  cashier counts the drawer, MyChart shows the cash it expected from their payments, and a difference needs a note.
+  Cash taken after closing is flagged to the administrator. Viewing and downloading are recorded in the access log.
+- Fixes: queue numbers in the doctor's waiting room were squeezed into a thin bar; amounts in the console's tiles
+  broke across two lines; "1 administrators"; the walk-in visit list now comes before the booking form.
 - **Hospital console.** A hospital's administrators get a **Hospital** section (clinics and health groups keep the
   name *Organization*) with four tabs. **Overview** shows today at a glance and refreshes every 30 seconds: who's
   waiting, with a doctor, seen or left, the average and longest wait, new registrations, money collected by cash,
