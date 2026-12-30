@@ -539,8 +539,8 @@
 .portal .kpi { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 2px; }
 .portal .kpi.strong { background: var(--brand-tint); border-color: var(--brand); }
 .portal .kpi-label { color: var(--muted); font-size: .9rem; }
-.portal .kpi { min-width: 0; }
-.portal .kpi-value { font-size: 1.6rem; font-weight: 700; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.portal .kpi { min-width: 0; container-type: inline-size; }
+.portal .kpi-value { font-size: clamp(1rem, 11.5cqi, 1.6rem); font-weight: 700; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .portal .kpi .muted { font-size: .85rem; }
 .portal .console-alerts { list-style: none; padding: 0; margin: 8px 0 12px; display: grid; gap: 6px; }
 .portal .console-alert { padding: 10px 14px; border-radius: 10px; background: var(--brand-tint); }
@@ -560,11 +560,10 @@
 
 @media (max-width: 560px) {
   .portal .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .portal .kpi-value { font-size: 1.15rem; }
 }
 /* A queue number keeps its size inside a list row, and the name beside it starts right after it. */
-.portal .rows li > .queue-badge { min-width: 44px; }
-.portal .rows li > .queue-badge + span { flex: 1; min-width: 0; }
+.portal .rows li > span.queue-badge { min-width: 44px; padding: 0 8px; }
+.portal .rows li > span.queue-badge + span { flex: 1; min-width: 0; }
 .portal .card > h3 { margin: 18px 0 6px; }
 /* A row of filters: fields side by side, wrapping on a phone. */
 .portal .toolbar { display: flex; flex-wrap: wrap; gap: 10px 12px; align-items: flex-end; margin-bottom: 14px; }
@@ -578,3 +577,4 @@
 .portal .hours { display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); gap: 3px; align-items: end; height: 120px; margin-top: 8px; }
 .portal .hours span { background: var(--brand); border-radius: 3px 3px 0 0; min-height: 2px; }
 .portal .hours-axis { display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); gap: 3px; font-size: 11px; color: var(--muted); text-align: center; }
+.portal .console-table td.nowrap { white-space: nowrap; }

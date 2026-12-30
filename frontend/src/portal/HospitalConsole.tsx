@@ -328,7 +328,7 @@ function Payments({ organizationId }: { organizationId: string }) {
           : <div className="table-scroll"><table className="console-table">
             <thead><tr><th>Day</th><th>Cashier</th><th className="num">Expected</th><th className="num">Counted</th><th>Difference</th><th>Note</th></tr></thead>
             <tbody>{data.closes.map((c) => <tr key={c.id} data-testid="cash-close-row">
-              <td>{dateOnly(c.date)}<span className="muted block">closed {time(c.closedAt)}</span></td><td>{c.cashier}</td>
+              <td className="nowrap">{dateOnly(c.date)}<span className="muted block">closed {time(c.closedAt)}</span></td><td>{c.cashier}</td>
               <td className="num">{money(c.expectedEtb)}<span className="muted block">{count(c.cashPayments, 'payment')}</span></td>
               <td className="num">{money(c.countedEtb)}</td>
               <td>{c.differenceEtb === 0 ? 'Matches' : <span className="warn-text">{signed(c.differenceEtb)}</span>}
@@ -340,7 +340,8 @@ function Payments({ organizationId }: { organizationId: string }) {
         : <section className="card list-card"><div className="table-scroll"><table className="console-table">
           <thead><tr><th>{oneDay ? 'Time' : 'When'}</th><th>Receipt</th><th>Patient</th><th>For</th><th className="num">Amount</th><th>Paid by</th><th>Taken by</th></tr></thead>
           <tbody>{data.rows.map((r, i) => <tr key={`${r.receipt}-${i}`} data-testid="payment-row">
-            <td>{oneDay ? time(r.at) : `${shortDate(r.at)} ${time(r.at)}`}</td><td>{r.receipt ?? '–'}</td><td>{r.patientName}</td>
+            <td className="nowrap">{oneDay ? time(r.at) : <>{shortDate(r.at)}<span className="muted block">{time(r.at)}</span></>}</td>
+            <td className="nowrap">{r.receipt ?? '–'}</td><td>{r.patientName}</td>
             <td>{r.description}</td>
             <td className="num">{r.status === 'REFUNDED' ? <span className="struck">{money(r.amountEtb)}</span> : money(r.amountEtb)}
               {r.status === 'REFUNDED' && <span className="warn-text block">Refunded</span>}</td>
