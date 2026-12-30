@@ -83,7 +83,7 @@ export function AdminOrganizations({ notify }: { notify: (text: string) => void 
 }
 
 /** Doctors and staff who administer one or more organizations. */
-export function MyOrganization({ memberships, notify }: { memberships: Membership[]; notify: (text: string) => void }) {
+export function MyOrganization({ memberships, notify, me }: { memberships: Membership[]; notify: (text: string) => void; me?: string }) {
   const administered = memberships.filter((m) => m.role === 'ADMIN');
   const [chosen, setChosen] = useState(administered[0]?.organizationId ?? null);
   if (!chosen) return <EmptyCard icon="users" title="No organization" text="You are not an administrator of an organization." />;
@@ -91,11 +91,12 @@ export function MyOrganization({ memberships, notify }: { memberships: Membershi
     {administered.length > 1 && <div className="form inline-form"><label htmlFor="org-pick">Organization</label>
       <select id="org-pick" value={chosen} onChange={(event) => setChosen(event.target.value)}>
         {administered.map((m) => <option key={m.organizationId} value={m.organizationId}>{m.organizationName}</option>)}</select></div>}
-    <OrganizationPanel key={chosen} organizationId={chosen} platformAdmin={false} notify={notify} />
+    <OrganizationPanel key={chosen} organizationId={chosen} platformAdmin={false} notify={notify} me={me} />
   </div>;
 }
 
-function OrganizationPanel({ organizationId, platformAdmin, notify, back }: {
+function OrganizationPanel({ organizationId, platformAdmin, notify, back, me }: {
+  me?: string;
   organizationId: string; platformAdmin: boolean; notify: (text: string) => void; back?: () => void;
 }) {
   const [detail, setDetail] = useState<OrganizationDetail | null>(null);
@@ -256,21 +257,38 @@ function OrganizationPanel({ organizationId, platformAdmin, notify, back }: {
           ? 'Pharmacy staff see only the prescriptions sent here, never patients\' health records.'
           : 'Front desk staff see the patients registered here: their details, visits here and bills, never their health records.'}</p>
       {members.length === 0 ? <p className="muted">No members yet. {detail.kind === 'PHARMACY' ? 'Invite the pharmacy manager first.' : 'Add an administrator first.'}</p>
-        : <ul className="rows">{members.map((m) => <li key={m.id} data-testid="organization-member">
-          <span><strong>{m.name ?? m.email}</strong><span className="muted">{m.name ? `${m.email} · ` : ''}
-            {m.accountRole === 'PROVIDER' ? 'Doctor' : 'Staff'}{m.accountEnabled ? '' : ' · Account disabled'}</span></span>
-          <span className="row-end">
-            <label className="sr-only" htmlFor={`role-${m.id}`}>Role for {m.email}</label>
-            <select id={`role-${m.id}`} value={m.role} disabled={busy}
-              onChange={(event) => void run(() => organizationApi.changeRole(organizationId, m.id, event.target.value as OrganizationRole),
-                `${m.email} is now ${roleLabel(event.target.value as OrganizationRole, detail.kind).toLowerCase()}.`)}>
-              {rolesFor(detail.kind).concat(rolesFor(detail.kind).some((r) => r.id === m.role) ? [] : ROLES.filter((r) => r.id === m.role))
-                .map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}</select>
-            <ConfirmButton disabled={busy} label="Remove" confirmLabel="Remove"
-              question={`Remove ${m.email} from ${detail.name}?`}
-              onConfirm={() => void run(() => organizationApi.removeMember(organizationId, m.id), `${m.email} removed.`)} />
+        : <ul className="rows">{members.map((m) => {
+          const yourself = !!me && m.email.toLowerCase() === me.toLowerCase();
+          const doctor = m.accountRole === 'PROVIDER';
+          const choices = doctor
+            ? [{ id: 'CLINICIAN' as OrganizationRole, label: 'Doctor' }, { id: 'ADMIN' as OrganizationRole, label: 'Doctor · Administrator' }]
+            : rolesFor(detail.kind).filter((r) => r.id !== 'CLINICIAN' || m.role === 'CLINICIAN');
+          const label = (role: OrganizationRole) => choices.find((c) => c.id === role)?.label ?? roleLabel(role, detail.kind);
+          return <li key={m.id} data-testid="organization-member">
+          <span><strong>{m.name ?? m.email}{yourself && <span className="chip">You</span>}</strong>
+            <span className="muted">{m.name ? `${m.email} · ` : ''}{doctor ? 'Doctor' : 'Staff'}{m.accountEnabled ? '' : ' · Account disabled'}</span></span>
+          <span className="row-end member-actions">
+            {yourself ? <span className="role-pill" data-testid="own-role">{label(m.role)}</span> : <>
+              <label className="sr-only" htmlFor={`role-${m.id}`}>Role for {m.email}</label>
+              <select id={`role-${m.id}`} className="role-select" value={m.role} disabled={busy}
+                onChange={(event) => {
+                  const next = event.target.value as OrganizationRole;
+                  const who = m.name ?? m.email;
+                  if (!window.confirm(`Make ${who} ${label(next).toLowerCase()} instead of ${label(m.role).toLowerCase()}?`)) {
+                    event.target.value = m.role;
+                    return;
+                  }
+                  void run(() => organizationApi.changeRole(organizationId, m.id, next), `${who} is now ${label(next).toLowerCase()}.`);
+                }}>
+                {choices.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}</select>
+              <ConfirmButton disabled={busy} label="Remove" confirmLabel="Remove"
+                question={doctor ? `Remove ${m.name ?? m.email} from ${detail.name}? They stop working here; their patients stay with them.`
+                  : `Remove ${m.email} from ${detail.name}?`}
+                onConfirm={() => void run(() => organizationApi.removeMember(organizationId, m.id), `${m.name ?? m.email} removed.`)} />
+            </>}
           </span>
-        </li>)}</ul>}
+                </li>;
+        })}</ul>}
       <form className="form" onSubmit={(event) => void invite(event)} data-testid="invite-staff">
         <h3>Invite someone by email</h3>
         <p className="muted">They get a link to set up a MyChart staff account, or to join with the account they already have.</p>

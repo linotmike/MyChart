@@ -1459,6 +1459,31 @@ test.describe('QA: front desk', () => {
     await desk.dispose();
   });
 
+  test('F5 a hospital administrator cannot remove or change their own membership', async ({ page }) => {
+    const hospital = `QA Front Desk Hospital ${RUN}`;
+    const adminEmail = email('hospital.admin');
+    const admin = await Session.login(ADMIN.email, ADMIN.password);
+    const orgs = await admin.json<{ id: string; name: string }[]>(admin.get('/api/v1/admin/organizations'));
+    const org = orgs.find((o) => o.name === hospital)!;
+    const before = Date.now() - 1000;
+    await admin.json(admin.post(`/api/v1/organizations/${org.id}/invitations`, { email: adminEmail, role: 'ADMIN' }), 201);
+    const visitor = await Session.anonymous();
+    expect(await status(visitor.post('/api/v1/staff-invitations/accept', {
+      token: await emailToken(adminEmail, 'staff', before), email: adminEmail, password: PASSWORD }))).toBe(204);
+    await admin.dispose(); await visitor.dispose();
+
+    await signIn(page, adminEmail);
+    await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Organization' }).click();
+    const own = page.getByTestId('organization-member').filter({ hasText: adminEmail });
+    await expect(own).toContainText('You');
+    await expect(own.getByTestId('own-role')).toHaveText('Administrator');
+    await expect(own.locator('select')).toHaveCount(0);
+    await expect(own.getByRole('button', { name: 'Remove' })).toHaveCount(0);
+    // A doctor here is shown as a doctor, with doctor choices only.
+    const doctor = page.getByTestId('organization-member').filter({ hasText: 'Doctor' }).first();
+    await expect(doctor.locator('select.role-select option')).toHaveText(['Doctor', 'Doctor · Administrator']);
+  });
+
   test('F2 the front desk fits a phone screen', async ({ browser }) => {
     const context = await browser.newContext({ viewport: { width: 360, height: 780 }, timezoneId: 'Africa/Addis_Ababa' });
     const page = await context.newPage();

@@ -502,3 +502,17 @@
 .portal .rx-pay { display: block; margin-top: 4px; font-weight: 600; color: #8a5a00; }
 .portal .rx-paid { display: block; margin-top: 4px; font-weight: 600; color: #1a7f37; }
 .portal .header-who { min-width: 0; max-width: 40vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Organization members: roles as clear pills and full-size dropdowns */
+.portal .member-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.portal select.role-select {
+  min-width: 190px; min-height: 40px; padding: 8px 36px 8px 12px; border: 1px solid var(--line); border-radius: 8px;
+  background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23215a63' stroke-width='2'/%3E%3C/svg%3E") no-repeat right 12px center;
+  appearance: none; -webkit-appearance: none; font: inherit; font-size: 15px; color: inherit; cursor: pointer;
+}
+.portal select.role-select:hover { border-color: var(--brand); }
+.portal select.role-select:focus-visible { outline: 3px solid var(--brand-tint); border-color: var(--brand); }
+.portal .role-pill { display: inline-block; padding: 7px 14px; border-radius: 999px; background: var(--brand-tint);
+  color: var(--brand); font-weight: 600; font-size: 14px; }
+.portal .chip { display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 999px; background: var(--brand);
+  color: #fff; font-size: 12px; font-weight: 600; vertical-align: middle; }
