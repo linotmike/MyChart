@@ -1,0 +1,45 @@
+databaseChangeLog:
+  - changeSet:
+      id: 75-walk-in-queue
+      author: mychart
+      comment: >
+        The day's walk-in queue at a facility. The front desk checks a registered patient in with a department and,
+        optionally, a doctor; the patient gets the next number for that facility and day. A doctor who works there
+        calls them in and finishes the visit. An appointment checked in this way is linked and completed with it.
+      changes:
+        - createTable:
+            tableName: queue_entries
+            columns:
+              - column: { name: id, type: UUID, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: organization_id, type: UUID, constraints: { nullable: false, foreignKeyName: fk_queue_organization, references: organizations(id) } }
+              - column: { name: facility_id, type: UUID, constraints: { nullable: false, foreignKeyName: fk_queue_facility, references: facilities(id) } }
+              - column: { name: patient_id, type: UUID, constraints: { nullable: false, foreignKeyName: fk_queue_patient, references: patients(id) } }
+              - column: { name: queue_date, type: DATE, constraints: { nullable: false } }
+              - column: { name: queue_number, type: INT, constraints: { nullable: false } }
+              - column: { name: department, type: VARCHAR(30), constraints: { nullable: false } }
+              - column: { name: reason, type: VARCHAR(200) }
+              - column: { name: requested_provider_id, type: UUID, constraints: { foreignKeyName: fk_queue_requested_provider, references: providers(id) } }
+              - column: { name: provider_id, type: UUID, constraints: { foreignKeyName: fk_queue_provider, references: providers(id) } }
+              - column: { name: appointment_id, type: UUID, constraints: { foreignKeyName: fk_queue_appointment, references: appointments(id) } }
+              - column: { name: status, type: VARCHAR(20), constraints: { nullable: false } }
+              - column: { name: open_patient_key, type: VARCHAR(80) }
+              - column: { name: checked_in_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+              - column: { name: checked_in_by_account_id, type: UUID, constraints: { nullable: false } }
+              - column: { name: called_at, type: TIMESTAMP WITH TIME ZONE }
+              - column: { name: finished_at, type: TIMESTAMP WITH TIME ZONE }
+              - column: { name: version, type: BIGINT, defaultValueNumeric: 0, constraints: { nullable: false } }
+        - addUniqueConstraint:
+            tableName: queue_entries
+            columnNames: facility_id, queue_date, queue_number
+            constraintName: uk_queue_number
+        - addUniqueConstraint:
+            tableName: queue_entries
+            columnNames: open_patient_key
+            constraintName: uk_queue_open_patient
+        - createIndex:
+            tableName: queue_entries
+            indexName: idx_queue_day
+            columns:
+              - column: { name: facility_id }
+              - column: { name: queue_date }
+              - column: { name: status }

@@ -96,6 +96,7 @@ public class SecurityConfig {
                             .requestMatchers(HttpMethod.POST, "/api/v1/staff-invitations/accept").permitAll()
                             .requestMatchers("/api/v1/front-desk/**").hasAnyRole("PROVIDER", "STAFF")
                             .requestMatchers("/api/v1/pharmacy/**").hasAnyRole("PROVIDER", "STAFF")
+                            .requestMatchers("/api/v1/queue", "/api/v1/queue/**").hasRole("PROVIDER")
                             .requestMatchers(HttpMethod.GET, "/api/v1/pharmacies").hasAnyRole("PATIENT", "PROVIDER", "STAFF")
                             .requestMatchers(HttpMethod.POST, "/api/v1/payments/webhook").permitAll()
                             .requestMatchers("/api/v1/payments/**").hasAnyRole("PROVIDER", "STAFF", "PATIENT")
