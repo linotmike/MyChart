@@ -2,6 +2,13 @@
 
 ## 1.1 (in progress)
 
+- **Hospitals invite their own doctors.** On the Organization page, **Doctors → Invite a doctor** takes the
+  doctor's name, email, the licence number the hospital checked, and where they work. The doctor gets an email,
+  sets a password and starts working there straight away, with no review by the MyChart team: the hospital vouches
+  for the licence, and MyChart records who vouched. A doctor who had already applied to MyChart accepts with the same
+  email and password, and the hospital's invitation approves them. Doctors without a hospital still apply to MyChart
+  directly. Doctors already in MyChart can still be added by email.
+
 - **Hospitals add their own doctors.** A hospital's or clinic's **Administrator** has a **Doctors** card on the
   Organization page: add an approved MyChart doctor by email to one of its facilities, or remove one. The front desk
   can then book patients with them. Approving a doctor's licence stays with the MyChart team. Inviting the first

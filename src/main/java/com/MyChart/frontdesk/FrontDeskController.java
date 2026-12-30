@@ -85,6 +85,13 @@ public class FrontDeskController {
         return invitations.invite(organizationId, request);
     }
 
+    @PostMapping("/api/v1/organizations/{organizationId}/doctor-invitations")
+    @ResponseStatus(HttpStatus.CREATED)
+    public StaffInvitationService.PendingInvitation inviteDoctor(@PathVariable UUID organizationId,
+                                                                @Valid @RequestBody StaffInvitationService.DoctorInviteRequest request) {
+        return invitations.inviteDoctor(organizationId, request);
+    }
+
     @DeleteMapping("/api/v1/organizations/{organizationId}/invitations/{invitationId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void revoke(@PathVariable UUID organizationId, @PathVariable UUID invitationId) {

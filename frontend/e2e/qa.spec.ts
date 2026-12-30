@@ -1413,6 +1413,7 @@ test.describe('QA: front desk', () => {
     await page.getByTestId('organization-row').filter({ hasText: hospital }).getByRole('button', { name: 'Open' }).click();
     const card = page.getByTestId('organization-doctors');
     await expect(card.getByTestId('organization-doctor')).toHaveCount(1);
+    await card.getByText('Add a doctor who already has a MyChart account').click();
     const add = card.getByTestId('add-doctor');
     await add.locator('#doc-email').fill('someone-not-a-doctor@example.test');
     await add.getByRole('button', { name: 'Add doctor' }).click();
@@ -1426,6 +1427,36 @@ test.describe('QA: front desk', () => {
     const desk = await staff.json<{ doctors: { name: string }[] }>(staff.get(`/api/v1/front-desk/${facility.organizationId}`));
     expect(desk.doctors).toHaveLength(2);
     await staff.dispose();
+  });
+
+  test('F4 the hospital invites a new doctor, who starts working there without MyChart review', async ({ page }) => {
+    const hospital = `QA Front Desk Hospital ${RUN}`;
+    const doctorEmail = email('hospital.doctor');
+    await signIn(page, ADMIN.email, ADMIN.password);
+    await page.locator('.shortcut-inner').getByText('Organizations').click();
+    await page.getByTestId('organization-row').filter({ hasText: hospital }).getByRole('button', { name: 'Open' }).click();
+    const form = page.getByTestId('invite-doctor');
+    const before = Date.now() - 1000;
+    await form.locator('#idoc-name').fill(`Dr. Hiwot QA${RUN} · Pediatrics`);
+    await form.locator('#idoc-email').fill(doctorEmail);
+    await form.locator('#idoc-licence').fill(`MOH-${RUN}`);
+    await form.getByRole('button', { name: 'Invite doctor' }).click();
+    await expect(page.locator('.toast')).toContainText('Invitation sent');
+    await expect(page.getByTestId('pending-doctor').filter({ hasText: doctorEmail })).toContainText(`Dr. Hiwot QA${RUN}`);
+    await signOut(page);
+
+    await page.goto(`/#staff=${await emailToken(doctorEmail, 'staff', before)}`);
+    await page.locator('#invite-email').fill(doctorEmail);
+    await page.locator('#invite-password').fill(PASSWORD);
+    await page.locator('#invite-confirm').fill(PASSWORD);
+    await page.getByRole('button', { name: 'Accept invitation' }).click();
+    // A doctor's workspace, straight away.
+    await expect(page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Schedule' })).toBeVisible();
+    const desk = await Session.login(email('front.desk'));
+    const org = (await desk.json<{ organizationId: string }[]>(desk.get('/api/v1/organizations/mine')))[0];
+    const doctors = await desk.json<{ doctors: { name: string }[] }>(desk.get(`/api/v1/front-desk/${org.organizationId}`));
+    expect(doctors.doctors.map((d) => d.name)).toContain(`Dr. Hiwot QA${RUN} · Pediatrics`);
+    await desk.dispose();
   });
 
   test('F2 the front desk fits a phone screen', async ({ browser }) => {

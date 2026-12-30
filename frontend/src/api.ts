@@ -316,7 +316,7 @@ export const organizationDoctorsApi = {
     await mutate(`/api/v1/organizations/${organization}/doctors/${doctor}?facilityId=${facilityId}`, undefined, undefined, 'DELETE');
   },
 };
-export interface PendingInvitation { id: string; email: string; role: OrganizationRole; sentAt: string | null; expiresAt: string }
+export interface PendingInvitation { id: string; email: string; role: OrganizationRole; sentAt: string | null; expiresAt: string; doctorName?: string | null }
 /** Staff invitations: an organization's administrators invite people to join by email. */
 export const staffInvitationApi = {
   pending: (organization: string, signal: AbortSignal) =>
@@ -325,6 +325,9 @@ export const staffInvitationApi = {
     (await mutate(`/api/v1/organizations/${organization}/invitations`, json({ email, role }), 'application/json')).json() as Promise<PendingInvitation>,
   revoke: async (organization: string, invitation: string): Promise<void> => {
     await mutate(`/api/v1/organizations/${organization}/invitations/${invitation}`, undefined, undefined, 'DELETE');
+  },
+  inviteDoctor: async (organization: string, body: { email: string; displayName: string; licenseNumber: string; facilityId: string }): Promise<void> => {
+    await mutate(`/api/v1/organizations/${organization}/doctor-invitations`, json(body), 'application/json');
   },
   accept: async (token: string, email: string, password: string): Promise<void> => {
     await mutate('/api/v1/staff-invitations/accept', json({ token, email, password }), 'application/json');

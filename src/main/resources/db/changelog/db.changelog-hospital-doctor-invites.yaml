@@ -1,0 +1,15 @@
+databaseChangeLog:
+  - changeSet:
+      id: 74-hospital-doctor-invites
+      author: mychart
+      comment: >
+        A hospital invites its own doctors and vouches for their licence: the invitation records the doctor's name,
+        the licence number the hospital checked and the facility they work at. A pending doctor application can be
+        approved by such an invitation; the reviewer is then the inviting hospital administrator.
+      changes:
+        - addColumn:
+            tableName: organization_invitations
+            columns:
+              - column: { name: display_name, type: VARCHAR(120) }
+              - column: { name: license_number, type: VARCHAR(60) }
+              - column: { name: facility_id, type: UUID, constraints: { foreignKeyName: fk_org_invitation_facility, references: facilities(id) } }
