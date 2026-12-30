@@ -836,10 +836,11 @@ test.describe('QA: screens', () => {
     await page.getByRole('button', { name: 'Add member' }).click();
     const doctorB = page.getByTestId('organization-member').filter({ hasText: DR_B.email });
     await expect(doctorB).toBeVisible();
-    // The only administrator cannot step down.
+    // An administrator can't change or remove their own membership; a doctor admin shows as Doctor · Administrator.
     const self = page.getByTestId('organization-member').filter({ hasText: DR_A.email });
-    await self.locator('select').selectOption('BILLING');
-    await expect(page.getByRole('alert')).toContainText('at least one administrator');
+    await expect(self.getByTestId('own-role')).toHaveText('Doctor · Administrator');
+    await expect(self.locator('select')).toHaveCount(0);
+    await expect(self.getByRole('button', { name: 'Remove' })).toHaveCount(0);
     await doctorB.getByRole('button', { name: 'Remove' }).click();
     await doctorB.getByRole('button', { name: 'Remove' }).click();
     await expect(page.getByTestId('organization-member').filter({ hasText: DR_B.email })).toHaveCount(0);
