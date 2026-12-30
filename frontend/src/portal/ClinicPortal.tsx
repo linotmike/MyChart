@@ -194,7 +194,7 @@ export function ClinicPortal({ session, onSignOut }: { session: Session; onSignO
           notify={notify} back={() => go('patients')} />}
         {page === 'schedule' && (me ? <Schedule key={me.id} provider={me} notify={notify} /> : <EmptyCard icon="visits" title="No schedule" text="You are not linked to a provider yet." />)}
         {page === 'staff' && isProvider && <StaffPage notify={notify} />}
-        {page === 'organization' && administers && <MyOrganization memberships={memberships} notify={notify} />}
+        {page === 'organization' && administers && <MyOrganization memberships={memberships} notify={notify} me={session.email} />}
         {page === 'waiting' && isProvider && <WaitingRoom myId={me?.id ?? null} openChart={openChart} notify={notify} />}
         {page === 'frontdesk' && atFrontDesk && <FrontDesk memberships={memberships} notify={notify} />}
         {page === 'pharmacy' && atPharmacy && <PharmacyWorkspace notify={notify} />}
