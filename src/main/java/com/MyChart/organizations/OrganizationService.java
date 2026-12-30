@@ -54,13 +54,10 @@ public class OrganizationService {
 
     public record MoveRequest(@NotNull UUID organizationId) {}
 
-    private com.MyChart.repositories.ProviderRepository providers;
     private com.MyChart.repositories.ProviderFacilityAffiliationRepository affiliations;
 
     @org.springframework.beans.factory.annotation.Autowired
-    void setDoctorRepositories(com.MyChart.repositories.ProviderRepository providers,
-                               com.MyChart.repositories.ProviderFacilityAffiliationRepository affiliations) {
-        this.providers = providers;
+    void setAffiliations(com.MyChart.repositories.ProviderFacilityAffiliationRepository affiliations) {
         this.affiliations = affiliations;
     }
     private final OrganizationRepository organizations;
