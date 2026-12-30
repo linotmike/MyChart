@@ -57,11 +57,11 @@ run() {
 expect_failure() {
   if run "$@"; then echo "Expected failure: $*" >&2; exit 1; fi
 }
-owner_password="$(printf 'o%.0s' {1..24})"
+owner_password='o'
 cofounder_password="$(printf 'c%.0s' {1..64})"
-owner_gate='synthetic-owner-gate-password'
+owner_gate='g'
 cofounder_gate='synthetic-cofounder-gate-password'
-for invalid in "$(printf 's%.0s' {1..23})" "$(printf 'l%.0s' {1..65})"; do
+for invalid in "" "$(printf 'l%.0s' {1..65})" "invalid password with spaces" "invalid'password" 'invalid\password'; do
   printf '%s\n' test.example.test owner@example.test cofounder@example.test "$invalid" | expect_failure init
   [[ ! -e "$work/deploy/.env" ]]
 done

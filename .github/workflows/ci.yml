@@ -205,7 +205,7 @@ jobs:
       MYCHART_DB_APP_USER: mychart_app
       MYCHART_DB_APP_PASSWORD: ci-synthetic-app-only
       MYCHART_BOOTSTRAP_EMAIL: admin@staging-qa.example.test
-      MYCHART_BOOTSTRAP_PASSWORD: qa-staging-password-only
+      MYCHART_BOOTSTRAP_PASSWORD: ci-admin
       MYCHART_STAGING_OWNER_USER: owner
       MYCHART_STAGING_COFOUNDER_USER: cofounder
       E2E_GATE_OWNER_USER: owner
@@ -264,7 +264,7 @@ jobs:
           E2E_BASE_URL: https://localhost:18443
           E2E_MAILPIT_URL: http://127.0.0.1:18025
           E2E_ADMIN_EMAIL: admin@staging-qa.example.test
-          E2E_ADMIN_PASSWORD: qa-staging-password-only
+          E2E_ADMIN_PASSWORD: ci-admin
         run: |
           npm ci
           npx playwright install --with-deps chromium

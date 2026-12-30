@@ -8,6 +8,7 @@ import com.MyChart.utils.PasswordHasher;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
+import org.springframework.core.env.Environment;
 import org.springframework.security.core.userdetails.User;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
@@ -24,10 +25,12 @@ public class AccountService implements UserDetailsService {
 
     private final AccountRepository accountRepository;
     private final PasswordHasher passwordHasher;
+    private final Environment environment;
 
-    public AccountService(AccountRepository accountRepository, PasswordHasher passwordHasher) {
+    public AccountService(AccountRepository accountRepository, PasswordHasher passwordHasher, Environment environment) {
         this.accountRepository = accountRepository;
         this.passwordHasher = passwordHasher;
+        this.environment = environment;
     }
 
     @Override
@@ -62,8 +65,9 @@ public class AccountService implements UserDetailsService {
     @Transactional
     public void provisionPlatformAdministrator(
             @NotBlank @Email @Size(max = 254) String email,
-            @NotBlank @Size(min = 12) String password
+            @NotBlank String password
     ) {
+        validateBootstrapPassword(password);
         String normalizedEmail = normalizeEmail(email);
         if (accountRepository.findByEmail(normalizedEmail).isPresent()) {
             throw new IllegalStateException("Bootstrap account already exists; remove bootstrap settings");
@@ -82,15 +86,26 @@ public class AccountService implements UserDetailsService {
     @Transactional
     public void provisionPlatformAdministrators(
             @NotBlank @Email @Size(max = 254) String email,
-            @NotBlank @Size(min = 12) String password,
+            @NotBlank String password,
             @NotBlank @Email @Size(max = 254) String cofounderEmail,
-            @NotBlank @Size(min = 12) String cofounderPassword
+            @NotBlank String cofounderPassword
     ) {
+        validateBootstrapPassword(password);
+        validateBootstrapPassword(cofounderPassword);
         String secondEmail = normalizeEmail(cofounderEmail);
         if (normalizeEmail(email).equals(secondEmail)) {
             throw new IllegalStateException("Founder bootstrap emails must be different");
         }
         provisionPlatformAdministrator(email, password);
         accountRepository.save(new Account(secondEmail, passwordHasher.hash(cofounderPassword), AccountRole.PLATFORM_ADMIN));
+    }
+
+    private void validateBootstrapPassword(String password) {
+        if (password == null || password.isBlank() || !PasswordHasher.withinByteLimit(password)) {
+            throw new IllegalArgumentException("Bootstrap password must not be blank or exceed 72 UTF-8 bytes");
+        }
+        if (!environment.matchesProfiles("staging & !prod & !local") && password.length() < 12) {
+            throw new IllegalArgumentException("Bootstrap password must contain at least 12 characters outside private staging");
+        }
     }
 }
