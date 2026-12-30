@@ -344,6 +344,56 @@ export const consoleApi = {
     read<ConsolePatient[]>(`/api/v1/organizations/${organization}/console/patients?q=${encodeURIComponent(q)}`, signal),
 };
 
+export type PaymentChannel = 'COUNTER' | 'ONLINE';
+export interface ConsolePaymentRow {
+  receipt: string | null; at: string; patientId: string; patientName: string; description: string; facility: string | null; amountEtb: number;
+  method: string; channel: PaymentChannel; reference: string | null; receivedBy: string; status: 'PAID' | 'REFUNDED';
+}
+export interface CashCloseRow {
+  id: string; date: string; cashier: string; cashPayments: number; expectedEtb: number; countedEtb: number; differenceEtb: number;
+  note: string | null; closedAt: string; cashPaymentsAfterClose: number; cashAfterCloseEtb: number;
+}
+export interface ConsolePayments {
+  from: string; to: string; totalEtb: number; cashEtb: number; cardEtb: number; onlineEtb: number; refundedEtb: number; count: number;
+  byStaff: { accountId: string; email: string; payments: number; cashEtb: number; cardEtb: number; totalEtb: number }[];
+  rows: ConsolePaymentRow[]; truncated: boolean; closes: CashCloseRow[]; cashiers: { accountId: string; email: string }[];
+}
+export interface ReportDay {
+  date: string | null; checkIns: number; seen: number; left: number; newPatients: number; averageWaitMinutes: number | null;
+  billedEtb: number; collectedEtb: number; cashEtb: number; cardEtb: number; onlineEtb: number;
+}
+export interface ConsoleReport {
+  from: string; to: string; totals: ReportDay; days: ReportDay[]; departments: { department: Department; checkIns: number; seen: number; left: number }[];
+  checkInsByHour: number[];
+}
+export interface PaymentFilter { from: string; to: string; method?: string; staff?: string }
+const paymentQuery = (f: PaymentFilter) => {
+  const q = new URLSearchParams({ from: f.from, to: f.to });
+  if (f.method) q.set('method', f.method);
+  if (f.staff) q.set('staff', f.staff);
+  return q.toString();
+};
+/** The hospital console's money and activity views, with CSV downloads for Excel. */
+export const consoleMoneyApi = {
+  payments: (organization: string, f: PaymentFilter, signal: AbortSignal) =>
+    read<ConsolePayments>(`/api/v1/organizations/${organization}/console/payments?${paymentQuery(f)}`, signal),
+  paymentsCsvUrl: (organization: string, f: PaymentFilter) => `/api/v1/organizations/${organization}/console/payments.csv?${paymentQuery(f)}`,
+  report: (organization: string, from: string, to: string, signal: AbortSignal) =>
+    read<ConsoleReport>(`/api/v1/organizations/${organization}/console/report?from=${from}&to=${to}`, signal),
+  reportCsvUrl: (organization: string, from: string, to: string) => `/api/v1/organizations/${organization}/console/report.csv?from=${from}&to=${to}`,
+};
+export interface CashCloseToday {
+  date: string; cashPayments: number; cashEtb: number;
+  close: { id: string; expectedEtb: number; countedEtb: number; differenceEtb: number; cashPayments: number; note: string | null; closedAt: string } | null;
+}
+/** A cashier's end-of-day cash count. */
+export const cashCloseApi = {
+  today: (organization: string, signal: AbortSignal) => read<CashCloseToday>(`/api/v1/front-desk/${organization}/cash-close`, signal),
+  close: async (organization: string, countedEtb: string, note: string): Promise<void> => {
+    await mutate(`/api/v1/front-desk/${organization}/cash-close`, json({ countedEtb, note }), 'application/json');
+  },
+};
+
 export interface PendingInvitation { id: string; email: string; role: OrganizationRole; sentAt: string | null; expiresAt: string; doctorName?: string | null }
 /** Staff invitations: an organization's administrators invite people to join by email. */
 export const staffInvitationApi = {
