@@ -39,9 +39,14 @@ public class OrganizationDoctorsService {
     private final FacilityRepository facilities;
     private final ProviderRepository providers;
     private final ProviderFacilityAffiliationRepository affiliations;
+    private final OrganizationMemberRepository members;
+    private final com.MyChart.services.ClinicalAccess access;
 
     public OrganizationDoctorsService(OrganizationRepository organizations, FacilityRepository facilities,
-                                      ProviderRepository providers, ProviderFacilityAffiliationRepository affiliations) {
+                                      ProviderRepository providers, ProviderFacilityAffiliationRepository affiliations,
+                                      OrganizationMemberRepository members, com.MyChart.services.ClinicalAccess access) {
+        this.members = members;
+        this.access = access;
         this.organizations = organizations;
         this.facilities = facilities;
         this.providers = providers;
@@ -79,6 +84,11 @@ public class OrganizationDoctorsService {
         var key = new ProviderFacilityAffiliation.Key(doctor.getId(), facility.getId());
         if (affiliations.existsById(key)) throw new ConflictException(doctor.getDisplayName() + " already works at " + facility.getName());
         affiliations.save(new ProviderFacilityAffiliation(doctor.getId(), facility.getId()));
+        // A doctor who works here is on the staff list too, as a doctor.
+        OrganizationMember member = members.findByOrganization_IdAndAccount_Id(organizationId, doctor.getAccount().getId()).orElse(null);
+        UUID by = access.currentAccount().getId();
+        if (member == null) members.save(new OrganizationMember(facility.getOrganization(), doctor.getAccount(), OrganizationRole.CLINICIAN, by));
+        else if (!member.isActive()) member.add(OrganizationRole.CLINICIAN, by);
         return doctors(organizationId).stream().filter(d -> d.id().equals(doctor.getId())).findFirst().orElseThrow();
     }
 

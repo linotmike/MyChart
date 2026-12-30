@@ -54,6 +54,12 @@ public class OrganizationService {
 
     public record MoveRequest(@NotNull UUID organizationId) {}
 
+    private com.MyChart.repositories.ProviderFacilityAffiliationRepository affiliations;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setAffiliations(com.MyChart.repositories.ProviderFacilityAffiliationRepository affiliations) {
+        this.affiliations = affiliations;
+    }
     private final OrganizationRepository organizations;
     private final OrganizationMemberRepository members;
     private final FacilityRepository facilities;
@@ -178,6 +184,10 @@ public class OrganizationService {
     public MemberView changeRole(UUID organizationId, UUID memberId, OrganizationRole role) {
         locked(organizationId);
         OrganizationMember member = activeMember(organizationId, memberId);
+        notYourself(member, "You can't change your own role. Ask another administrator.");
+        if (member.getAccount().getRole() == AccountRole.PROVIDER && role != OrganizationRole.CLINICIAN && role != OrganizationRole.ADMIN) {
+            throw new BadRequestException("A doctor is a doctor here, or a doctor and an administrator.");
+        }
         if (member.getRole() == OrganizationRole.ADMIN && role != OrganizationRole.ADMIN) keepAnAdministrator(organizationId);
         member.setRole(role);
         return view(member);
@@ -189,8 +199,18 @@ public class OrganizationService {
     public void removeMember(UUID organizationId, UUID memberId) {
         locked(organizationId);
         OrganizationMember member = activeMember(organizationId, memberId);
+        notYourself(member, "You can't remove yourself. Ask another administrator.");
         if (member.getRole() == OrganizationRole.ADMIN) keepAnAdministrator(organizationId);
         member.remove(access.currentAccount().getId());
+        // A doctor removed from the hospital stops working at its facilities; their patients stay with them.
+        if (member.getAccount().getRole() == AccountRole.PROVIDER) {
+            providers.findByAccount_Email(member.getAccount().getEmail()).ifPresent(doctor -> {
+                for (Facility facility : facilities.findByOrganization_IdOrderByNameAsc(organizationId)) {
+                    var key = new com.MyChart.models.ProviderFacilityAffiliation.Key(doctor.getId(), facility.getId());
+                    if (affiliations.existsById(key)) affiliations.deleteById(key);
+                }
+            });
+        }
     }
 
     /**
@@ -208,6 +228,11 @@ public class OrganizationService {
         facility.setAddressLine(optional(request.addressLine()));
         facility.setPhone(optional(request.phone()));
         return FacilityResponse.from(facility);
+    }
+
+    /** Administrators manage everyone else; their own membership is changed by another administrator. */
+    private void notYourself(OrganizationMember member, String message) {
+        if (member.getAccount().getId().equals(access.currentAccount().getId())) throw new ConflictException(message);
     }
 
     private void keepAnAdministrator(UUID organizationId) {

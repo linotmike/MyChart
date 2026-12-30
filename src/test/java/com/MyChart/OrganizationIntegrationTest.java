@@ -167,8 +167,18 @@ class OrganizationIntegrationTest {
         mvc.perform(delete("/api/v1/organizations/" + org + "/members/" + alem).with(ALEM).with(csrf()))
                 .andExpect(status().isConflict());
 
+        // A doctor is a doctor here, or also an administrator; never front desk or billing.
+        mvc.perform(json(put("/api/v1/organizations/" + org + "/members/" + doctor), Map.of("role", "BILLING"))
+                .with(ALEM)).andExpect(status().isBadRequest());
         mvc.perform(json(put("/api/v1/organizations/" + org + "/members/" + doctor), Map.of("role", "ADMIN"))
                 .with(ALEM)).andExpect(status().isOk()).andExpect(jsonPath("$.role").value("ADMIN"));
+        // With two administrators, neither can change or remove their own membership: the other one does.
+        mvc.perform(json(put("/api/v1/organizations/" + org + "/members/" + alem), Map.of("role", "FRONT_DESK"))
+                .with(ALEM)).andExpect(status().isConflict());
+        mvc.perform(delete("/api/v1/organizations/" + org + "/members/" + alem).with(ALEM).with(csrf()))
+                .andExpect(status().isConflict());
+        mvc.perform(delete("/api/v1/organizations/" + org + "/members/" + doctor).with(DOCTOR).with(csrf()))
+                .andExpect(status().isConflict());
         mvc.perform(delete("/api/v1/organizations/" + org + "/members/" + alem).with(DOCTOR).with(csrf()))
                 .andExpect(status().isNoContent());
         mvc.perform(get("/api/v1/organizations/" + org).with(ALEM)).andExpect(status().isForbidden());
