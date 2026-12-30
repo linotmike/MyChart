@@ -502,3 +502,15 @@
 .portal .rx-pay { display: block; margin-top: 4px; font-weight: 600; color: #8a5a00; }
 .portal .rx-paid { display: block; margin-top: 4px; font-weight: 600; color: #1a7f37; }
 .portal .header-who { min-width: 0; max-width: 40vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Walk-in queue */
+.portal .queue-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; margin: 12px 0; }
+.portal .queue-stats > div { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; }
+.portal .queue-stat { font-size: 26px; font-weight: 700; line-height: 1.1; }
+.portal .queue-badge { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 44px; height: 44px;
+  margin-right: 12px; border-radius: 10px; background: var(--brand); color: #fff; font-weight: 700; font-size: 18px; }
+.portal .queue-with_doctor .queue-badge { background: #1a7f37; }
+.portal .queue-done .queue-badge, .portal .queue-left .queue-badge { background: var(--line); color: var(--muted); }
+.portal .rows.clickable li.queue-row > button { display: flex; align-items: center; }
+.portal .queue-ticket { text-align: center; }
+.portal .queue-number { font-size: 64px; font-weight: 800; line-height: 1; margin: 4px 0 8px; color: var(--brand); }

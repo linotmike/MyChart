@@ -358,6 +358,40 @@ export interface DaySummary {
     reference: string | null; receivedBy: string; status: string }[];
 }
 
+export type Department = 'GENERAL_OPD' | 'EMERGENCY' | 'PEDIATRICS' | 'MATERNAL_HEALTH' | 'INTERNAL_MEDICINE' | 'SURGERY' | 'DENTAL' | 'EYE' | 'LABORATORY' | 'OTHER';
+export const DEPARTMENTS: { id: Department; label: string }[] = [
+  { id: 'GENERAL_OPD', label: 'General OPD' }, { id: 'EMERGENCY', label: 'Emergency' }, { id: 'PEDIATRICS', label: 'Children (pediatrics)' },
+  { id: 'MATERNAL_HEALTH', label: 'Maternal health' }, { id: 'INTERNAL_MEDICINE', label: 'Internal medicine' },
+  { id: 'SURGERY', label: 'Surgery' }, { id: 'DENTAL', label: 'Dental' }, { id: 'EYE', label: 'Eye' },
+  { id: 'LABORATORY', label: 'Laboratory' }, { id: 'OTHER', label: 'Other' },
+];
+export const departmentLabel = (id: Department) => DEPARTMENTS.find((d) => d.id === id)?.label ?? id;
+export type QueueStatus = 'WAITING' | 'WITH_DOCTOR' | 'DONE' | 'LEFT';
+export interface QueueEntry {
+  id: string; number: number; facilityId: string; facilityName: string; patientId: string; patientName: string;
+  hospitalNumber: string | null; department: Department; reason: string | null; requestedDoctorId: string | null;
+  requestedDoctor: string | null; doctorId: string | null; doctor: string | null; status: QueueStatus;
+  checkedInAt: string; calledAt: string | null; finishedAt: string | null; appointmentAt: string | null;
+}
+/** The walk-in queue: the front desk checks patients in; doctors who work there call them in. */
+export const queueApi = {
+  checkIn: async (organization: string, body: { patientId: string; facilityId: string; department: Department; doctorId: string | null; reason: string }): Promise<QueueEntry> =>
+    (await mutate(`/api/v1/front-desk/${organization}/queue`, json(body), 'application/json')).json() as Promise<QueueEntry>,
+  day: (organization: string, facilityId: string, signal: AbortSignal) =>
+    read<QueueEntry[]>(`/api/v1/front-desk/${organization}/queue?facilityId=${facilityId}`, signal),
+  leftAtDesk: async (organization: string, entry: string): Promise<void> => {
+    await mutate(`/api/v1/front-desk/${organization}/queue/${entry}/left`, json({}), 'application/json');
+  },
+  rooms: (signal: AbortSignal) => read<{ facilityId: string; facilityName: string; entries: QueueEntry[] }[]>('/api/v1/queue', signal),
+  callNext: async (facility: string): Promise<QueueEntry> =>
+    (await mutate(`/api/v1/queue/facilities/${facility}/call-next`, json({}), 'application/json')).json() as Promise<QueueEntry>,
+  call: async (entry: string): Promise<QueueEntry> =>
+    (await mutate(`/api/v1/queue/${entry}/call`, json({}), 'application/json')).json() as Promise<QueueEntry>,
+  back: async (entry: string): Promise<void> => { await mutate(`/api/v1/queue/${entry}/return`, json({}), 'application/json'); },
+  done: async (entry: string): Promise<void> => { await mutate(`/api/v1/queue/${entry}/done`, json({}), 'application/json'); },
+  left: async (entry: string): Promise<void> => { await mutate(`/api/v1/queue/${entry}/left`, json({}), 'application/json'); },
+};
+
 /** The hospital front desk: registration, the day's schedule and payments taken at the counter. No clinical records. */
 export const frontDeskApi = {
   desk: (organization: string, signal: AbortSignal) => read<FrontDesk>(`/api/v1/front-desk/${organization}`, signal),

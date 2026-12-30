@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useState } from 'react';
 import {
+  DEPARTMENTS, Department, QueueEntry, departmentLabel, queueApi,
   CounterPayment, DaySummary, DeskAppointment, DeskPatient, DeskPatientDetail, FrontDesk as Desk, Membership, Slot,
   careApi, frontDeskApi,
 } from '../api';
@@ -10,7 +11,7 @@ import { Icon } from './icons';
 // The hospital front desk: registration, booking with the hospital's doctors, bills and payments at the counter.
 // It shows no clinical information: health issues, medications, results and visit notes stay with the care team.
 
-type Tab = 'patients' | 'schedule' | 'payments';
+type Tab = 'queue' | 'patients' | 'schedule' | 'payments';
 const STATUS: Record<DeskAppointment['status'], string> = {
   SCHEDULED: 'Scheduled', CANCELLED: 'Cancelled', COMPLETED: 'Completed', NO_SHOW: 'No-show',
 };
@@ -19,7 +20,7 @@ export function FrontDesk({ memberships, notify }: { memberships: Membership[]; 
   const desks = memberships.filter((m) => m.role === 'FRONT_DESK' || m.role === 'ADMIN');
   const [organizationId, setOrganizationId] = useState(desks[0]?.organizationId ?? '');
   const [desk, setDesk] = useState<Desk | null>(null);
-  const [tab, setTab] = useState<Tab>('patients');
+  const [tab, setTab] = useState<Tab>('queue');
   const [openPatient, setOpenPatient] = useState<string | null>(null);
   const [error, setError] = useState('');
 
@@ -44,13 +45,14 @@ export function FrontDesk({ memberships, notify }: { memberships: Membership[]; 
     {!desk ? (!error && <Loading />) : <>
       <p className="muted">{desk.name} · You can see patients' details, visits here and bills. Health records stay with their care team.</p>
       <div className="tabs" role="tablist">
-        {(['patients', 'schedule', 'payments'] as Tab[]).map((id) => <button key={id} role="tab" aria-selected={tab === id}
+        {(['queue', 'patients', 'schedule', 'payments'] as Tab[]).map((id) => <button key={id} role="tab" aria-selected={tab === id}
           onClick={() => { setTab(id); if (id !== 'patients') setOpenPatient(null); }}>
-          {id === 'patients' ? 'Patients' : id === 'schedule' ? 'Schedule' : 'Payments today'}</button>)}
+          {id === 'queue' ? 'Queue today' : id === 'patients' ? 'Patients' : id === 'schedule' ? 'Appointments' : 'Payments today'}</button>)}
       </div>
       {tab === 'patients' && (openPatient
         ? <PatientPanel desk={desk} patientId={openPatient} back={() => setOpenPatient(null)} notify={notify} />
         : <Patients desk={desk} open={open} notify={notify} />)}
+      {tab === 'queue' && <Queue desk={desk} open={open} notify={notify} />}
       {tab === 'schedule' && <Schedule desk={desk} open={open} />}
       {tab === 'payments' && <Payments desk={desk} />}
     </>}
@@ -208,6 +210,8 @@ function PatientPanel({ desk, patientId, back, notify }: { desk: Desk; patientId
       <div className="actions"><button className="button" onClick={() => window.print()}>Print receipt</button>
         <button className="button" onClick={() => setReceipt(null)}>Done</button></div>
     </section>}
+
+    <CheckIn desk={desk} patientId={patientId} name={`${p.givenName} ${p.familyName}`} notify={notify} />
 
     <section className="card"><h2>Visits here</h2>
       {upcoming.length === 0 ? <p className="muted">No upcoming visits.</p>
@@ -377,5 +381,112 @@ function Payments({ desk }: { desk: Desk }) {
               {p.reference ? ` · ${p.reference}` : ''} · {p.receivedBy}{p.status === 'REFUNDED' ? ' · Refunded' : ''}</span></span></li>)}</ul>
       </section>}
     </>}
+  </div>;
+}
+
+const minutesSince = (iso: string) => Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+const waited = (iso: string) => { const m = minutesSince(iso); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`; };
+const QUEUE_STATUS: Record<QueueEntry['status'], string> = { WAITING: 'Waiting', WITH_DOCTOR: 'With doctor', DONE: 'Seen', LEFT: 'Left' };
+
+/** Walk-ins: check the patient in now, with a department and, if they want, a doctor. */
+function CheckIn({ desk, patientId, name, notify }: { desk: Desk; patientId: string; name: string; notify: (text: string) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [entry, setEntry] = useState<QueueEntry | null>(null);
+  const [facilityId, setFacilityId] = useState(desk.facilities[0]?.id ?? '');
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const f = new FormData(event.currentTarget);
+    setBusy(true); setError('');
+    try {
+      const made = await queueApi.checkIn(desk.organizationId, { patientId, facilityId, department: f.get('department') as Department,
+        doctorId: String(f.get('doctor') ?? '') || null, reason: String(f.get('reason') ?? '').trim() });
+      setEntry(made);
+      notify(`${name} is number ${made.number} in the queue.`);
+    } catch (failure) { setError(errorText(failure)); } finally { setBusy(false); }
+  }
+  if (desk.facilities.length === 0) return null;
+  if (entry) return <section className="card queue-ticket" data-testid="queue-ticket" role="status">
+    <p className="muted">Queue number</p>
+    <p className="queue-number">{entry.number}</p>
+    <p><strong>{name}</strong> · {departmentLabel(entry.department)} · {entry.requestedDoctor ?? 'Any doctor'}
+      {entry.appointmentAt ? ` · appointment at ${time(entry.appointmentAt)}` : ''}</p>
+    <div className="actions"><button className="button" onClick={() => window.print()}>Print ticket</button>
+      <button className="button" onClick={() => setEntry(null)}>Done</button></div>
+  </section>;
+  return <section className="card" data-testid="check-in"><h2>Check in now</h2>
+    <p className="muted">For walk-ins and for booked patients who have arrived. They get the next number for today.</p>
+    <form className="form" onSubmit={(event) => void submit(event)}>
+      <div className="two-col">
+        <div><label htmlFor="ci-department">Department</label>
+          <select id="ci-department" name="department" defaultValue="GENERAL_OPD" disabled={busy}>
+            {DEPARTMENTS.map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}</select></div>
+        <div><label htmlFor="ci-doctor">Doctor</label>
+          <select id="ci-doctor" name="doctor" defaultValue="" disabled={busy}>
+            <option value="">Any doctor (next available)</option>
+            {desk.doctors.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></div>
+      </div>
+      {desk.facilities.length > 1 && <><label htmlFor="ci-facility">Where</label>
+        <select id="ci-facility" value={facilityId} onChange={(event) => setFacilityId(event.target.value)} disabled={busy}>
+          {desk.facilities.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}</select></>}
+      <label htmlFor="ci-reason">Reason for visit (optional)</label>
+      <input id="ci-reason" name="reason" maxLength={200} placeholder="e.g. fever, follow-up, lab test" disabled={busy} />
+      {error && <p className="field-error" role="alert">{error}</p>}
+      <div className="actions"><button className="button primary" disabled={busy}>Check in</button></div>
+    </form>
+  </section>;
+}
+
+/** Today's queue at a facility, refreshed every 20 seconds. */
+function Queue({ desk, open, notify }: { desk: Desk; open: (id: string) => void; notify: (text: string) => void }) {
+  const [facilityId, setFacilityId] = useState(desk.facilities[0]?.id ?? '');
+  const [entries, setEntries] = useState<QueueEntry[] | null>(null);
+  const [version, setVersion] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    if (!facilityId) return;
+    const controller = new AbortController();
+    const load = () => queueApi.day(desk.organizationId, facilityId, controller.signal).then(setEntries)
+      .catch((failure: unknown) => { if (!controller.signal.aborted) setError(errorText(failure)); });
+    void load();
+    const timer = window.setInterval(() => void load(), 20000);
+    return () => { controller.abort(); window.clearInterval(timer); };
+  }, [desk.organizationId, facilityId, version]);
+  if (desk.facilities.length === 0) return <EmptyCard icon="visits" title="No facility" text="This organization has no active hospital or clinic." />;
+  const waiting = entries?.filter((e) => e.status === 'WAITING') ?? [];
+  const seeing = entries?.filter((e) => e.status === 'WITH_DOCTOR') ?? [];
+  const finished = entries?.filter((e) => e.status === 'DONE' || e.status === 'LEFT') ?? [];
+  const row = (e: QueueEntry) => <li key={e.id} data-testid="queue-row" className={`queue-row queue-${e.status.toLowerCase()}`}>
+    <button onClick={() => open(e.patientId)}><span className="queue-badge">{e.number}</span>
+      <span><strong>{e.patientName}</strong>
+        <span className="muted">{e.hospitalNumber ? `${e.hospitalNumber} · ` : ''}{departmentLabel(e.department)} · {e.doctor ?? e.requestedDoctor ?? 'Any doctor'}
+          {e.reason ? ` · ${e.reason}` : ''}</span>
+        <span className="muted">{QUEUE_STATUS[e.status]}{e.status === 'WAITING' ? ` ${waited(e.checkedInAt)}` : ''}
+          {e.status === 'WITH_DOCTOR' && e.calledAt ? ` since ${time(e.calledAt)}` : ''}{e.appointmentAt ? ` · booked ${time(e.appointmentAt)}` : ''}</span></span></button>
+    {e.status === 'WAITING' && <span className="row-end"><ConfirmButton disabled={busy} label="Left" confirmLabel="Mark as left"
+      question={`${e.patientName} left without being seen?`}
+      onConfirm={() => { setBusy(true); void queueApi.leftAtDesk(desk.organizationId, e.id).then(() => { notify(`${e.patientName} marked as left.`); setVersion((v) => v + 1); })
+        .catch((failure: unknown) => setError(errorText(failure))).finally(() => setBusy(false)); }} /></span>}
+  </li>;
+  return <div data-testid="queue">
+    {desk.facilities.length > 1 && <div className="form inline-form"><label htmlFor="q-facility">Where</label>
+      <select id="q-facility" value={facilityId} onChange={(event) => setFacilityId(event.target.value)}>
+        {desk.facilities.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}</select></div>}
+    <div className="queue-stats">
+      <div><span className="queue-stat">{waiting.length}</span><span className="muted">waiting</span></div>
+      <div><span className="queue-stat">{seeing.length}</span><span className="muted">with a doctor</span></div>
+      <div><span className="queue-stat">{finished.filter((e) => e.status === 'DONE').length}</span><span className="muted">seen today</span></div>
+      <div><span className="queue-stat">{waiting.length ? waited(waiting[0].checkedInAt) : '–'}</span><span className="muted">longest wait</span></div>
+    </div>
+    <p className="muted">To check someone in, find them under <strong>Patients</strong> (or register them) and click <strong>Check in</strong>.</p>
+    {error && <div className="banner error" role="alert">{error}</div>}
+    {entries === null ? (!error && <Loading />) : entries.length === 0
+      ? <EmptyCard icon="visits" title="Nobody checked in yet today" text="Patients you check in appear here in order." />
+      : <>
+        {waiting.length > 0 && <section className="card list-card"><h2>Waiting</h2><ul className="rows clickable">{waiting.map(row)}</ul></section>}
+        {seeing.length > 0 && <section className="card list-card"><h2>With a doctor</h2><ul className="rows clickable">{seeing.map(row)}</ul></section>}
+        {finished.length > 0 && <details className="card"><summary>Seen or left today ({finished.length})</summary><ul className="rows clickable">{finished.map(row)}</ul></details>}
+      </>}
   </div>;
 }
