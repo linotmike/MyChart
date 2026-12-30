@@ -63,3 +63,5 @@ databaseChangeLog:
       file: db/changelog/db.changelog-hospital-doctor-invites.yaml
   - include:
       file: db/changelog/db.changelog-walk-in-queue.yaml
+  - include:
+      file: db/changelog/db.changelog-hospital-settings.yaml

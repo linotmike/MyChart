@@ -122,5 +122,7 @@ public enum AccessAction {
     QUEUE_CALL,
     QUEUE_RETURN,
     QUEUE_DONE,
-    QUEUE_LEFT
+    QUEUE_LEFT,
+    HOSPITAL_SETTINGS_UPDATE,
+    PRICE_LIST_UPDATE
 }

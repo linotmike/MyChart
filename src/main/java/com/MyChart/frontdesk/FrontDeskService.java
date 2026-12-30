@@ -64,6 +64,10 @@ public class FrontDeskService {
     private final ClinicalAccess access;
     private final Notifier notifier;
     private final com.MyChart.repositories.FacilityRepository facilities;
+    private com.MyChart.settings.HospitalSettingsService hospitalSettings;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setHospitalSettings(com.MyChart.settings.HospitalSettingsService hospitalSettings) { this.hospitalSettings = hospitalSettings; }
     private com.MyChart.queue.QueueEntryRepository queueEntries;
 
     @org.springframework.beans.factory.annotation.Autowired
@@ -81,7 +85,8 @@ public class FrontDeskService {
         this.notifier = notifier;
     }
 
-    public record Desk(UUID organizationId, String name, List<Place> facilities, List<Doctor> doctors) {}
+    public record Desk(UUID organizationId, String name, List<Place> facilities, List<Doctor> doctors,
+                       com.MyChart.settings.HospitalSettingsService.Settings settings) {}
     public record Place(UUID id, String name) {}
     public record Doctor(UUID id, String name) {}
 
@@ -120,7 +125,8 @@ public class FrontDeskService {
                 .map(f -> new Place(f.getId(), f.getName())).toList();
         List<Doctor> doctors = registrations.doctorsAt(organizationId).stream()
                 .map(p -> new Doctor(p.getId(), p.getDisplayName())).toList();
-        return new Desk(organizationId, organization.getName(), places, doctors);
+        return new Desk(organizationId, organization.getName(), places, doctors,
+                organization.getKind() == com.MyChart.organizations.OrganizationKind.PHARMACY ? null : hospitalSettings.get(organizationId));
     }
 
     @PreAuthorize("@clinicalAccess.isFrontDeskAt(#organizationId)")
@@ -286,6 +292,7 @@ public class FrontDeskService {
 
     private String hospitalNumber(UUID organizationId, String requested) {
         String number = requested == null || requested.isBlank() ? null : requested.trim();
+        if (number == null) return hospitalSettings == null ? null : hospitalSettings.assignHospitalNumber(organizationId);
         if (number != null && registrations.existsByOrganization_IdAndHospitalNumberIgnoreCase(organizationId, number)) {
             throw new ConflictException("Hospital number " + number + " is already used for another patient here");
         }
