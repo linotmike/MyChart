@@ -2,7 +2,7 @@ import { FormEvent, useEffect, useState } from 'react';
 import {
   DEPARTMENTS, Department, QueueEntry, departmentLabel, queueApi,
   CounterPayment, DaySummary, DeskAppointment, DeskPatient, DeskPatientDetail, FrontDesk as Desk, Membership, Slot,
-  careApi, frontDeskApi,
+  careApi, frontDeskApi, CashCloseToday, cashCloseApi,
 } from '../api';
 import { Bill, portalApi } from './portalApi';
 import { ConfirmButton, EmptyCard, Loading, PageTitle, birr, dateOnly, errorText, shortDate, time, todayInAddis } from './PatientPortal';
@@ -228,13 +228,13 @@ export function PatientPanel({ desk, patientId, back, notify }: { desk: Desk; pa
           <span className="row-end"><ConfirmButton disabled={busy} label="Cancel" confirmLabel="Cancel visit"
             question={`Cancel the visit with ${a.doctorName}?`}
             onConfirm={() => void run(() => careApi.cancel(patientId, a.id), 'Visit cancelled.')} /></span></li>)}</ul>}
-      <Book desk={desk} patientId={patientId} busy={busy} run={run} />
       {(detail.walkIns?.length ?? 0) > 0 && <details data-testid="walk-in-history"><summary>Walk-in visits ({detail.walkIns!.length})</summary>
         <ul className="rows">{detail.walkIns!.map((w) => <li key={w.id}><span><strong>{dateOnly(w.date)} · number {w.number}</strong>
           <span className="muted">{w.facility} · {departmentLabel(w.department)} · {w.doctor ?? 'Any doctor'} · {QUEUE_STATUS[w.status]}</span></span></li>)}</ul></details>}
       {past.length > 0 && <details><summary>Earlier visits ({past.length})</summary>
         <ul className="rows">{past.map((a) => <li key={a.id}><span><strong>{shortDate(a.startsAt)}</strong>
           <span className="muted">{a.doctorName} · {STATUS[a.status]}</span></span></li>)}</ul></details>}
+      <Book desk={desk} patientId={patientId} busy={busy} run={run} />
     </section>
 
     <Bills desk={desk} patientId={patientId} bills={bills} busy={busy} run={run} paid={setReceipt} setError={setError} />
@@ -382,8 +382,9 @@ function Payments({ desk }: { desk: Desk }) {
     return () => controller.abort();
   }, [desk.organizationId, date]);
   return <div>
-    <div className="form inline-form"><label htmlFor="pm-date">Day</label>
-      <input id="pm-date" type="date" max={todayInAddis()} value={date} onChange={(event) => setDate(event.target.value)} />
+    {date === todayInAddis() && <CloseCash desk={desk} />}
+    <div className="toolbar no-print"><div className="field"><label htmlFor="pm-date">Day</label>
+      <input id="pm-date" type="date" max={todayInAddis()} value={date} onChange={(event) => setDate(event.target.value)} /></div>
       <button className="button small" onClick={() => window.print()}>Print</button></div>
     {error && <div className="banner error" role="alert">{error}</div>}
     {!summary ? (!error && <Loading />) : <>
@@ -402,6 +403,59 @@ function Payments({ desk }: { desk: Desk }) {
       </section>}
     </>}
   </div>;
+}
+
+/** The cashier counts the drawer at the end of the day; MyChart compares it with the cash they took. */
+function CloseCash({ desk }: { desk: Desk }) {
+  const [state, setState] = useState<CashCloseToday | null>(null);
+  const [counted, setCounted] = useState('');
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [reload, setReload] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    cashCloseApi.today(desk.organizationId, controller.signal).then(setState).catch(() => undefined);
+    return () => controller.abort();
+  }, [desk.organizationId, reload]);
+  if (!state) return null;
+  const close = state.close;
+  if (close) {
+    const diff = close.differenceEtb;
+    return <section className="card quiet" data-testid="cash-closed"><h2>Your cash is closed for today</h2>
+      <p>You counted <strong>{birr.format(close.countedEtb)}</strong>; MyChart expected {birr.format(close.expectedEtb)} from
+        {` ${close.cashPayments} cash ${close.cashPayments === 1 ? 'payment' : 'payments'}`}.
+        {diff === 0 ? ' It matches.' : <strong className="warn-text"> {diff > 0 ? `${birr.format(diff)} over` : `${birr.format(-diff)} short`}.</strong>}</p>
+      {close.note && <p className="muted">Your note: {close.note}</p>}
+      {state.cashEtb !== close.expectedEtb && <p className="warn-text">You took {birr.format(state.cashEtb - close.expectedEtb)} more cash after closing.
+        Hand it over separately; your administrator sees it.</p>}
+    </section>;
+  }
+  const amount = Number(counted.replace(',', '.'));
+  const valid = counted.trim() !== '' && !Number.isNaN(amount) && amount >= 0;
+  const differs = valid && Math.round(amount * 100) !== Math.round(state.cashEtb * 100);
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    setBusy(true); setError('');
+    try { await cashCloseApi.close(desk.organizationId, amount.toFixed(2), note); setReload((n) => n + 1); }
+    catch (failure) { setError(errorText(failure)); }
+    finally { setBusy(false); }
+  };
+  return <section className="card no-print" data-testid="close-cash"><h2>Close my cash</h2>
+    <p className="muted">At the end of your shift, count the cash in your drawer. You took {state.cashPayments} cash
+      {state.cashPayments === 1 ? ' payment' : ' payments'} today, so MyChart expects <strong>{birr.format(state.cashEtb)}</strong>.</p>
+    {error && <div className="banner error" role="alert">{error}</div>}
+    <form className="form" onSubmit={(event) => void submit(event)}>
+      <div className="two-col">
+        <div><label htmlFor="cc-counted">Cash you counted (ETB)</label>
+          <input id="cc-counted" inputMode="decimal" value={counted} onChange={(event) => setCounted(event.target.value)} placeholder="e.g. 1250.00" /></div>
+        <div><label htmlFor="cc-note">Note {differs ? '(needed: the cash doesn\'t match)' : '(optional)'}</label>
+          <input id="cc-note" maxLength={300} value={note} onChange={(event) => setNote(event.target.value)} placeholder="e.g. gave change from my own money" /></div>
+      </div>
+      {differs && <p className="warn-text">{amount > state.cashEtb ? `${birr.format(amount - state.cashEtb)} over` : `${birr.format(state.cashEtb - amount)} short`}</p>}
+      <div className="actions"><button className="button primary" disabled={busy || !valid || (differs && !note.trim())}>Close my cash</button></div>
+    </form>
+  </section>;
 }
 
 const minutesSince = (iso: string) => Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));

@@ -1,0 +1,24 @@
+databaseChangeLog:
+  - changeSet:
+      id: 76-cash-close
+      author: mychart
+      comment: >
+        A cashier's end-of-day cash count at a hospital: the cash MyChart expected from their counter payments that
+        day, the cash they counted, and a note on any difference. One per person per organization per day.
+      changes:
+        - createTable:
+            tableName: cash_closes
+            columns:
+              - column: { name: id, type: UUID, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: organization_id, type: UUID, constraints: { nullable: false, foreignKeyName: fk_cash_close_organization, references: organizations(id) } }
+              - column: { name: account_id, type: UUID, constraints: { nullable: false, foreignKeyName: fk_cash_close_account, references: accounts(id) } }
+              - column: { name: close_date, type: DATE, constraints: { nullable: false } }
+              - column: { name: expected_santim, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: counted_santim, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: cash_payments, type: INT, constraints: { nullable: false } }
+              - column: { name: note, type: VARCHAR(300) }
+              - column: { name: closed_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+        - addUniqueConstraint:
+            tableName: cash_closes
+            columnNames: organization_id, account_id, close_date
+            constraintName: uk_cash_close_day

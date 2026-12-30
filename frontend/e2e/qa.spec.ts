@@ -1574,12 +1574,50 @@ test.describe('QA: front desk', () => {
     await expect(page.getByTestId('organization-member').first()).toBeVisible();
   });
 
+  test('H3 the cashier closes their cash; the administrator sees payments, the cash count and reports, and downloads them', async ({ page }) => {
+    await signIn(page, email('front.desk'));
+    await page.getByRole('tab', { name: 'Payments today' }).click();
+    const close = page.getByTestId('close-cash');
+    await expect(close).toContainText('MyChart expects');
+    await close.locator('#cc-counted').fill('0.50');
+    await expect(close.getByRole('button', { name: 'Close my cash' })).toBeDisabled();
+    await close.locator('#cc-note').fill('Synthetic count for the test');
+    await close.getByRole('button', { name: 'Close my cash' }).click();
+    await expect(page.getByTestId('cash-closed')).toContainText('You counted');
+    await signOut(page);
+
+    await signIn(page, email('hospital.admin'));
+    await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Hospital' }).click();
+    await page.getByRole('tab', { name: 'Payments' }).click();
+    const payments = page.getByTestId('console-payments');
+    await expect(payments.getByTestId('pay-total')).toContainText('ETB');
+    await expect(payments.getByTestId('cash-close-row').filter({ hasText: email('front.desk') })).toContainText('Synthetic count for the test');
+    await expect(payments.getByTestId('payment-row').first()).toBeVisible();
+    await payments.locator('#pay-method').selectOption('CARD');
+    for (const row of await payments.getByTestId('payment-row').all()) await expect(row).toContainText('Card');
+    const csv = await page.request.get((await payments.getByTestId('payments-csv').getAttribute('href'))!);
+    expect(csv.status()).toBe(200);
+    expect(csv.headers()['content-disposition']).toContain('mychart-payments-');
+    expect((await csv.text()).replace(/^\uFEFF/, '')).toMatch(/^"Date and time","Receipt"/);
+
+    await page.getByRole('tab', { name: 'Reports' }).click();
+    const reports = page.getByTestId('console-reports');
+    expect(Number(await reports.getByTestId('rep-checkins').locator('.kpi-value').innerText())).toBeGreaterThanOrEqual(1);
+    await expect(reports.getByTestId('rep-department').first()).toBeVisible();
+    await expect(reports.getByTestId('rep-day')).toHaveCount(7);
+    await reports.locator('#rep-period').selectOption('today');
+    await expect(reports.getByTestId('rep-day')).toHaveCount(1);
+    const reportCsv = await page.request.get((await reports.getByTestId('report-csv').getAttribute('href'))!);
+    expect(reportCsv.status()).toBe(200);
+    expect(await reportCsv.text()).toContain('"Department"');
+  });
+
   test('H2 the hospital console fits a phone screen', async ({ browser }) => {
     const context = await browser.newContext({ viewport: { width: 360, height: 780 }, timezoneId: 'Africa/Addis_Ababa' });
     const page = await context.newPage();
     await signIn(page, email('hospital.admin'));
     await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Hospital' }).click();
-    for (const tab of ['Overview', 'Employees', 'Patients', 'Settings']) {
+    for (const tab of ['Overview', 'Employees', 'Patients', 'Payments', 'Reports', 'Settings']) {
       await page.getByRole('tab', { name: tab }).click();
       await page.waitForTimeout(600);
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);

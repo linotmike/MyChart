@@ -535,11 +535,12 @@
 
 /* Hospital administrator console */
 .portal .console-heading { font-size: 1rem; margin: 20px 0 8px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
-.portal .kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-bottom: 12px; }
+.portal .kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; margin-bottom: 12px; }
 .portal .kpi { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 2px; }
 .portal .kpi.strong { background: var(--brand-tint); border-color: var(--brand); }
 .portal .kpi-label { color: var(--muted); font-size: .9rem; }
-.portal .kpi-value { font-size: 1.6rem; font-weight: 700; line-height: 1.2; overflow-wrap: anywhere; }
+.portal .kpi { min-width: 0; container-type: inline-size; }
+.portal .kpi-value { font-size: clamp(1rem, 11.5cqi, 1.6rem); font-weight: 700; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .portal .kpi .muted { font-size: .85rem; }
 .portal .console-alerts { list-style: none; padding: 0; margin: 8px 0 12px; display: grid; gap: 6px; }
 .portal .console-alert { padding: 10px 14px; border-radius: 10px; background: var(--brand-tint); }
@@ -557,6 +558,26 @@
 .portal .chip-button { border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 6px 12px; min-height: 36px; font-weight: 600; color: var(--muted); }
 .portal .chip-button.on { background: var(--brand); border-color: var(--brand); color: #fff; }
 
+@media (max-width: 560px) {
+  .portal .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+/* A queue number keeps its size inside a list row, and the name beside it starts right after it. */
+.portal .rows li > span.queue-badge { min-width: 44px; padding: 0 8px; }
+.portal .rows li > span.queue-badge + span { flex: 1; min-width: 0; }
+.portal .card > h3 { margin: 18px 0 6px; }
+/* A row of filters: fields side by side, wrapping on a phone. */
+.portal .toolbar { display: flex; flex-wrap: wrap; gap: 10px 12px; align-items: flex-end; margin-bottom: 14px; }
+.portal .toolbar .field { display: grid; gap: 4px; }
+.portal .toolbar label { font-weight: 600; font-size: 14px; }
+.portal .toolbar input, .portal .toolbar select { font: inherit; font-size: 16px; padding: 8px 10px; border: 1px solid #a9b6bf; border-radius: 6px;
+  background: #fff; color: var(--ink); min-height: 44px; max-width: 100%; }
+.portal .toolbar .button { min-height: 44px; }
+.portal .right { text-align: right; }
+.portal .console-table td.num, .portal .console-table th.num { text-align: right; white-space: nowrap; }
+.portal .hours { display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); gap: 3px; align-items: end; height: 120px; margin-top: 8px; }
+.portal .hours span { background: var(--brand); border-radius: 3px 3px 0 0; min-height: 2px; }
+.portal .hours-axis { display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); gap: 3px; font-size: 11px; color: var(--muted); text-align: center; }
+.portal .console-table td.nowrap { white-space: nowrap; }
 /* Hospital settings */
 .portal .check-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 6px 16px; margin-top: 10px; }
 .portal .check-grid label.check, .portal .form label.check { font-weight: 400; min-height: 40px; }

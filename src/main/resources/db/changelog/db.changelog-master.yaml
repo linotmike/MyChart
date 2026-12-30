@@ -64,4 +64,6 @@ databaseChangeLog:
   - include:
       file: db/changelog/db.changelog-walk-in-queue.yaml
   - include:
+      file: db/changelog/db.changelog-cash-close.yaml
+  - include:
       file: db/changelog/db.changelog-hospital-settings.yaml
