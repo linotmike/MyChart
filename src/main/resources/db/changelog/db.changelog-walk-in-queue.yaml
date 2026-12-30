@@ -22,7 +22,7 @@ databaseChangeLog:
               - column: { name: provider_id, type: UUID, constraints: { foreignKeyName: fk_queue_provider, references: providers(id) } }
               - column: { name: appointment_id, type: UUID, constraints: { foreignKeyName: fk_queue_appointment, references: appointments(id) } }
               - column: { name: status, type: VARCHAR(20), constraints: { nullable: false } }
-              - column: { name: open_patient_key, type: VARCHAR(80) }
+              - column: { name: open_patient_key, type: VARCHAR(100) }
               - column: { name: checked_in_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
               - column: { name: checked_in_by_account_id, type: UUID, constraints: { nullable: false } }
               - column: { name: called_at, type: TIMESTAMP WITH TIME ZONE }

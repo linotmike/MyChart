@@ -514,3 +514,8 @@
 .portal .rows.clickable li.queue-row > button { display: flex; align-items: center; }
 .portal .queue-ticket { text-align: center; }
 .portal .queue-number { font-size: 64px; font-weight: 800; line-height: 1; margin: 4px 0 8px; color: var(--brand); }
+
+/* Tab bars scroll sideways on a phone instead of widening the page. */
+.portal .tabs { overflow-x: auto; scrollbar-width: none; max-width: 100%; }
+.portal .tabs::-webkit-scrollbar { display: none; }
+.portal .tabs button { flex: none; white-space: nowrap; }

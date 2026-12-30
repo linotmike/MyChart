@@ -50,7 +50,7 @@ public class QueueEntry {
     @Column(nullable = false, length = 20)
     private QueueStatus status = QueueStatus.WAITING;
     /** facility, day and patient while the entry is open: one open place per patient per facility per day. */
-    @Column(name = "open_patient_key", length = 80)
+    @Column(name = "open_patient_key", length = 100)
     private String openPatientKey;
     @Column(name = "checked_in_at", nullable = false, updatable = false)
     private Instant checkedInAt;
