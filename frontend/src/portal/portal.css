@@ -535,11 +535,12 @@
 
 /* Hospital administrator console */
 .portal .console-heading { font-size: 1rem; margin: 20px 0 8px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
-.portal .kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-bottom: 12px; }
+.portal .kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; margin-bottom: 12px; }
 .portal .kpi { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 2px; }
 .portal .kpi.strong { background: var(--brand-tint); border-color: var(--brand); }
 .portal .kpi-label { color: var(--muted); font-size: .9rem; }
-.portal .kpi-value { font-size: 1.6rem; font-weight: 700; line-height: 1.2; overflow-wrap: anywhere; }
+.portal .kpi { min-width: 0; }
+.portal .kpi-value { font-size: 1.6rem; font-weight: 700; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .portal .kpi .muted { font-size: .85rem; }
 .portal .console-alerts { list-style: none; padding: 0; margin: 8px 0 12px; display: grid; gap: 6px; }
 .portal .console-alert { padding: 10px 14px; border-radius: 10px; background: var(--brand-tint); }
@@ -556,3 +557,12 @@
 .portal .filter-chips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
 .portal .chip-button { border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 6px 12px; min-height: 36px; font-weight: 600; color: var(--muted); }
 .portal .chip-button.on { background: var(--brand); border-color: var(--brand); color: #fff; }
+
+@media (max-width: 560px) {
+  .portal .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .portal .kpi-value { font-size: 1.15rem; }
+}
+/* A queue number keeps its size inside a list row, and the name beside it starts right after it. */
+.portal .rows li > .queue-badge { min-width: 44px; }
+.portal .rows li > .queue-badge + span { flex: 1; min-width: 0; }
+.portal .card > h3 { margin: 18px 0 6px; }

@@ -220,13 +220,13 @@ export function PatientPanel({ desk, patientId, back, notify }: { desk: Desk; pa
           <span className="row-end"><ConfirmButton disabled={busy} label="Cancel" confirmLabel="Cancel visit"
             question={`Cancel the visit with ${a.doctorName}?`}
             onConfirm={() => void run(() => careApi.cancel(patientId, a.id), 'Visit cancelled.')} /></span></li>)}</ul>}
-      <Book desk={desk} patientId={patientId} busy={busy} run={run} />
       {(detail.walkIns?.length ?? 0) > 0 && <details data-testid="walk-in-history"><summary>Walk-in visits ({detail.walkIns!.length})</summary>
         <ul className="rows">{detail.walkIns!.map((w) => <li key={w.id}><span><strong>{dateOnly(w.date)} · number {w.number}</strong>
           <span className="muted">{w.facility} · {departmentLabel(w.department)} · {w.doctor ?? 'Any doctor'} · {QUEUE_STATUS[w.status]}</span></span></li>)}</ul></details>}
       {past.length > 0 && <details><summary>Earlier visits ({past.length})</summary>
         <ul className="rows">{past.map((a) => <li key={a.id}><span><strong>{shortDate(a.startsAt)}</strong>
           <span className="muted">{a.doctorName} · {STATUS[a.status]}</span></span></li>)}</ul></details>}
+      <Book desk={desk} patientId={patientId} busy={busy} run={run} />
     </section>
 
     <Bills desk={desk} patientId={patientId} bills={bills} busy={busy} run={run} paid={setReceipt} setError={setError} />

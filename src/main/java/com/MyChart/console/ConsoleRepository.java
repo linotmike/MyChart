@@ -78,4 +78,41 @@ public interface ConsoleRepository extends Repository<QueueEntry, UUID> {
             """)
     List<AccessEvent> activity(@Param("account") UUID account, @Param("actions") Collection<com.MyChart.models.AccessAction> actions,
                                Pageable page);
+
+    /** Payments completed at this organization's facilities in a period, newest first: counter, online and refunded. */
+    @Query("""
+            select p from Payment p join fetch p.bill b join fetch b.patient join fetch b.facility
+            where p.completedAt >= :from and p.completedAt < :to and b.facility.organization.id = :organizationId
+              and p.status in (com.MyChart.models.PaymentStatus.SUCCEEDED, com.MyChart.models.PaymentStatus.REFUNDED)
+            order by p.completedAt desc
+            """)
+    List<com.MyChart.models.Payment> paymentsBetween(@Param("organizationId") UUID organizationId, @Param("from") Instant from,
+                                                     @Param("to") Instant to);
+
+    /** One cashier's cash taken at the counter in a period: [count, sum]. */
+    @Query("""
+            select count(p), coalesce(sum(p.amountSantim), 0) from Payment p
+            where p.gateway = 'counter' and p.method = com.MyChart.models.PaymentMethod.CASH
+              and p.status = com.MyChart.models.PaymentStatus.SUCCEEDED and p.startedByAccountId = :account
+              and p.completedAt >= :from and p.completedAt < :to and p.bill.facility.organization.id = :organizationId
+            """)
+    List<Object[]> cashTakenBy(@Param("organizationId") UUID organizationId, @Param("account") UUID account,
+                               @Param("from") Instant from, @Param("to") Instant to);
+
+    @Query("""
+            select q from QueueEntry q where q.organization.id = :organizationId and q.queueDate between :from and :to
+            """)
+    List<QueueEntry> queueBetween(@Param("organizationId") UUID organizationId, @Param("from") LocalDate from, @Param("to") LocalDate to);
+
+    @Query("""
+            select r.registeredAt from PatientRegistration r where r.organization.id = :organizationId
+              and r.registeredAt >= :from and r.registeredAt < :to
+            """)
+    List<Instant> registrationsBetween(@Param("organizationId") UUID organizationId, @Param("from") Instant from, @Param("to") Instant to);
+
+    @Query("""
+            select b.createdAt, b.amountSantim from Bill b where b.facility.organization.id = :organizationId
+              and b.createdAt >= :from and b.createdAt < :to and b.status <> com.MyChart.models.BillStatus.VOID
+            """)
+    List<Object[]> billsIssuedBetween(@Param("organizationId") UUID organizationId, @Param("from") Instant from, @Param("to") Instant to);
 }

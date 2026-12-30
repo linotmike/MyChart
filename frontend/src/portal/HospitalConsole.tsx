@@ -18,6 +18,7 @@ const ACTION: Record<string, string> = {
   ORGANIZATION_DOCTOR_REMOVE: 'Removed a doctor', ORGANIZATION_MEMBER_ADD: 'Added a member', ORGANIZATION_MEMBER_ROLE: 'Changed a role',
   ORGANIZATION_MEMBER_REMOVE: 'Removed a member',
 };
+const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const ago = (iso: string | null) => {
   if (!iso) return 'Never';
   const minutes = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
@@ -96,8 +97,9 @@ function Overview({ organizationId, go }: { organizationId: string; go: (tab: Ta
     </section>
 
     <section className="card"><h2>Staff</h2>
-      <p>{data.staff.doctors} doctors · {data.staff.frontDesk} front desk · {data.staff.billing} billing · {data.staff.administrators} administrators
-        {data.staff.pendingInvitations ? ` · ${data.staff.pendingInvitations} invitations waiting` : ''}</p>
+      <p>{count(data.staff.doctors, 'doctor')} · {data.staff.frontDesk} front desk · {data.staff.billing} billing
+        · {count(data.staff.administrators, 'administrator')}
+        {data.staff.pendingInvitations ? ` · ${count(data.staff.pendingInvitations, 'invitation')} waiting` : ''}</p>
       <div className="actions"><button className="button" onClick={() => go('employees')}>See employees</button>
         <button className="button" onClick={() => go('patients')}>See patients</button></div>
     </section>
