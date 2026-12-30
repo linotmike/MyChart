@@ -1356,6 +1356,9 @@ test.describe('QA: front desk', () => {
     await expect(desk).toBeVisible();
     await expect(desk).toContainText(hospital);
 
+    // The desk opens on today's queue; patients are registered from the Patients tab.
+    await expect(desk.getByTestId('queue')).toBeVisible();
+    await page.getByRole('tab', { name: 'Patients' }).click();
     // Register a new patient with the hospital's number.
     await desk.getByRole('button', { name: 'Register a new patient' }).click();
     await page.locator('#fd-given').fill('Hirut');
@@ -1392,7 +1395,7 @@ test.describe('QA: front desk', () => {
     await page.getByRole('tab', { name: 'Payments today' }).click();
     await expect(page.getByTestId('day-total')).toContainText('250');
     await expect(page.getByTestId('cashier-total')).toContainText(deskEmail);
-    await page.getByRole('tab', { name: 'Schedule' }).click();
+    await page.getByRole('tab', { name: 'Appointments' }).click();
     await page.locator('#sc-date').fill(addisDate(1));
     await expect(page.getByTestId('desk-schedule-row').filter({ hasText: patientFamily })).toContainText(doctor.displayName.split(' · ')[0]);
 
@@ -1460,6 +1463,50 @@ test.describe('QA: front desk', () => {
     await desk.dispose();
   });
 
+  test('W1 a walk-in is checked in, gets a number, and a doctor calls them in and finishes', async ({ page }) => {
+    const family = `Walk${RUN}`;
+    // The front desk registers a walk-in and checks them in for any doctor.
+    await signIn(page, email('front.desk'));
+    await page.getByRole('tab', { name: 'Patients' }).click();
+    await page.getByRole('button', { name: 'Register a new patient' }).click();
+    await page.locator('#fd-given').fill('Lemlem');
+    await page.locator('#fd-family').fill(family);
+    await page.locator('#fd-dob').fill('1987-09-01');
+    await page.getByRole('button', { name: 'Register', exact: true }).click();
+    const checkIn = page.getByTestId('check-in');
+    await checkIn.locator('#ci-department').selectOption('GENERAL_OPD');
+    await checkIn.locator('#ci-reason').fill('Fever for two days');
+    await checkIn.getByRole('button', { name: 'Check in' }).click();
+    const ticket = page.getByTestId('queue-ticket');
+    await expect(ticket).toContainText('Queue number');
+    const number = (await ticket.locator('.queue-number').innerText()).trim();
+    expect(number).toMatch(/^\d+$/);
+    await page.getByRole('tab', { name: 'Queue today' }).click();
+    await expect(page.getByTestId('queue-row').filter({ hasText: family })).toContainText('Waiting');
+    await signOut(page);
+
+    // Dr. A works at the hospital: the waiting room shows the walk-in; calling them in opens the chart.
+    await signIn(page, DR_A.email);
+    await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Waiting room' }).click();
+    const room = page.getByTestId('waiting-room-facility').filter({ hasText: `QA Front Desk Hospital ${RUN}` });
+    const waiting = room.getByTestId('waiting-row').filter({ hasText: family });
+    await expect(waiting).toContainText('Fever for two days');
+    await waiting.getByRole('button', { name: 'Call in' }).click();
+    await expect(page.locator('.toast')).toContainText(`Number ${number}`);
+    await expect(page.getByRole('heading', { name: new RegExp(`Lemlem ${family}`) })).toBeVisible();
+    await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Waiting room' }).click();
+    const withMe = page.getByTestId('waiting-room-facility').filter({ hasText: `QA Front Desk Hospital ${RUN}` })
+      .getByTestId('with-me').filter({ hasText: family });
+    await withMe.getByRole('button', { name: 'Done' }).click();
+    await expect(page.locator('.toast')).toContainText(`Finished with Lemlem ${family}`);
+    await signOut(page);
+
+    // The desk sees them as seen.
+    await signIn(page, email('front.desk'));
+    await page.locator('summary', { hasText: 'Seen or left today' }).click();
+    await expect(page.getByTestId('queue-row').filter({ hasText: family })).toContainText('Seen');
+  });
+
   test('F5 a hospital administrator cannot remove or change their own membership', async ({ page }) => {
     const hospital = `QA Front Desk Hospital ${RUN}`;
     const adminEmail = email('hospital.admin');
@@ -1491,7 +1538,7 @@ test.describe('QA: front desk', () => {
     const errors = watchErrors(page);
     await signIn(page, email('front.desk'));
     await expect(page.getByTestId('front-desk')).toBeVisible();
-    for (const tab of ['Patients', 'Schedule', 'Payments today']) {
+    for (const tab of ['Queue today', 'Patients', 'Appointments', 'Payments today']) {
       await page.getByRole('tab', { name: tab }).click();
       await page.waitForTimeout(600);
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);

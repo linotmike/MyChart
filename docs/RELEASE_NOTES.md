@@ -2,6 +2,15 @@
 
 ## 1.1 (in progress)
 
+- **Walk-in queue.** Most patients walk in, so the front desk opens on **Queue today**. **Check in now** on any
+  registered patient (straight after registering, too) takes a department, a doctor or *Any doctor*, and a reason,
+  and gives the day's next **queue number** at that facility, with a printable ticket. The queue shows who's waiting,
+  who's with a doctor, how long the longest wait is, and who was seen or left. Doctors who work there get a **Waiting
+  room**: **Call next** (or **Call in**) takes the next patient who asked for them or for anyone, gives them the
+  record and opens the chart; **Done** finishes the visit, and **Back to queue** returns them. Booked patients who
+  arrive are checked in the same way, and their appointment is completed with the visit. The queue refreshes every
+  20 seconds. The old Schedule tab at the desk is now **Appointments**.
+
 - **Hospitals invite their own doctors.** On the Organization page, **Doctors → Invite a doctor** takes the
   doctor's name, email, the licence number the hospital checked, and where they work. The doctor gets an email,
   sets a password and starts working there straight away, with no review by the MyChart team: the hospital vouches

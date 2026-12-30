@@ -17,4 +17,13 @@ public interface ProviderFacilityAffiliationRepository
             order by p.displayName
             """)
     List<Provider> providersAt(UUID facilityId);
+
+    /** Active hospitals and clinics where this doctor works. */
+    @org.springframework.data.jpa.repository.Query("""
+            select f from com.MyChart.models.Facility f, ProviderFacilityAffiliation a where a.facilityId = f.id
+              and a.providerId = :providerId and f.status = com.MyChart.models.FacilityStatus.ACTIVE
+              and f.type <> com.MyChart.models.FacilityType.PHARMACY
+            order by f.name
+            """)
+    List<com.MyChart.models.Facility> workplacesOf(@org.springframework.data.repository.query.Param("providerId") UUID providerId);
 }

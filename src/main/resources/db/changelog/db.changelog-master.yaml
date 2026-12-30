@@ -61,3 +61,5 @@ databaseChangeLog:
       file: db/changelog/db.changelog-prescription-payment.yaml
   - include:
       file: db/changelog/db.changelog-hospital-doctor-invites.yaml
+  - include:
+      file: db/changelog/db.changelog-walk-in-queue.yaml

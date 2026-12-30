@@ -1,3 +1,4 @@
+import { WaitingRoom } from './WaitingRoom';
 import { PharmacyWorkspace, PrescriptionPanel } from './Pharmacy';
 import { FrontDesk } from './FrontDesk';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
@@ -29,7 +30,7 @@ import { TestLab } from './TestLab';
 // The clinic side: doctors, front-desk staff and platform administrators.
 
 type ClinicPatient = Patient;
-type Page = 'today' | 'inbox' | 'patients' | 'chart' | 'register' | 'schedule' | 'staff' | 'applications' | 'facilities' | 'identity' | 'organizations' | 'organization' | 'audit' | 'security' | 'frontdesk' | 'testlab' | 'pharmacy';
+type Page = 'today' | 'inbox' | 'patients' | 'chart' | 'register' | 'schedule' | 'staff' | 'applications' | 'facilities' | 'identity' | 'organizations' | 'organization' | 'audit' | 'security' | 'frontdesk' | 'testlab' | 'pharmacy' | 'waiting';
 const name = (p: ClinicPatient) => `${p.givenName} ${p.familyName}`;
 const initials = (p: ClinicPatient) => `${p.givenName[0] ?? ''}${p.familyName[0] ?? ''}`;
 const age = (dob: string) => {
@@ -55,7 +56,7 @@ export function ClinicPortal({ session, onSignOut }: { session: Session; onSignO
     if (isAdmin) return 'applications';
     // Open the section an email link points to, such as #inbox.
     const linked = window.location.hash.slice(1);
-    const allowed: Page[] = isProvider ? ['today', 'inbox', 'patients', 'schedule', 'staff', 'frontdesk', 'pharmacy'] : ['today', 'inbox', 'patients', 'schedule', 'frontdesk', 'pharmacy'];
+    const allowed: Page[] = isProvider ? ['today', 'waiting', 'inbox', 'patients', 'schedule', 'staff', 'frontdesk', 'pharmacy'] : ['today', 'inbox', 'patients', 'schedule', 'frontdesk', 'pharmacy'];
     return (allowed as string[]).includes(linked) ? linked as Page : 'today';
   });
   const [menuOpen, setMenuOpen] = useState(false);
@@ -117,6 +118,7 @@ export function ClinicPortal({ session, onSignOut }: { session: Session; onSignO
       { id: 'audit', label: 'Audit log', icon: 'shield' }]
     : [{ id: 'today', label: 'Today', icon: 'today' }, { id: 'inbox', label: 'In Basket', icon: 'messages' },
       { id: 'patients', label: 'Patients', icon: 'users' },
+      ...(isProvider ? [{ id: 'waiting' as Page, label: 'Waiting room', icon: 'users' as IconName }] : []),
       { id: 'schedule', label: 'Schedule', icon: 'visits' }, ...(isProvider ? [{ id: 'staff' as Page, label: 'Staff', icon: 'profile' as IconName }] : []),
       ...(administers ? [{ id: 'organization' as Page, label: 'Organization', icon: 'home' as IconName }] : [])];
   if (isAdmin && session.testLabEnabled) nav.push({ id: 'testlab', label: 'Test Lab', icon: 'clipboard' });
@@ -193,6 +195,7 @@ export function ClinicPortal({ session, onSignOut }: { session: Session; onSignO
         {page === 'schedule' && (me ? <Schedule key={me.id} provider={me} notify={notify} /> : <EmptyCard icon="visits" title="No schedule" text="You are not linked to a provider yet." />)}
         {page === 'staff' && isProvider && <StaffPage notify={notify} />}
         {page === 'organization' && administers && <MyOrganization memberships={memberships} notify={notify} me={session.email} />}
+        {page === 'waiting' && isProvider && <WaitingRoom myId={me?.id ?? null} openChart={openChart} notify={notify} />}
         {page === 'frontdesk' && atFrontDesk && <FrontDesk memberships={memberships} notify={notify} />}
         {page === 'pharmacy' && atPharmacy && <PharmacyWorkspace notify={notify} />}
       </>}
