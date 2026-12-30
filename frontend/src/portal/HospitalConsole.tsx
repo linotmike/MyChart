@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { ConsoleEmployee, ConsoleOverview, ConsolePatient, FrontDesk as Desk, Membership, consoleApi, frontDeskApi } from '../api';
 import { EmptyCard, Loading, PageTitle, birr, dateOnly, errorText, shortDate, time } from './PatientPortal';
 import { MyOrganization } from './Organizations';
+import { HospitalSettingsPanel } from './HospitalSettings';
 import { PatientPanel } from './FrontDesk';
 import { Icon } from './icons';
 
@@ -44,7 +45,7 @@ export function HospitalConsole({ memberships, notify, me }: { memberships: Memb
     {tab === 'overview' && <Overview key={organizationId} organizationId={organizationId} go={setTab} />}
     {tab === 'employees' && <Employees key={organizationId} organizationId={organizationId} />}
     {tab === 'patients' && <Patients key={organizationId} organizationId={organizationId} notify={notify} />}
-    {tab === 'settings' && <MyOrganization key={organizationId}
+    {tab === 'settings' && <SettingsTab key={organizationId} organizationId={organizationId}
       memberships={memberships.filter((m) => m.organizationId === organizationId)} notify={notify} me={me} />}
   </div>;
 }
@@ -227,5 +228,21 @@ function Patients({ organizationId, notify }: { organizationId: string; notify: 
             <td>{p.outstandingEtb > 0 ? <span className="warn-text">{birr.format(p.outstandingEtb)}</span> : '–'}</td>
             <td>{p.hasMyChartAccount ? 'Yes' : 'Not yet'}</td></tr>)}</tbody></table></div></section>
       </>}
+  </div>;
+}
+
+/** Settings: the hospital's own settings, and its staff, doctors and facilities. */
+function SettingsTab({ organizationId, memberships, notify, me }: { organizationId: string; memberships: Membership[];
+  notify: (text: string) => void; me: string }) {
+  const [part, setPart] = useState<'hospital' | 'people'>('hospital');
+  return <div>
+    <div className="filter-chips" role="group" aria-label="Settings">
+      <button className={`chip-button${part === 'hospital' ? ' on' : ''}`} aria-pressed={part === 'hospital'} onClick={() => setPart('hospital')}>
+        Departments, prices and receipts</button>
+      <button className={`chip-button${part === 'people' ? ' on' : ''}`} aria-pressed={part === 'people'} onClick={() => setPart('people')}>
+        Staff, doctors and facilities</button>
+    </div>
+    {part === 'hospital' ? <HospitalSettingsPanel organizationId={organizationId} notify={notify} />
+      : <MyOrganization memberships={memberships} notify={notify} me={me} />}
   </div>;
 }

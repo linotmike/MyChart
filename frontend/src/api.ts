@@ -362,7 +362,35 @@ export const staffInvitationApi = {
   },
 };
 
-export interface FrontDesk { organizationId: string; name: string; facilities: { id: string; name: string }[]; doctors: { id: string; name: string }[] }
+export interface OpeningDay { open: boolean; opens: string | null; closes: string | null }
+export interface PriceItem { id: string; name: string; amountEtb: number; department: Department | null }
+export interface HospitalSettings {
+  organizationId: string; departments: Department[]; autoNumber: boolean; numberPrefix: string | null; nextNumber: number;
+  nextHospitalNumber: string | null;
+  receipt: { name: string | null; address: string | null; phone: string | null; tin: string | null; footer: string | null };
+  openingHours: OpeningDay[] | null; openNow: boolean | null; todayHours: string | null; prices: PriceItem[]; updatedAt: string;
+}
+export interface HospitalSettingsUpdate {
+  departments: Department[]; autoNumber: boolean; numberPrefix: string; nextNumber: number; receiptName: string; receiptAddress: string;
+  receiptPhone: string; receiptTin: string; receiptFooter: string; openingHours: OpeningDay[] | null;
+}
+/** A hospital's own settings: administrators change them, the front desk uses them. */
+export const settingsApi = {
+  get: (organization: string, signal: AbortSignal) => read<HospitalSettings>(`/api/v1/organizations/${organization}/settings`, signal),
+  update: async (organization: string, body: HospitalSettingsUpdate): Promise<HospitalSettings> =>
+    (await mutate(`/api/v1/organizations/${organization}/settings`, json(body), 'application/json', 'PUT')).json() as Promise<HospitalSettings>,
+  addPrice: async (organization: string, name: string, amountEtb: string, department: Department | null): Promise<void> => {
+    await mutate(`/api/v1/organizations/${organization}/settings/prices`, json({ name, amountEtb, department }), 'application/json');
+  },
+  changePrice: async (organization: string, id: string, name: string, amountEtb: string, department: Department | null): Promise<void> => {
+    await mutate(`/api/v1/organizations/${organization}/settings/prices/${id}`, json({ name, amountEtb, department }), 'application/json', 'PUT');
+  },
+  removePrice: async (organization: string, id: string): Promise<void> => {
+    await mutate(`/api/v1/organizations/${organization}/settings/prices/${id}`, undefined, undefined, 'DELETE');
+  },
+};
+export interface FrontDesk { organizationId: string; name: string; facilities: { id: string; name: string }[]; doctors: { id: string; name: string }[];
+  settings: HospitalSettings | null }
 export interface DeskPatient {
   id: string; givenName: string; familyName: string; dateOfBirth: string; phoneNumber: string | null; nationalIdLast4: string | null;
   hospitalNumber: string | null; registeredAt: string; hasMyChartAccount: boolean;

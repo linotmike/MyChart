@@ -1588,6 +1588,60 @@ test.describe('QA: front desk', () => {
     await context.close();
   });
 
+  test('S1 the administrator sets departments, numbers, receipts, hours and prices; the front desk uses them', async ({ page }) => {
+    await signIn(page, email('hospital.admin'));
+    await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Hospital' }).click();
+    await page.getByRole('tab', { name: 'Settings' }).click();
+    const settings = page.getByTestId('general-settings');
+    await settings.getByLabel('Dental').uncheck();
+    await settings.locator('#hs-auto').check();
+    await settings.locator('#hs-prefix').fill('E2E-');
+    await settings.locator('#hs-next').fill('500');
+    await expect(settings.getByTestId('number-preview')).toHaveText('E2E-000500');
+    await settings.locator('#hs-rtin').fill('0012345678');
+    await settings.locator('#hs-raddress').fill('Africa Avenue, Bole');
+    await settings.locator('#hs-rfooter').fill('Thank you for choosing us');
+    await settings.getByRole('button', { name: 'Set opening hours' }).click();
+    await settings.getByTestId('hours-row').nth(6).getByRole('checkbox').check();
+    await settings.getByTestId('hours-row').nth(6).getByRole('button', { name: '24 hours' }).click();
+    for (let i = 0; i < 6; i++) await settings.getByTestId('hours-row').nth(i).getByRole('button', { name: '24 hours' }).click();
+    await settings.getByRole('button', { name: 'Save settings' }).click();
+    await expect(page.getByText('Settings saved.')).toBeVisible();
+
+    const prices = page.getByTestId('price-list');
+    await prices.getByRole('button', { name: 'Add a service' }).click();
+    await prices.locator('#pr-name').fill(`Card fee ${RUN}`);
+    await prices.locator('#pr-amount').fill('75');
+    await prices.getByRole('button', { name: 'Add to price list' }).click();
+    await expect(prices.getByTestId('price-item').filter({ hasText: `Card fee ${RUN}` })).toContainText('75.00');
+    await signOut(page);
+
+    // The front desk: open now, the next number, only the hospital's departments, the price list and the receipt header.
+    await signIn(page, email('front.desk'));
+    await expect(page.getByTestId('desk-hours')).toContainText('Open now');
+    await page.getByRole('tab', { name: 'Patients' }).click();
+    await page.getByRole('button', { name: 'Register a new patient' }).click();
+    await expect(page.locator('#fd-number')).toHaveAttribute('placeholder', 'Leave empty for E2E-000500');
+    await page.locator('#fd-given').fill('Numbered'); await page.locator('#fd-family').fill(`Settings${RUN}`);
+    await page.locator('#fd-dob').fill('1992-03-03');
+    await page.getByRole('button', { name: 'Register', exact: true }).click();
+    await expect(page.locator('.details')).toContainText('E2E-000500');
+    const departments = await page.getByTestId('check-in').locator('#ci-department option').allInnerTexts();
+    expect(departments).not.toContain('Dental');
+    expect(departments.length).toBeGreaterThan(3);
+    await page.getByRole('button', { name: 'New bill' }).click();
+    await page.locator('#nb-price').selectOption({ label: `Card fee ${RUN} · ETB 75.00` });
+    await expect(page.locator('#nb-desc')).toHaveValue(`Card fee ${RUN}`);
+    await expect(page.locator('#nb-amount')).toHaveValue('75');
+    await page.getByRole('button', { name: 'Add bill' }).click();
+    const bill = page.getByTestId('desk-bill').filter({ hasText: `Card fee ${RUN}` });
+    await bill.getByRole('button', { name: 'Take payment' }).click();
+    await bill.getByRole('button', { name: /Confirm .* received/ }).click();
+    const receipt = page.getByTestId('counter-receipt');
+    await expect(receipt.getByTestId('receipt-header')).toContainText('TIN 0012345678');
+    await expect(receipt).toContainText('Thank you for choosing us');
+  });
+
   test('F2 the front desk fits a phone screen', async ({ browser }) => {
     const context = await browser.newContext({ viewport: { width: 360, height: 780 }, timezoneId: 'Africa/Addis_Ababa' });
     const page = await context.newPage();

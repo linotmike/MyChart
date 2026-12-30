@@ -2,6 +2,13 @@
 
 ## 1.1 (in progress)
 
+- **Hospital settings.** Under **Hospital → Settings**, administrators now keep: the **departments** the hospital
+  runs (check-in offers only those); **automatic hospital numbers** with their own prefix and next number (numbers
+  typed by hand still work, and numbers already in use are skipped; two desks never get the same one); the
+  **receipt header** (name, address, phone, TIN and a closing line) printed on every front desk receipt; **opening
+  hours** for each day, shown at the front desk with whether the hospital is open now; and a **price list** the front
+  desk picks from when it makes a bill. A bill copies the name and price, so changing the list never changes old
+  bills. Staff, doctors and facilities moved to the second part of Settings. Changes are recorded in the access log.
 - **Hospital console.** A hospital's administrators get a **Hospital** section (clinics and health groups keep the
   name *Organization*) with four tabs. **Overview** shows today at a glance and refreshes every 30 seconds: who's
   waiting, with a doctor, seen or left, the average and longest wait, new registrations, money collected by cash,

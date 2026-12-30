@@ -7,6 +7,7 @@ import {
 import { Bill, portalApi } from './portalApi';
 import { ConfirmButton, EmptyCard, Loading, PageTitle, birr, dateOnly, errorText, shortDate, time, todayInAddis } from './PatientPortal';
 import { Icon } from './icons';
+import { ReceiptHeader } from './HospitalSettings';
 
 // The hospital front desk: registration, booking with the hospital's doctors, bills and payments at the counter.
 // It shows no clinical information: health issues, medications, results and visit notes stay with the care team.
@@ -41,6 +42,9 @@ export function FrontDesk({ memberships, notify }: { memberships: Membership[]; 
     {desks.length > 1 && <div className="form inline-form"><label htmlFor="desk-org">Hospital or clinic</label>
       <select id="desk-org" value={organizationId} onChange={(event) => setOrganizationId(event.target.value)}>
         {desks.map((m) => <option key={m.organizationId} value={m.organizationId}>{m.organizationName}</option>)}</select></div>}
+    {desk?.settings?.todayHours && <p className="muted desk-hours" data-testid="desk-hours">
+      <span className={`open-dot${desk.settings.openNow ? ' on' : ''}`} aria-hidden="true" />
+      {desk.settings.openNow ? 'Open now' : 'Closed now'} · today {desk.settings.todayHours}</p>}
     {error && <div className="banner error" role="alert">{error}</div>}
     {!desk ? (!error && <Loading />) : <>
       <p className="muted">{desk.name} · You can see patients' details, visits here and bills. Health records stay with their care team.</p>
@@ -130,7 +134,9 @@ function Register({ desk, cancel, done }: { desk: Desk; cancel: () => void; done
       <div className="two-col"><div><label htmlFor="fd-dob">Date of birth</label><input id="fd-dob" name="dob" type="date" max={todayInAddis()} required disabled={busy} /></div>
         <div><label htmlFor="fd-phone">Mobile phone</label><input id="fd-phone" name="phone" type="tel" maxLength={24} placeholder="09…" disabled={busy} /></div></div>
       <div className="two-col"><div><label htmlFor="fd-fayda">Fayda number (optional)</label><input id="fd-fayda" name="fayda" inputMode="numeric" maxLength={32} disabled={busy} /></div>
-        <div><label htmlFor="fd-number">Hospital number (optional)</label><input id="fd-number" name="number" maxLength={40} pattern="[A-Za-z0-9/_\-]*" disabled={busy} /></div></div>
+        <div><label htmlFor="fd-number">Hospital number {desk.settings?.autoNumber ? '' : '(optional)'}</label>
+          <input id="fd-number" name="number" maxLength={40} pattern="[A-Za-z0-9/_\-]*" disabled={busy}
+            placeholder={desk.settings?.nextHospitalNumber ? `Leave empty for ${desk.settings.nextHospitalNumber}` : undefined} /></div></div>
       <label htmlFor="fd-doctor">Primary doctor here (optional)</label>
       <select id="fd-doctor" name="doctor" disabled={busy} defaultValue=""><option value="">Not yet</option>
         {desk.doctors.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select>
@@ -203,10 +209,12 @@ export function PatientPanel({ desk, patientId, back, notify }: { desk: Desk; pa
       </dl></section>
     {error && <div className="banner error" role="alert">{error}</div>}
     {receipt && <section className="card receipt-card" data-testid="counter-receipt" role="status">
+      {desk.settings && <ReceiptHeader receipt={desk.settings.receipt} />}
       <h2>Payment received</h2>
       <p><strong>Receipt {receipt.receipt}</strong></p>
       <p>{birr.format(receipt.amountEtb)} · {receipt.method === 'CASH' ? 'Cash' : 'Card'}{receipt.reference ? ` · ${receipt.reference}` : ''}</p>
       <p className="muted">{shortDate(receipt.receivedAt)} {time(receipt.receivedAt)} · Received by {receipt.receivedBy}</p>
+      {desk.settings?.receipt.footer && <p className="receipt-footer">{desk.settings.receipt.footer}</p>}
       <div className="actions"><button className="button" onClick={() => window.print()}>Print receipt</button>
         <button className="button" onClick={() => setReceipt(null)}>Done</button></div>
     </section>}
@@ -318,6 +326,15 @@ function Bills({ desk, patientId, bills, busy, run, paid, setError }: {
     {due.length === 0 && !adding && bills.length > 0 && <p className="muted">Nothing due.</p>}
     {adding ? <form className="form" onSubmit={(event) => void create(event)}>
       <h3>New bill</h3>
+      {(desk.settings?.prices.length ?? 0) > 0 && <><label htmlFor="nb-price">From the price list</label>
+        <select id="nb-price" defaultValue="" disabled={busy} onChange={(event) => {
+          const item = desk.settings!.prices.find((p) => p.id === event.target.value);
+          const form = event.target.form!;
+          (form.elements.namedItem('description') as HTMLInputElement).value = item?.name ?? '';
+          (form.elements.namedItem('amount') as HTMLInputElement).value = item ? String(item.amountEtb) : '';
+        }}>
+          <option value="">Choose a service, or type below</option>
+          {desk.settings!.prices.map((p) => <option key={p.id} value={p.id}>{p.name} · {birr.format(p.amountEtb)}</option>)}</select></>}
       <label htmlFor="nb-desc">What it's for</label><input id="nb-desc" name="description" required maxLength={200} placeholder="e.g. Card and consultation" disabled={busy} />
       <div className="two-col"><div><label htmlFor="nb-amount">Amount (ETB)</label>
         <input id="nb-amount" name="amount" type="number" min="1" max="1000000" step="0.01" required disabled={busy} /></div>
@@ -393,6 +410,7 @@ const QUEUE_STATUS: Record<QueueEntry['status'], string> = { WAITING: 'Waiting',
 
 /** Walk-ins: check the patient in now, with a department and, if they want, a doctor. */
 function CheckIn({ desk, patientId, name, notify }: { desk: Desk; patientId: string; name: string; notify: (text: string) => void }) {
+  const departments = desk.settings?.departments ?? DEPARTMENTS.map((d) => d.id);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [entry, setEntry] = useState<QueueEntry | null>(null);
@@ -422,8 +440,8 @@ function CheckIn({ desk, patientId, name, notify }: { desk: Desk; patientId: str
     <form className="form" onSubmit={(event) => void submit(event)}>
       <div className="two-col">
         <div><label htmlFor="ci-department">Department</label>
-          <select id="ci-department" name="department" defaultValue="GENERAL_OPD" disabled={busy}>
-            {DEPARTMENTS.map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}</select></div>
+          <select id="ci-department" name="department" defaultValue={departments.includes('GENERAL_OPD') ? 'GENERAL_OPD' : departments[0]} disabled={busy}>
+            {DEPARTMENTS.filter((d) => departments.includes(d.id)).map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}</select></div>
         <div><label htmlFor="ci-doctor">Doctor</label>
           <select id="ci-doctor" name="doctor" defaultValue="" disabled={busy}>
             <option value="">Any doctor (next available)</option>
