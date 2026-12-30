@@ -316,6 +316,34 @@ export const organizationDoctorsApi = {
     await mutate(`/api/v1/organizations/${organization}/doctors/${doctor}?facilityId=${facilityId}`, undefined, undefined, 'DELETE');
   },
 };
+export interface ConsoleOverview {
+  date: string;
+  queue: { waiting: number; withDoctor: number; seen: number; left: number; averageWaitMinutes: number | null; longestWaitMinutes: number | null };
+  doctors: { id: string; name: string; seenToday: number; withNow: number; waitingForThem: number; hasHours: boolean }[];
+  money: { cash: number; card: number; online: number; total: number; outstandingBills: number; outstanding: number };
+  patients: { registeredToday: number; registeredThisWeek: number; total: number };
+  staff: { doctors: number; frontDesk: number; billing: number; administrators: number; pendingInvitations: number };
+  alerts: { level: 'info' | 'warning'; text: string }[];
+}
+export interface ConsoleEmployee {
+  memberId: string; accountId: string; name: string | null; email: string; doctor: boolean; role: OrganizationRole; enabled: boolean;
+  addedAt: string; lastSignInAt: string | null; facilities: string[]; hasHours: boolean | null;
+  thisWeek: { seen: number; checkIns: number; payments: number; paymentsEtb: number };
+}
+export interface ConsolePatient {
+  id: string; name: string; dateOfBirth: string; phoneNumber: string | null; hospitalNumber: string | null; registeredAt: string;
+  hasMyChartAccount: boolean; visits: number; lastVisitAt: string | null; outstandingEtb: number;
+}
+/** A hospital administrator's console: today's work, staff and patients. No health records. */
+export const consoleApi = {
+  overview: (organization: string, signal: AbortSignal) => read<ConsoleOverview>(`/api/v1/organizations/${organization}/console/overview`, signal),
+  employees: (organization: string, signal: AbortSignal) => read<ConsoleEmployee[]>(`/api/v1/organizations/${organization}/console/employees`, signal),
+  activity: (organization: string, member: string, signal: AbortSignal) =>
+    read<{ at: string; action: string; outcome: string }[]>(`/api/v1/organizations/${organization}/console/employees/${member}/activity`, signal),
+  patients: (organization: string, q: string, signal: AbortSignal) =>
+    read<ConsolePatient[]>(`/api/v1/organizations/${organization}/console/patients?q=${encodeURIComponent(q)}`, signal),
+};
+
 export interface PendingInvitation { id: string; email: string; role: OrganizationRole; sentAt: string | null; expiresAt: string; doctorName?: string | null }
 /** Staff invitations: an organization's administrators invite people to join by email. */
 export const staffInvitationApi = {
@@ -343,7 +371,9 @@ export interface DeskAppointment {
   id: string; patientId: string; patientName: string; hospitalNumber: string | null; doctorId: string; doctorName: string;
   startsAt: string; endsAt: string; status: 'SCHEDULED' | 'CANCELLED' | 'COMPLETED' | 'NO_SHOW';
 }
-export interface DeskPatientDetail { patient: DeskPatient; appointments: DeskAppointment[] }
+export interface DeskWalkIn { id: string; number: number; date: string; facility: string; department: Department; doctor: string | null;
+  status: QueueStatus; checkedInAt: string }
+export interface DeskPatientDetail { patient: DeskPatient; appointments: DeskAppointment[]; walkIns?: DeskWalkIn[] }
 export interface RegisterPatient {
   givenName: string; familyName: string; dateOfBirth: string; nationalId?: string; phoneNumber?: string; hospitalNumber?: string;
   doctorId?: string | null; acknowledgePossibleDuplicate?: boolean;

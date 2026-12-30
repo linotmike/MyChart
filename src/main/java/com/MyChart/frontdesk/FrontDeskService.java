@@ -64,6 +64,10 @@ public class FrontDeskService {
     private final ClinicalAccess access;
     private final Notifier notifier;
     private final com.MyChart.repositories.FacilityRepository facilities;
+    private com.MyChart.queue.QueueEntryRepository queueEntries;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setQueueEntries(com.MyChart.queue.QueueEntryRepository queueEntries) { this.queueEntries = queueEntries; }
 
     public FrontDeskService(PatientRegistrationRepository registrations, OrganizationRepository organizations,
                             PatientRepository patients, AccountRepository accounts, ClinicalAccess access, Notifier notifier,
@@ -88,7 +92,10 @@ public class FrontDeskService {
     public record DeskAppointment(UUID id, UUID patientId, String patientName, String hospitalNumber, UUID doctorId,
                                   String doctorName, Instant startsAt, Instant endsAt, String status) {}
 
-    public record PatientDetail(DeskPatient patient, List<DeskAppointment> appointments) {}
+    public record DeskWalkIn(UUID id, int number, LocalDate date, String facility, String department, String doctor, String status,
+                             Instant checkedInAt) {}
+
+    public record PatientDetail(DeskPatient patient, List<DeskAppointment> appointments, List<DeskWalkIn> walkIns) {}
 
     public record RegisterRequest(@NotBlank @Size(max = 100) String givenName, @NotBlank @Size(max = 100) String familyName,
                                   @NotNull @Past LocalDate dateOfBirth, @Size(max = 32) String nationalId,
@@ -200,7 +207,13 @@ public class FrontDeskService {
                 .orElseThrow(() -> new ResourceNotFoundException("Patient not found"));
         List<DeskAppointment> visits = registrations.appointmentsHere(patientId, organizationId, PageRequest.of(0, 30)).stream()
                 .map(a -> appointment(a, registration.getHospitalNumber())).toList();
-        return new PatientDetail(view(registration), visits);
+        List<DeskWalkIn> walkIns = queueEntries == null ? List.of() : queueEntries
+                .findByPatient_IdAndOrganization_IdOrderByCheckedInAtDesc(patientId, organizationId).stream().limit(30)
+                .map(q -> new DeskWalkIn(q.getId(), q.getQueueNumber(), q.getQueueDate(), q.getFacility().getName(),
+                        q.getDepartment().name(), q.getProvider() != null ? q.getProvider().getDisplayName()
+                        : q.getRequestedProvider() != null ? q.getRequestedProvider().getDisplayName() : null,
+                        q.getStatus().name(), q.getCheckedInAt())).toList();
+        return new PatientDetail(view(registration), visits, walkIns);
     }
 
     @PreAuthorize("@clinicalAccess.isFrontDeskAt(#organizationId)")

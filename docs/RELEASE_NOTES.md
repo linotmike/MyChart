@@ -2,6 +2,17 @@
 
 ## 1.1 (in progress)
 
+- **Hospital console.** A hospital's administrators get a **Hospital** section (clinics and health groups keep the
+  name *Organization*) with four tabs. **Overview** shows today at a glance and refreshes every 30 seconds: who's
+  waiting, with a doctor, seen or left, the average and longest wait, new registrations, money collected by cash,
+  card and online, unpaid bills, each doctor's patients today and whether their working hours are set, the staff,
+  and alerts (long waits, doctors without hours, no front desk, invitations not yet accepted). **Employees** lists
+  everyone with their role, where doctors work, this week's work (patients seen, check-ins, payments taken) and last
+  sign-in, filtered by role; opening someone shows their sign-ins and desk work. Which records doctors open is never
+  shown there: that stays in each patient's own access log. **Patients** lists the hospital's registered patients
+  with hospital number, phone, visits, last visit, unpaid amount and whether they use MyChart, and opens the front
+  desk patient page. **Settings** is the former organization page (facilities, doctors, members, invitations).
+  The front desk patient page now also lists the patient's **walk-in visits**.
 - **Walk-in queue.** Most patients walk in, so the front desk opens on **Queue today**. **Check in now** on any
   registered patient (straight after registering, too) takes a department, a doctor or *Any doctor*, and a reason,
   and gives the day's next **queue number** at that facility, with a printable ticket. The queue shows who's waiting,

@@ -165,7 +165,7 @@ function LinkExisting({ desk, cancel, done }: { desk: Desk; cancel: () => void; 
     </form></section>;
 }
 
-function PatientPanel({ desk, patientId, back, notify }: { desk: Desk; patientId: string; back: () => void; notify: (text: string) => void }) {
+export function PatientPanel({ desk, patientId, back, notify }: { desk: Desk; patientId: string; back: () => void; notify: (text: string) => void }) {
   const [detail, setDetail] = useState<DeskPatientDetail | null>(null);
   const [bills, setBills] = useState<Bill[]>([]);
   const [version, setVersion] = useState(0);
@@ -221,6 +221,9 @@ function PatientPanel({ desk, patientId, back, notify }: { desk: Desk; patientId
             question={`Cancel the visit with ${a.doctorName}?`}
             onConfirm={() => void run(() => careApi.cancel(patientId, a.id), 'Visit cancelled.')} /></span></li>)}</ul>}
       <Book desk={desk} patientId={patientId} busy={busy} run={run} />
+      {(detail.walkIns?.length ?? 0) > 0 && <details data-testid="walk-in-history"><summary>Walk-in visits ({detail.walkIns!.length})</summary>
+        <ul className="rows">{detail.walkIns!.map((w) => <li key={w.id}><span><strong>{dateOnly(w.date)} · number {w.number}</strong>
+          <span className="muted">{w.facility} · {departmentLabel(w.department)} · {w.doctor ?? 'Any doctor'} · {QUEUE_STATUS[w.status]}</span></span></li>)}</ul></details>}
       {past.length > 0 && <details><summary>Earlier visits ({past.length})</summary>
         <ul className="rows">{past.map((a) => <li key={a.id}><span><strong>{shortDate(a.startsAt)}</strong>
           <span className="muted">{a.doctorName} · {STATUS[a.status]}</span></span></li>)}</ul></details>}

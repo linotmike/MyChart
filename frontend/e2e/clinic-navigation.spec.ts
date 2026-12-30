@@ -131,6 +131,11 @@ async function clinic(page: BrowserPage, staff = false, organizationAdmin = fals
       item.reviewedAt = '2026-12-21T09:00:00Z'; item.reviewedBy = 'staff@example.test';
       return json(item);
     }
+    if (path === '/api/v1/organizations/org-a/console/overview') return json({ date: '2026-12-21',
+      queue: { waiting: 0, withDoctor: 0, seen: 0, left: 0, averageWaitMinutes: null, longestWaitMinutes: null }, doctors: [],
+      money: { cash: 0, card: 0, online: 0, total: 0, outstandingBills: 0, outstanding: 0 },
+      patients: { registeredToday: 0, registeredThisWeek: 0, total: 0 },
+      staff: { doctors: 0, frontDesk: 0, billing: 0, administrators: 1, pendingInvitations: 0 }, alerts: [] });
     const dashboard = /^\/api\/v1\/dashboard\/providers\/([^/]+)(\/review-items)?$/.exec(path);
     if (dashboard) {
       if (dashboard[2]) {

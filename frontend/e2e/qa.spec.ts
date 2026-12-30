@@ -831,6 +831,7 @@ test.describe('QA: screens', () => {
     await signIn(page, DR_A.email);
     await page.locator('.shortcut-inner').getByText('Organization', { exact: true }).click();
     await expect(page.getByRole('heading', { name: group })).toBeVisible();
+    await page.getByRole('tab', { name: 'Settings' }).click();
     await page.locator('#mem-email').fill(DR_B.email);
     await page.locator('#mem-role').selectOption('CLINICIAN');
     await page.getByRole('button', { name: 'Add member' }).click();
@@ -1521,7 +1522,8 @@ test.describe('QA: front desk', () => {
     await admin.dispose(); await visitor.dispose();
 
     await signIn(page, adminEmail);
-    await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Organization' }).click();
+    await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Hospital' }).click();
+    await page.getByRole('tab', { name: 'Settings' }).click();
     const own = page.getByTestId('organization-member').filter({ hasText: adminEmail });
     await expect(own).toContainText('You');
     await expect(own.getByTestId('own-role')).toHaveText('Administrator');
@@ -1530,6 +1532,60 @@ test.describe('QA: front desk', () => {
     // A doctor here is shown as a doctor, with doctor choices only.
     const doctor = page.getByTestId('organization-member').filter({ hasText: 'Doctor' }).first();
     await expect(doctor.locator('select.role-select option')).toHaveText(['Doctor', 'Doctor · Administrator']);
+  });
+
+  test('H1 the hospital administrator sees today, the employees and the patients', async ({ page }) => {
+    const family = `Walk${RUN}`;
+    await signIn(page, email('hospital.admin'));
+    await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Hospital' }).click();
+    const overview = page.getByTestId('console-overview');
+    await expect(overview).toContainText('Patients today');
+    expect(Number(await page.getByTestId('kpi-seen').locator('.kpi-value').innerText())).toBeGreaterThanOrEqual(1);
+    await expect(page.getByTestId('kpi-collected')).toContainText('ETB');
+    await expect(page.getByTestId('console-doctor').first()).toBeVisible();
+
+    // Employees: the front desk's work this week, and their desk activity.
+    await page.getByRole('tab', { name: 'Employees' }).click();
+    const desk = page.getByTestId('console-employee').filter({ hasText: email('front.desk') });
+    await expect(desk).toContainText('Front desk');
+    await expect(desk).toContainText('check-ins');
+    await page.getByRole('button', { name: /^Doctors \(/ }).click();
+    await expect(page.getByTestId('console-employee').first()).toContainText('Doctor');
+    await expect(page.getByTestId('console-employee').filter({ hasText: email('front.desk') })).toHaveCount(0);
+    await page.getByRole('button', { name: /^Everyone/ }).click();
+    await page.getByTestId('console-employee').filter({ hasText: email('front.desk') }).getByRole('button').click();
+    await expect(page.getByTestId('console-employee-detail')).toContainText('Recent activity');
+    await expect(page.getByTestId('employee-activity').filter({ hasText: 'Checked a patient in' }).first()).toBeVisible();
+    await page.getByRole('button', { name: 'All employees' }).click();
+
+    // Patients: the walk-in from W1, with their visit, opens on the front desk patient page with walk-in history.
+    await page.getByRole('tab', { name: 'Patients' }).click();
+    await page.getByLabel('Search patients').fill(family);
+    await page.getByRole('button', { name: 'Search', exact: true }).click();
+    const row = page.getByTestId('console-patient').filter({ hasText: family });
+    await expect(row).toHaveCount(1);
+    await expect(row.locator('td').nth(3)).toHaveText('1');
+    await row.getByRole('button').click();
+    await page.getByTestId('walk-in-history').locator('summary').click();
+    await expect(page.getByTestId('walk-in-history')).toContainText('General OPD');
+
+    // Settings keeps the organization page.
+    await page.getByRole('tab', { name: 'Settings' }).click();
+    await expect(page.getByTestId('organization-member').first()).toBeVisible();
+  });
+
+  test('H2 the hospital console fits a phone screen', async ({ browser }) => {
+    const context = await browser.newContext({ viewport: { width: 360, height: 780 }, timezoneId: 'Africa/Addis_Ababa' });
+    const page = await context.newPage();
+    await signIn(page, email('hospital.admin'));
+    await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Hospital' }).click();
+    for (const tab of ['Overview', 'Employees', 'Patients', 'Settings']) {
+      await page.getByRole('tab', { name: tab }).click();
+      await page.waitForTimeout(600);
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      expect(overflow, `${tab}: horizontal overflow`).toBeLessThanOrEqual(0);
+    }
+    await context.close();
   });
 
   test('F2 the front desk fits a phone screen', async ({ browser }) => {
