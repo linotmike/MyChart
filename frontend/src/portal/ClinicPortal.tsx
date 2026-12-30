@@ -13,6 +13,7 @@ import { SourceTag } from './SourceTag';
 import { AdminFacilities } from './AdminFacilities';
 import { AdminIdentity } from './AdminIdentity';
 import { AdminOrganizations, MyOrganization } from './Organizations';
+import { HospitalConsole } from './HospitalConsole';
 import { AdminAudit } from './AdminAudit';
 import { Icon, IconName, Logo } from './icons';
 import {
@@ -96,6 +97,8 @@ export function ClinicPortal({ session, onSignOut }: { session: Session; onSignO
     return () => controller.abort();
   }, [isAdmin]);
   const administers = memberships.some((m) => m.role === 'ADMIN');
+  const administersHospital = memberships.some((m) => m.role === 'ADMIN' && m.organizationKind !== 'PHARMACY');
+  const administersKind = memberships.find((m) => m.role === 'ADMIN' && m.organizationKind !== 'PHARMACY')?.organizationKind;
   const atPharmacy = memberships.some((m) => m.role === 'PHARMACIST' || (m.role === 'ADMIN' && m.organizationKind === 'PHARMACY'));
   const atFrontDesk = memberships.some((m) => m.role === 'FRONT_DESK' || (m.role === 'ADMIN' && m.organizationKind !== 'PHARMACY'));
   // Staff who work only at a hospital front desk or a pharmacy, for no doctor, start there.
@@ -120,7 +123,7 @@ export function ClinicPortal({ session, onSignOut }: { session: Session; onSignO
       { id: 'patients', label: 'Patients', icon: 'users' },
       ...(isProvider ? [{ id: 'waiting' as Page, label: 'Waiting room', icon: 'users' as IconName }] : []),
       { id: 'schedule', label: 'Schedule', icon: 'visits' }, ...(isProvider ? [{ id: 'staff' as Page, label: 'Staff', icon: 'profile' as IconName }] : []),
-      ...(administers ? [{ id: 'organization' as Page, label: 'Organization', icon: 'home' as IconName }] : [])];
+      ...(administers ? [{ id: 'organization' as Page, label: administersKind === 'HOSPITAL' ? 'Hospital' : 'Organization', icon: 'home' as IconName }] : [])];
   if (isAdmin && session.testLabEnabled) nav.push({ id: 'testlab', label: 'Test Lab', icon: 'clipboard' });
   if (!isAdmin && atPharmacy) nav.unshift({ id: 'pharmacy', label: 'Prescriptions', icon: 'medications' });
   if (!isAdmin && atFrontDesk) nav.unshift({ id: 'frontdesk', label: 'Front desk', icon: 'clipboard' });
@@ -194,7 +197,9 @@ export function ClinicPortal({ session, onSignOut }: { session: Session; onSignO
           notify={notify} back={() => go('patients')} />}
         {page === 'schedule' && (me ? <Schedule key={me.id} provider={me} notify={notify} /> : <EmptyCard icon="visits" title="No schedule" text="You are not linked to a provider yet." />)}
         {page === 'staff' && isProvider && <StaffPage notify={notify} />}
-        {page === 'organization' && administers && <MyOrganization memberships={memberships} notify={notify} me={session.email} />}
+        {page === 'organization' && administers && (administersHospital
+          ? <HospitalConsole memberships={memberships} notify={notify} me={session.email} />
+          : <MyOrganization memberships={memberships} notify={notify} me={session.email} />)}
         {page === 'waiting' && isProvider && <WaitingRoom myId={me?.id ?? null} openChart={openChart} notify={notify} />}
         {page === 'frontdesk' && atFrontDesk && <FrontDesk memberships={memberships} notify={notify} />}
         {page === 'pharmacy' && atPharmacy && <PharmacyWorkspace notify={notify} />}
