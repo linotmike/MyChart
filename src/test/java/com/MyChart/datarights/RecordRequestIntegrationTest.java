@@ -107,7 +107,7 @@ class RecordRequestIntegrationTest {
         postJson("/api/v1/record-requests/" + close + "/decision", admin, Map.of("outcome", "DONE"), 200);
         assertFalse(accounts.findByEmail("abebe-" + run + "@example.test").orElseThrow().isEnabled());
         assertTrue(patients.findById(UUID.fromString(withDoctor)).orElseThrow().getAccount() == null);
-        mvc.perform(get(base).with(abebe)).andExpect(status().isForbidden());
+        mvc.perform(get(base).with(abebe)).andExpect(status().isUnauthorized());  // A closed account is signed out of everything.
         mvc.perform(get("/api/v1/patients/" + withDoctor).with(doctor)).andExpect(status().isOk());
     }
 
