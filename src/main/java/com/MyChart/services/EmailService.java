@@ -94,6 +94,20 @@ public class EmailService {
         sender.send(message);
     }
 
+    /** A hospital's invitation for a patient it registered. The link comes ready-made, so its token is never logged here. */
+    public void sendPatientInvitation(String to, String link, Instant expiresAt, String hospitalName) {
+        requireConfigured();
+        SimpleMailMessage message = new SimpleMailMessage();
+        message.setFrom(from);
+        message.setTo(to);
+        message.setSubject(hospitalName + " invites you to MyChart Ethiopia");
+        message.setText(hospitalName + " registered you as a patient and invites you to MyChart Ethiopia, where you can see your "
+                + "visits, test results and bills, and message your care team.\n\nOpen your account:\n" + link
+                + "\n\nYou will need this email address and your date of birth. This single-use link expires at " + expiresAt
+                + " (UTC). Do not forward it.\n\nIf you are not a patient at " + hospitalName + ", ignore this email.");
+        sender.send(message);
+    }
+
     public void sendStaffInvitation(String to, String token, Instant expiresAt, String organizationName, String roleName) {
         requireConfigured();
         SimpleMailMessage message = new SimpleMailMessage();
