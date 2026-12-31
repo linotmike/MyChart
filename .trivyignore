@@ -1,0 +1,12 @@
+# Known critical findings that do not apply to MyChart, with the reason. The image scan (CI, "Production image")
+# fails on any other critical finding that has a fix. Remove these lines when MyChart moves to Spring Boot 4 /
+# Spring Framework 7, the only line with fixes for them (Spring Boot 3.5 free support ended in June 2026).
+
+# Spring MVC XsltView path traversal leading to code execution. MyChart has no XSLT views (no XsltView, no
+# XsltViewResolver, no .xsl templates); it serves JSON and a static web app.
+CVE-2026-47884 exp:2027-06-30
+
+# Spring MVC / WebFlux stream corruption in Server-Sent Events. MyChart has no SSE endpoints (no SseEmitter,
+# no ResponseBodyEmitter, no text/event-stream).
+CVE-2026-47890 exp:2027-06-30
+CVE-2026-59313 exp:2027-06-30
