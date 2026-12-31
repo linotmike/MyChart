@@ -2,6 +2,14 @@
 
 ## 1.1 (in progress)
 
+- **Invite patients to MyChart from the front desk.** A patient's page has **Invite to MyChart**: by text to their
+  phone or by email. The patient opens the link, enters their email (the invited one, for an email), their date of
+  birth and a password, and lands in their MyChart. The link works once, for 7 days; five wrong dates of birth end
+  it; a new invitation replaces the old one; at most five a day per patient. Texted links go straight to the SMS
+  provider and are never kept in the text history. The front desk sees when an invitation is waiting.
+- **Receipts and queue tickets print on their own**, sized for a receipt printer: the receipt now shows the patient,
+  their hospital number and what was paid for; the ticket shows the hospital, the time and "Please wait to be called".
+- **Date of birth** at registration can't be today, in the future or before 1900.
 - **Hospital settings.** Under **Hospital → Settings**, administrators now keep: the **departments** the hospital
   runs (check-in offers only those); **automatic hospital numbers** with their own prefix and next number (numbers
   typed by hand still work, and numbers already in use are skipped; two desks never get the same one); the
