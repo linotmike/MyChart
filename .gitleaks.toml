@@ -18,4 +18,7 @@ regexes = [
   '''a-long-synthetic-password''',
   '''a-long-patient-password''',
   '''preview-only-password''',
+  # base64 of "local-only-two-step-key-32-bytes" (development default) and "synthetic-two-step-key-32-bytes!" (tests)
+  '''bG9jYWwtb25seS10d28tc3RlcC1rZXktMzItYnl0ZXM=''',
+  '''c3ludGhldGljLXR3by1zdGVwLWtleS0zMi1ieXRlcyE=''',
 ]
