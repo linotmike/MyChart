@@ -2,6 +2,15 @@
 
 ## 1.1 (in progress)
 
+- **Amharic for staff screens.** The front desk, waiting room, doctors' screens, hospital console and settings,
+  pharmacy and organization pages now have an **አማርኛ / English** switch in the header, like the patient portal.
+  About 850 phrases were translated; durations, statuses, departments and roles follow the language too. Names,
+  numbers and anything typed by people stay as entered; messages from the server (such as errors and the console's
+  alerts) are still in English for now. The translations should be reviewed by a native Amharic speaker who works
+  in an Ethiopian hospital before launch.
+- **Amharic emails** for patients who chose Amharic: the same alerts they get by text (new bills, payments,
+  results, messages, prescriptions, registrations, answers to their requests) now come by email in Amharic too.
+- Fix: in the front desk's queue, each row's number, name and **Left** button now sit on one line.
 - **Hospital settings.** Under **Hospital → Settings**, administrators now keep: the **departments** the hospital
   runs (check-in offers only those); **automatic hospital numbers** with their own prefix and next number (numbers
   typed by hand still work, and numbers already in use are skipped; two desks never get the same one); the

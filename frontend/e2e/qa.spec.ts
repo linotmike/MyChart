@@ -1683,6 +1683,19 @@ test.describe('QA: front desk', () => {
     await expect(receipt).toContainText('Thank you for choosing us');
   });
 
+  test('A1 staff screens switch to Amharic and back', async ({ page }) => {
+    await signIn(page, email('front.desk'));
+    await page.getByRole('button', { name: 'Switch to Amharic' }).click();
+    await expect(page.getByRole('tab', { name: 'የዛሬ ወረፋ' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'እንግዳ መቀበያ' })).toBeVisible();
+    await page.getByRole('tab', { name: 'ታካሚዎች' }).click();
+    await expect(page.getByRole('button', { name: 'አዲስ ታካሚ መዝግብ' })).toBeVisible();
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect(overflow).toBeLessThanOrEqual(0);
+    await page.getByRole('button', { name: 'ወደ እንግሊዝኛ ቀይር' }).click();
+    await expect(page.getByRole('tab', { name: 'Queue today' })).toBeVisible();
+  });
+
   test('F2 the front desk fits a phone screen', async ({ browser }) => {
     const context = await browser.newContext({ viewport: { width: 360, height: 780 }, timezoneId: 'Africa/Addis_Ababa' });
     const page = await context.newPage();

@@ -70,7 +70,22 @@ public class EmailService {
 
     /** @param page the portal section to open after log-in, such as {@code messages}; empty for the home page */
     public void sendNotice(String to, String subject, String headline, String page) {
+        sendNotice(to, subject, headline, page, false);
+    }
+
+    /** The same notice, written in Amharic for patients who chose Amharic. */
+    public void sendNotice(String to, String subject, String headline, String page, boolean amharic) {
         requireConfigured();
+        if (amharic) {
+            SimpleMailMessage message = new SimpleMailMessage();
+            message.setFrom(from);
+            message.setTo(to);
+            message.setSubject(subject);
+            message.setText(headline + "\n\nለማንበብ ወደ MyChart ኢትዮጵያ ይግቡ፦\n" + frontend + (page.isEmpty() ? "" : "#" + page)
+                    + "\n\nለግላዊነትዎ ሲባል የጤና መረጃ በኢሜይል ፈጽሞ አንልክም።");
+            sender.send(message);
+            return;
+        }
         SimpleMailMessage message = new SimpleMailMessage();
         message.setFrom(from);
         message.setTo(to);

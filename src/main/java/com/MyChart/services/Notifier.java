@@ -21,7 +21,11 @@ public class Notifier {
     /** Tells a patient something is waiting: by email if they have an account, and by text if they agreed to texts. */
     public void patient(com.MyChart.models.Patient patient, String subject, String headline, String page) {
         var account = patient.getAccount();
-        if (account != null) afterCommit(account.getEmail(), subject, headline, page);
+        if (account != null) {
+            boolean amharic = "am".equals(patient.getPreferredLanguage());
+            afterCommit(account.getEmail(), amharic ? AmharicNotices.of(subject) : subject, amharic ? AmharicNotices.of(headline) : headline,
+                    page, amharic);
+        }
         sms.notice(patient, headline);
     }
 
@@ -30,10 +34,14 @@ public class Notifier {
     }
 
     public void afterCommit(String to, String subject, String headline, String page) {
+        afterCommit(to, subject, headline, page, false);
+    }
+
+    private void afterCommit(String to, String subject, String headline, String page, boolean amharic) {
         if (to == null || to.isBlank()) return;
         Runnable send = () -> {
             try {
-                email.sendNotice(to, subject, headline, page);
+                email.sendNotice(to, subject, headline, page, amharic);
             } catch (RuntimeException failure) {
                 logger.warn("Notice email could not be sent: {}", failure.getMessage());
             }
