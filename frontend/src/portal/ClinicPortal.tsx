@@ -14,6 +14,7 @@ import { AdminFacilities } from './AdminFacilities';
 import { AdminIdentity } from './AdminIdentity';
 import { AdminOrganizations, MyOrganization } from './Organizations';
 import { HospitalConsole } from './HospitalConsole';
+import { RecordRequestsInbox } from './YourData';
 import { AdminAudit } from './AdminAudit';
 import { Icon, IconName, Logo } from './icons';
 import {
@@ -31,7 +32,7 @@ import { TestLab } from './TestLab';
 // The clinic side: doctors, front-desk staff and platform administrators.
 
 type ClinicPatient = Patient;
-type Page = 'today' | 'inbox' | 'patients' | 'chart' | 'register' | 'schedule' | 'staff' | 'applications' | 'facilities' | 'identity' | 'organizations' | 'organization' | 'audit' | 'security' | 'frontdesk' | 'testlab' | 'pharmacy' | 'waiting';
+type Page = 'today' | 'inbox' | 'requests' | 'patients' | 'chart' | 'register' | 'schedule' | 'staff' | 'applications' | 'facilities' | 'identity' | 'organizations' | 'organization' | 'audit' | 'security' | 'frontdesk' | 'testlab' | 'pharmacy' | 'waiting';
 const name = (p: ClinicPatient) => `${p.givenName} ${p.familyName}`;
 const initials = (p: ClinicPatient) => `${p.givenName[0] ?? ''}${p.familyName[0] ?? ''}`;
 const age = (dob: string) => {
@@ -118,7 +119,7 @@ export function ClinicPortal({ session, onSignOut }: { session: Session; onSignO
   const nav: { id: Page; label: string; icon: IconName }[] = isAdmin
     ? [{ id: 'applications', label: 'Applications', icon: 'clipboard' }, { id: 'facilities', label: 'Facilities', icon: 'home' },
       { id: 'organizations', label: 'Organizations', icon: 'users' }, { id: 'identity', label: 'Duplicates', icon: 'users' },
-      { id: 'audit', label: 'Audit log', icon: 'shield' }]
+      { id: 'requests', label: 'Patient requests', icon: 'clipboard' }, { id: 'audit', label: 'Audit log', icon: 'shield' }]
     : [{ id: 'today', label: 'Today', icon: 'today' }, { id: 'inbox', label: 'In Basket', icon: 'messages' },
       { id: 'patients', label: 'Patients', icon: 'users' },
       ...(isProvider ? [{ id: 'waiting' as Page, label: 'Waiting room', icon: 'users' as IconName }] : []),
@@ -176,6 +177,7 @@ export function ClinicPortal({ session, onSignOut }: { session: Session; onSignO
         : isAdmin ? (page === 'facilities' ? <AdminFacilities notify={notify} /> : page === 'identity' ? <AdminIdentity notify={notify} />
           : page === 'organizations' ? <AdminOrganizations notify={notify} />
           : page === 'audit' ? <AdminAudit />
+          : page === 'requests' ? <><PageTitle back={false} title="Patient requests" icon="clipboard" /><RecordRequestsInbox admin notify={notify} /></>
           : page === 'testlab' && session.testLabEnabled ? <TestLab />
           : <Applications notify={notify} />) : !providers ? (!error && <Loading />) : <>
         {providers.length > 1 && <label className="form">Clinic doctor
@@ -185,7 +187,7 @@ export function ClinicPortal({ session, onSignOut }: { session: Session; onSignO
         </label>}
         {page === 'today' && <Today key={me?.id} who={who} me={me} isProvider={isProvider} openChart={openChart} go={go} notify={notify} />}
         {page === 'inbox' && me && (isProvider
-          ? <Inbox provider={me} openChart={openChart} notify={notify} />
+          ? <><Inbox provider={me} openChart={openChart} notify={notify} /><RecordRequestsInbox notify={notify} /></>
           : <><PageTitle title="In Basket" icon="messages" /><DoctorReviewQueue key={me.id} provider={me} openChart={openChart} notify={notify} /></>)}
         {page === 'inbox' && !me && <EmptyCard icon="messages" title="No clinic doctor" text="You are not linked to a provider yet." />}
         {page === 'patients' && <Patients key={me?.id} providerId={me?.id ?? null} isProvider={isProvider} openChart={openChart} go={go} />}

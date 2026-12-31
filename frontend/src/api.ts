@@ -394,6 +394,27 @@ export const cashCloseApi = {
   },
 };
 
+export interface RecordRequestView {
+  id: string; patientId: string; patientName: string; kind: 'CORRECTION' | 'CLOSE_ACCOUNT'; status: 'OPEN' | 'DONE' | 'DECLINED' | 'WITHDRAWN';
+  area: string | null; details: string; createdAt: string; decidedAt: string | null; response: string | null; answeredBy: string | null;
+}
+/** Patients' requests about their own data, and the doctors' and MyChart administrators' answers. */
+export const recordRequestApi = {
+  mine: (patient: string, signal: AbortSignal) => read<RecordRequestView[]>(`/api/v1/patients/${patient}/record-requests`, signal),
+  ask: async (patient: string, kind: 'CORRECTION' | 'CLOSE_ACCOUNT', area: string | null, details: string): Promise<void> => {
+    await mutate(`/api/v1/patients/${patient}/record-requests`, json({ kind, area, details }), 'application/json');
+  },
+  withdraw: async (patient: string, request: string): Promise<void> => {
+    await mutate(`/api/v1/patients/${patient}/record-requests/${request}/withdraw`);
+  },
+  exported: async (patient: string): Promise<void> => { await mutate(`/api/v1/patients/${patient}/record-export`); },
+  doctorInbox: (signal: AbortSignal) => read<RecordRequestView[]>('/api/v1/inbox/record-requests', signal),
+  adminInbox: (signal: AbortSignal) => read<RecordRequestView[]>('/api/v1/admin/record-requests', signal),
+  decide: async (request: string, outcome: 'DONE' | 'DECLINED', response: string): Promise<void> => {
+    await mutate(`/api/v1/record-requests/${request}/decision`, json({ outcome, response: response || null }), 'application/json');
+  },
+};
+
 export interface PendingInvitation { id: string; email: string; role: OrganizationRole; sentAt: string | null; expiresAt: string; doctorName?: string | null }
 /** Staff invitations: an organization's administrators invite people to join by email. */
 export const staffInvitationApi = {
