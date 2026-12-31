@@ -192,6 +192,23 @@ jobs:
             frontend.log
           retention-days: 14
 
+  security:
+    name: Security scans (secrets, dependencies)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: No secrets in the code (gitleaks)
+        run: docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.21.2 dir /repo --config /repo/.gitleaks.toml --redact --no-banner
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: No known high-risk vulnerabilities in what the web app ships (npm audit)
+        working-directory: frontend
+        run: npm audit --omit=dev --audit-level=high
+
   docker:
     name: Production image and HTTPS staging QA
     runs-on: ubuntu-latest
@@ -216,6 +233,16 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build the production image
         run: docker build --tag mychart:ci .
+      - name: Known vulnerabilities in the production image (Trivy)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: mychart:ci
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+          format: table
+      - name: Build the backup and monitor image
+        run: docker build --tag mychart-backup:latest --file deploy/backup.Dockerfile deploy
       - name: Verify private-staging deployment helper
         run: bash deploy/staging.test.sh
       - name: The image refuses to start with development settings
@@ -269,6 +296,27 @@ jobs:
           npm ci
           npx playwright install --with-deps chromium
           npx playwright test staging.spec.ts
+      - name: Backup, encryption and restore drill
+        run: |
+          set -euo pipefail
+          compose="docker compose -p mychart-staging-ci -f deploy/docker-compose.yml -f deploy/docker-compose.staging.yml -f deploy/docker-compose.staging-ci.yml"
+          # A throwaway key for this job only. On a real server the private key is kept off the server.
+          docker run --rm mychart-backup:latest age-keygen > "$RUNNER_TEMP/age.key" 2> "$RUNNER_TEMP/age.pub"
+          recipient=$(grep -o 'age1[0-9a-z]*' "$RUNNER_TEMP/age.pub" | head -1)
+          test -n "$recipient"
+          $compose exec -T -e BACKUP_AGE_RECIPIENT="$recipient" backup /bin/bash /backup.sh --once
+          $compose exec -T backup cat /backups/status.env | tee "$RUNNER_TEMP/status.env"
+          grep -qx 'LAST_BACKUP_RESULT=ok' "$RUNNER_TEMP/status.env"
+          grep -qx 'LAST_BACKUP_ENCRYPTED=yes' "$RUNNER_TEMP/status.env"
+          grep -qx 'LAST_RESTORE_CHECK_RESULT=ok' "$RUNNER_TEMP/status.env"
+          grep -q '^LAST_RESTORE_CHECK_SECONDS=[0-9]' "$RUNNER_TEMP/status.env"
+          # The encrypted file decrypts with the private key and is a complete PostgreSQL archive.
+          file=$(grep '^LAST_BACKUP_FILE=' "$RUNNER_TEMP/status.env" | cut -d= -f2)
+          $compose exec -T backup cat "/backups/$file" | docker run --rm -i -v "$RUNNER_TEMP/age.key:/key:ro" mychart-backup:latest \
+            sh -c 'age --decrypt --identity /key > /tmp/restore.dump && pg_restore --list /tmp/restore.dump | grep -q "TABLE public patients"'
+          # The watchdog sees MyChart answering and the backup in order.
+          $compose exec -T monitor /bin/bash /monitor.sh --once | tee "$RUNNER_TEMP/monitor.log"
+          ! grep -q PROBLEM "$RUNNER_TEMP/monitor.log"
       - name: Staging diagnostics
         if: failure()
         run: docker compose -p mychart-staging-ci -f deploy/docker-compose.yml -f deploy/docker-compose.staging.yml -f deploy/docker-compose.staging-ci.yml logs --tail=100
