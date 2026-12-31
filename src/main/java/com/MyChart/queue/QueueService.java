@@ -59,6 +59,11 @@ public class QueueService {
     private final PatientProviderGrantRepository grants;
     private final ClinicalAccess access;
 
+    private com.MyChart.settings.HospitalSettingsService hospitalSettings;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setHospitalSettings(com.MyChart.settings.HospitalSettingsService hospitalSettings) { this.hospitalSettings = hospitalSettings; }
+
     public QueueService(QueueEntryRepository queue, PatientRegistrationRepository registrations, OrganizationRepository organizations,
                         FacilityRepository facilities, ProviderRepository providers, ProviderFacilityAffiliationRepository affiliations,
                         AppointmentRepository appointments, PatientProviderGrantRepository grants, ClinicalAccess access) {
@@ -97,6 +102,7 @@ public class QueueService {
                 .filter(f -> organizationId.equals(f.getOrganizationId()) && f.getStatus() == FacilityStatus.ACTIVE
                         && f.getType() != FacilityType.PHARMACY)
                 .orElseThrow(() -> new BadRequestException("Choose an active hospital or clinic of this organization"));
+        if (hospitalSettings != null) hospitalSettings.checkDepartment(organizationId, request.department());
         LocalDate today = LocalDate.now(ADDIS);
         Patient patient = registration.getPatient();
         if (queue.existsByFacility_IdAndQueueDateAndPatient_IdAndStatusIn(facility.getId(), today, patient.getId(),

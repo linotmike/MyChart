@@ -578,3 +578,24 @@
 .portal .hours span { background: var(--brand); border-radius: 3px 3px 0 0; min-height: 2px; }
 .portal .hours-axis { display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); gap: 3px; font-size: 11px; color: var(--muted); text-align: center; }
 .portal .console-table td.nowrap { white-space: nowrap; }
+/* Hospital settings */
+.portal .check-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 6px 16px; margin-top: 10px; }
+.portal .check-grid label.check, .portal .form label.check { font-weight: 400; min-height: 40px; }
+.portal .check input[type="checkbox"] { width: 20px; height: 20px; min-height: 0; accent-color: var(--brand); flex: none; }
+.portal .hours-grid { display: grid; gap: 4px; }
+.portal .hours-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; padding: 6px 0; border-top: 1px solid var(--line); }
+.portal .hours-row:first-child { border-top: 0; }
+.portal .hours-row > label.check { width: 150px; margin: 0; }
+.portal .hours-times { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.portal .form .hours-times input[type="time"] { width: auto; min-width: 120px; }
+.portal .receipt-header { display: grid; gap: 2px; text-align: center; border: 1px dashed var(--line); border-radius: 8px; padding: 12px;
+  margin: 12px 0; }
+.portal .receipt-header strong { font-size: 18px; }
+.portal .receipt-header span { color: var(--muted); font-size: 14px; }
+.portal .receipt-footer { text-align: center; font-style: italic; margin-top: 10px; }
+.portal .desk-hours { display: flex; align-items: center; gap: 8px; margin: -12px 0 14px; }
+.portal .open-dot { width: 10px; height: 10px; border-radius: 50%; background: #b8c2cc; flex: none; }
+.portal .open-dot.on { background: var(--ok); }
+.portal .sticky-actions { position: sticky; bottom: 0; background: var(--bg); padding: 12px 0; margin-top: 0; align-items: center; z-index: 5; }
+.portal .filter-input { width: 100%; font: inherit; padding: 10px 12px; border: 1px solid #a9b6bf; border-radius: 6px; min-height: 44px; margin-bottom: 8px; }
+@media print { .portal .receipt-header { border: 0; } }
