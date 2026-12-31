@@ -832,6 +832,7 @@ test.describe('QA: screens', () => {
     await page.locator('.shortcut-inner').getByText('Organization', { exact: true }).click();
     await expect(page.getByRole('heading', { name: group })).toBeVisible();
     await page.getByRole('tab', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: 'Staff, doctors and facilities' }).click();
     await page.locator('#mem-email').fill(DR_B.email);
     await page.locator('#mem-role').selectOption('CLINICIAN');
     await page.getByRole('button', { name: 'Add member' }).click();
@@ -1524,6 +1525,7 @@ test.describe('QA: front desk', () => {
     await signIn(page, adminEmail);
     await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Hospital' }).click();
     await page.getByRole('tab', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: 'Staff, doctors and facilities' }).click();
     const own = page.getByTestId('organization-member').filter({ hasText: adminEmail });
     await expect(own).toContainText('You');
     await expect(own.getByTestId('own-role')).toHaveText('Administrator');
@@ -1571,6 +1573,7 @@ test.describe('QA: front desk', () => {
 
     // Settings keeps the organization page.
     await page.getByRole('tab', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: 'Staff, doctors and facilities' }).click();
     await expect(page.getByTestId('organization-member').first()).toBeVisible();
   });
 
