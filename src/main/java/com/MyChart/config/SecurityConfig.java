@@ -123,6 +123,7 @@ public class SecurityConfig {
                                 .hasAnyRole("PROVIDER", "STAFF", "PLATFORM_ADMIN")
                             .requestMatchers("/api/v1/messages/**").hasAnyRole("PROVIDER", "PATIENT")
                             .requestMatchers("/api/v1/inbox/**").hasRole("PROVIDER")
+                            .requestMatchers(HttpMethod.POST, "/api/v1/record-requests/*/decision").hasAnyRole("PROVIDER", "PLATFORM_ADMIN")
                             // Two-step sign-in. Between the password and the code a session can reach only these.
                             .requestMatchers(HttpMethod.POST, "/api/v1/auth/two-step/verify")
                                 .hasRole(TwoStepSessions.PENDING)
