@@ -1683,6 +1683,95 @@ test.describe('QA: front desk', () => {
     await expect(receipt).toContainText('Thank you for choosing us');
   });
 
+  test('J1 the front desk invites a patient to MyChart; the patient opens their account with their date of birth', async ({ page }) => {
+    const invitee = email('invitee');
+    await signIn(page, email('front.desk'));
+    await page.getByRole('tab', { name: 'Patients' }).click();
+    await page.getByRole('button', { name: 'Register a new patient' }).click();
+    await expect(page.locator('#fd-dob')).toHaveAttribute('max', addisDate(-1));
+    await page.locator('#fd-given').fill('Invitee'); await page.locator('#fd-family').fill(`Join${RUN}`);
+    await page.locator('#fd-dob').fill('1987-07-07');
+    await page.getByRole('button', { name: 'Register', exact: true }).click();
+    const card = page.getByTestId('invite-to-mychart');
+    await card.getByRole('button', { name: 'Invite to MyChart' }).click();
+    await expect(card.getByLabel(/Text message/)).toBeDisabled();
+    const before = Date.now();
+    await card.locator('#inv-email').fill(invitee);
+    await card.getByRole('button', { name: 'Send invitation' }).click();
+    await expect(page.locator('.toast')).toContainText(`Invitation sent to ${invitee}`);
+    await expect(page.getByTestId('invitation-pending')).toContainText(invitee);
+    await signOut(page);
+
+    await page.goto(`/#join=${await emailToken(invitee, 'join', before)}`);
+    await expect(page.getByRole('heading', { name: 'Welcome, Invitee' })).toBeVisible();
+    await page.locator('#invite-email').fill(invitee);
+    await page.locator('#invite-dob').fill('1988-07-07');
+    await page.locator('#invite-password').fill(PASSWORD);
+    await page.locator('#invite-confirm').fill(PASSWORD);
+    await page.getByRole('button', { name: 'Accept invitation' }).click();
+    await expect(page.getByRole('alert')).toContainText("doesn't match");
+    await page.locator('#invite-dob').fill('1987-07-07');
+    await page.locator('#invite-password').fill(PASSWORD);
+    await page.locator('#invite-confirm').fill(PASSWORD);
+    await page.getByRole('button', { name: 'Accept invitation' }).click();
+    await expect(page.locator('.p-welcome')).toContainText('Invitee');
+    await signOut(page);
+
+    await signIn(page, email('front.desk'));
+    await page.getByRole('tab', { name: 'Patients' }).click();
+    await page.getByRole('searchbox').or(page.getByLabel(/Search/)).first().fill(`Join${RUN}`);
+    await page.keyboard.press('Enter');
+    await page.getByText(`Invitee Join${RUN}`).first().click();
+    await expect(page.locator('.details')).toContainText('Yes');
+    await expect(page.getByTestId('invite-to-mychart')).toHaveCount(0);
+  });
+
+  test('D1 the patient downloads their record and asks for a correction; their doctor answers it', async ({ page }) => {
+    await signIn(page, PATIENT_EMAIL);
+    const switcher = page.locator('.switcher select');
+    if (await switcher.count()) {
+      const own = (await switcher.locator('option').allInnerTexts()).find((o) => o.includes(`QA${RUN}`));
+      if (own) await switcher.selectOption({ label: own });
+    }
+    await page.getByRole('button', { name: 'Menu' }).click();
+    await page.getByRole('link', { name: 'Your Data and Privacy' }).click();
+    const data = page.getByTestId('your-data');
+
+    const [readable] = await Promise.all([page.waitForEvent('download'), data.getByTestId('download-readable').click()]);
+    expect(readable.suggestedFilename()).toMatch(/^mychart-record-.*\.html$/);
+    expect(await (await readable.createReadStream()).toArray().then((c) => Buffer.concat(c).toString())).toContain('MyChart Ethiopia record of');
+    const [file] = await Promise.all([page.waitForEvent('download'), data.getByTestId('download-json').click()]);
+    const exported = JSON.parse(Buffer.concat(await (await file.createReadStream()).toArray()).toString()) as Record<string, unknown>;
+    expect(Array.isArray(exported.allergies)).toBe(true);
+    expect(Array.isArray(exported.whoViewedMyRecord)).toBe(true);
+
+    const form = data.getByTestId('correction-form');
+    await form.locator('#rr-area').selectOption('Allergies');
+    await form.locator('#rr-details').fill(`QA ${RUN}: I am not allergic to peanuts; please remove it.`);
+    await form.getByRole('button', { name: 'Send to my doctor' }).click();
+    await expect(data.getByTestId('record-request').first()).toContainText('Waiting for an answer');
+    await signOut(page);
+
+    await signIn(page, DR_A.email);
+    await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'In Basket' }).click();
+    const request = page.getByTestId('inbox-record-request').filter({ hasText: `QA ${RUN}: I am not allergic` });
+    await request.locator('textarea').fill('Removed peanuts from your allergies.');
+    await request.getByRole('button', { name: 'Done: corrected' }).click();
+    await expect(page.getByTestId('inbox-record-request').filter({ hasText: `QA ${RUN}: I am not allergic` })).toHaveCount(0);
+    await signOut(page);
+
+    await signIn(page, PATIENT_EMAIL);
+    if (await switcher.count()) {
+      const own = (await switcher.locator('option').allInnerTexts()).find((o) => o.includes(`QA${RUN}`));
+      if (own) await switcher.selectOption({ label: own });
+    }
+    await page.getByRole('button', { name: 'Menu' }).click();
+    await page.getByRole('link', { name: 'Your Data and Privacy' }).click();
+    const answered = page.getByTestId('record-request').filter({ hasText: `QA ${RUN}: I am not allergic` });
+    await expect(answered).toContainText('Done');
+    await expect(answered).toContainText('Removed peanuts from your allergies.');
+  });
+
   test('A1 staff screens switch to Amharic and back', async ({ page }) => {
     const problems: string[] = [];
     page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));

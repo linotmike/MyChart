@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { careApi, onboardingApi, staffInvitationApi, UNAUTHORIZED_EVENT, type Session, TWO_STEP_PENDING, TWO_STEP_SETUP } from './api';
+import { careApi, onboardingApi, patientInvitationApi, staffInvitationApi, UNAUTHORIZED_EVENT, type Session, TWO_STEP_PENDING, TWO_STEP_SETUP } from './api';
 import { TwoStepCode, TwoStepRequired } from './portal/TwoStep';
 import { AcceptInvitation, ResetPassword } from './portal/AccountScreens';
 import { ClinicPortal } from './portal/ClinicPortal';
@@ -11,13 +11,14 @@ import { t } from './i18n';
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
 
 /** Reads #invite=… or #reset=… without side effects (React may call state initializers twice). */
-function hashToken(name: 'invite' | 'reset' | 'proxy' | 'staff'): string | null {
+function hashToken(name: 'invite' | 'reset' | 'proxy' | 'staff' | 'join'): string | null {
   return new URLSearchParams(window.location.hash.slice(1)).get(name);
 }
 
 /** Removes a token from the address bar so it is not kept in history or shown over someone's shoulder. */
 function clearHash() {
-  if (hashToken('invite') !== null || hashToken('reset') !== null || hashToken('proxy') !== null || hashToken('staff') !== null) {
+  if (hashToken('invite') !== null || hashToken('reset') !== null || hashToken('proxy') !== null || hashToken('staff') !== null
+    || hashToken('join') !== null) {
     window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
   }
 }
@@ -32,6 +33,8 @@ export function Onboarding() {
   const [reset, setReset] = useState<string | null>(() => hashToken('invite') === null ? hashToken('reset') : null);
   const [proxy, setProxy] = useState<string | null>(() => hashToken('proxy'));
   const [staff, setStaff] = useState<string | null>(() => hashToken('staff'));
+  const [join, setJoin] = useState<string | null>(() => hashToken('join'));
+  const [joinAt, setJoinAt] = useState<{ hospital: string; firstName: string; channel: 'EMAIL' | 'SMS'; emailFixed: boolean } | null>(null);
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -47,12 +50,14 @@ export function Onboarding() {
       const nextReset = nextInvite === null ? hashToken('reset') : null;
       const nextProxy = hashToken('proxy');
       const nextStaff = hashToken('staff');
-      if (nextInvite === null && nextReset === null && nextProxy === null && nextStaff === null) return;
+      const nextJoin = hashToken('join');
+      if (nextInvite === null && nextReset === null && nextProxy === null && nextStaff === null && nextJoin === null) return;
       clearHash();
       if (nextInvite !== null) setInvite(nextInvite);
       if (nextReset !== null) setReset(nextReset);
       if (nextProxy !== null) setProxy(nextProxy);
       if (nextStaff !== null) setStaff(nextStaff);
+      if (nextJoin !== null) setJoin(nextJoin);
       clearMessages();
     };
     window.addEventListener('hashchange', receive);
@@ -99,7 +104,7 @@ export function Onboarding() {
         await signIn(email, password);
       } else if (action === 'apply') {
         await onboardingApi.apply(email, String(fields.get('password')), String(fields.get('displayName')).trim());
-        setNotice('Application submitted. You can log in once an administrator approves it.');
+        setNotice(t('Application submitted. You can log in once an administrator approves it.'));
         form.reset();
       } else {
         await onboardingApi.requestPasswordReset(email);
@@ -169,6 +174,25 @@ export function Onboarding() {
     } finally { setBusy(false); }
   }
 
+  useEffect(() => {
+    if (join === null) { setJoinAt(null); return; }
+    if (!TOKEN.test(join)) { setError(t('This invitation link is incomplete. Ask the hospital for a new one.')); return; }
+    patientInvitationApi.preview(join).then(setJoinAt).catch((failure: unknown) => setError(message(failure)));
+  }, [join]);
+
+  async function joinAsPatient(email: string, password: string, dateOfBirth?: string) {
+    setBusy(true); clearMessages();
+    try {
+      if (!join || !TOKEN.test(join)) throw new Error('This invitation link is incomplete. Ask the hospital for a new one.');
+      if (!dateOfBirth) throw new Error('Enter your date of birth.');
+      await patientInvitationApi.accept(join, email, password, dateOfBirth);
+      setJoin(null);
+      await signIn(email, password);
+    } catch (failure) {
+      setError(message(failure));
+    } finally { setBusy(false); }
+  }
+
   async function choosePassword(password: string) {
     setBusy(true); clearMessages();
     try {
@@ -191,13 +215,23 @@ export function Onboarding() {
     return <AcceptInvitation busy={busy} error={error} onAccept={(email, password) => void acceptFamilyAccess(email, password)}
       onCancel={() => { setProxy(null); clearMessages(); }} title={t('Accept family access')}
       signedInAs={session?.email} onSignOut={() => void signOutForInvitation()}
-      intro="You've been invited to help manage a family member's health record. Enter the email address the invitation was sent to and choose a password. If you already have a MyChart account, enter its password." />;
+      intro={t('You\'ve been invited to help manage a family member\'s health record. Enter the email address the invitation was sent to and choose a password. If you already have a MyChart account, enter its password.')} />;
   }
   if (staff !== null) {
     return <AcceptInvitation busy={busy} error={error} onAccept={(email, password) => void joinStaff(email, password)}
-      onCancel={() => { setStaff(null); clearMessages(); }} title="Join your team on MyChart"
+      onCancel={() => { setStaff(null); clearMessages(); }} title={t('Join your team on MyChart')}
       signedInAs={session?.email} onSignOut={() => void signOutForInvitation()}
-      intro="You've been invited to work in MyChart for a hospital, clinic or pharmacy. Enter the email address the invitation was sent to and choose a password of at least 12 characters. If you already have a MyChart staff account, enter its password." />;
+      intro={t('You\'ve been invited to work in MyChart for a hospital, clinic or pharmacy. Enter the email address the invitation was sent to and choose a password of at least 12 characters. If you already have a MyChart staff account, enter its password.')} />;
+  }
+  if (join !== null) {
+    return <AcceptInvitation busy={busy} error={error} askBirthDate
+      onAccept={(email, password, dob) => void joinAsPatient(email, password, dob)}
+      onCancel={() => { setJoin(null); clearMessages(); }} title={joinAt ? t('Welcome, {0}', { 0: String(joinAt.firstName) }) : t('Open your MyChart account')}
+      signedInAs={session?.email} onSignOut={() => void signOutForInvitation()}
+      intro={joinAt ? `${joinAt.hospital} invites you to MyChart Ethiopia, to see your visits, test results and bills. `
+        + (joinAt.emailFixed ? 'Enter the email address the invitation was sent to, ' : 'Choose the email address you want to sign in with, ')
+        + 'your date of birth, and a password of at least 12 characters.'
+        : t('Your hospital invited you to MyChart Ethiopia. Enter your email address, your date of birth and a password.')} />;
   }
   if (reset !== null) {
     return <ResetPassword busy={busy} error={error} onReset={(password) => void choosePassword(password)}
