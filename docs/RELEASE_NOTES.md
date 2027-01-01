@@ -10,6 +10,15 @@
 - **Receipts and queue tickets print on their own**, sized for a receipt printer: the receipt now shows the patient,
   their hospital number and what was paid for; the ticket shows the hospital, the time and "Please wait to be called".
 - **Date of birth** at registration can't be today, in the future or before 1900.
+- **Your data and privacy** (patient menu). Patients, and family with access, can **download their record**: a
+  readable copy to print, and a data file (JSON) to move it elsewhere, with everything they can see in MyChart
+  (conditions, allergies, medications, released results, visits, appointments, bills, payments, messages, care
+  team, family access, texts and who viewed the record). Downloads are recorded in the access log. They can **ask
+  for a correction**: it goes to the patient's primary doctor, who sees it in the In Basket, fixes the chart and
+  answers ("Done" or "Not changed" with a reason); without a primary doctor, MyChart's administrators answer under
+  **Patient requests**. The account holder can **ask to close their MyChart account**: an administrator closes it,
+  which ends their sign-in everywhere; hospitals keep the medical records they made. Requests can be withdrawn while
+  open; at most five can wait at once.
 - **Hospital settings.** Under **Hospital → Settings**, administrators now keep: the **departments** the hospital
   runs (check-in offers only those); **automatic hospital numbers** with their own prefix and next number (numbers
   typed by hand still work, and numbers already in use are skipped; two desks never get the same one); the

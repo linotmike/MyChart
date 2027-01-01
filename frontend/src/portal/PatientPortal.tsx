@@ -1,6 +1,7 @@
 import { PrescriptionPanel } from './Pharmacy';
 import { FormEvent, Fragment, ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
 import { ApiError, Appointment, Encounter, Provider, Session, Slot, careApi } from '../api';
+import { YourData } from './YourData';
 import { Icon, IconName, Logo } from './icons';
 import {
   AccessEvent, Allergy, Bill, Condition, LabResult, Medication, PatientSummary, PaymentMethod, Proxy, ProxyRelationship, RefillRequest, TextMessage, ThreadDetail,
@@ -25,7 +26,7 @@ export const dateOnly = (value: string) => shortDate(`${value}T12:00:00+03:00`);
 export const errorText = (error: unknown) => error instanceof Error ? error.message : 'Something went wrong. Please try again.';
 export const todayInAddis = () => new Intl.DateTimeFormat('en-CA', { timeZone: ZONE }).format(new Date());
 
-type Page = 'home' | 'messages' | 'visits' | 'results' | 'medications' | 'billing' | 'health' | 'timeline' | 'profile' | 'access';
+type Page = 'home' | 'messages' | 'visits' | 'results' | 'medications' | 'billing' | 'health' | 'timeline' | 'profile' | 'access' | 'data';
 const PAGES: { id: Page; label: string; icon: IconName; shortcut: boolean }[] = [
   { id: 'messages', label: 'Messages', icon: 'messages', shortcut: true },
   { id: 'visits', label: 'Visits', icon: 'visits', shortcut: true },
@@ -36,6 +37,7 @@ const PAGES: { id: Page; label: string; icon: IconName; shortcut: boolean }[] = 
   { id: 'timeline', label: 'Timeline', icon: 'health', shortcut: false },
   { id: 'profile', label: 'Personal Information', icon: 'profile', shortcut: false },
   { id: 'access', label: 'Who Viewed My Record', icon: 'shield', shortcut: false },
+  { id: 'data', label: 'Your Data and Privacy', icon: 'shield', shortcut: false },
 ];
 const isPage = (value: string): value is Page => value === 'home' || PAGES.some((page) => page.id === value);
 const readHash = (): Page => { const value = location.hash.slice(1); return isPage(value) ? value : 'home'; };
@@ -175,6 +177,7 @@ export function PatientPortal({ session, onSignOut }: { session: Session; onSign
         {page === 'timeline' && <Timeline patientId={patient.id} />}
         {page === 'profile' && <Profile patient={patient} session={session} refresh={refresh} notify={notify} />}
         {page === 'access' && <AccessLog patient={patient} />}
+        {page === 'data' && <><PageTitle title={t('Your data and privacy')} icon="shield" /><YourData patient={patient} session={session} notify={notify} /></>}
       </Fragment>}
     </main>
     <footer className="portal-footer">

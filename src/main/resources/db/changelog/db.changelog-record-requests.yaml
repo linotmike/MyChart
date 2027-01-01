@@ -1,0 +1,34 @@
+databaseChangeLog:
+  - changeSet:
+      id: 79-record-requests
+      author: mychart
+      comment: >
+        Patients' requests about their own data: a correction to their record, which their primary doctor answers,
+        or closing their MyChart account, which a MyChart administrator answers. Medical records are kept either way.
+      changes:
+        - createTable:
+            tableName: record_requests
+            columns:
+              - column: { name: id, type: UUID, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: patient_id, type: UUID, constraints: { nullable: false, foreignKeyName: fk_record_request_patient, references: patients(id) } }
+              - column: { name: kind, type: VARCHAR(20), constraints: { nullable: false } }
+              - column: { name: status, type: VARCHAR(20), constraints: { nullable: false } }
+              - column: { name: area, type: VARCHAR(40) }
+              - column: { name: details, type: VARCHAR(2000), constraints: { nullable: false } }
+              - column: { name: requested_by, type: UUID, constraints: { nullable: false } }
+              - column: { name: provider_id, type: UUID, constraints: { foreignKeyName: fk_record_request_provider, references: providers(id) } }
+              - column: { name: created_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+              - column: { name: decided_at, type: TIMESTAMP WITH TIME ZONE }
+              - column: { name: decided_by, type: UUID }
+              - column: { name: response, type: VARCHAR(1000) }
+        - createIndex:
+            tableName: record_requests
+            indexName: ix_record_requests_patient
+            columns:
+              - column: { name: patient_id }
+        - createIndex:
+            tableName: record_requests
+            indexName: ix_record_requests_open
+            columns:
+              - column: { name: status }
+              - column: { name: provider_id }

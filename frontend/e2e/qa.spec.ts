@@ -1726,6 +1726,52 @@ test.describe('QA: front desk', () => {
     await expect(page.getByTestId('invite-to-mychart')).toHaveCount(0);
   });
 
+  test('D1 the patient downloads their record and asks for a correction; their doctor answers it', async ({ page }) => {
+    await signIn(page, PATIENT_EMAIL);
+    const switcher = page.locator('.switcher select');
+    if (await switcher.count()) {
+      const own = (await switcher.locator('option').allInnerTexts()).find((o) => o.includes(`QA${RUN}`));
+      if (own) await switcher.selectOption({ label: own });
+    }
+    await page.getByRole('button', { name: 'Menu' }).click();
+    await page.getByRole('link', { name: 'Your Data and Privacy' }).click();
+    const data = page.getByTestId('your-data');
+
+    const [readable] = await Promise.all([page.waitForEvent('download'), data.getByTestId('download-readable').click()]);
+    expect(readable.suggestedFilename()).toMatch(/^mychart-record-.*\.html$/);
+    expect(await (await readable.createReadStream()).toArray().then((c) => Buffer.concat(c).toString())).toContain('MyChart Ethiopia record of');
+    const [file] = await Promise.all([page.waitForEvent('download'), data.getByTestId('download-json').click()]);
+    const exported = JSON.parse(Buffer.concat(await (await file.createReadStream()).toArray()).toString()) as Record<string, unknown>;
+    expect(Array.isArray(exported.allergies)).toBe(true);
+    expect(Array.isArray(exported.whoViewedMyRecord)).toBe(true);
+
+    const form = data.getByTestId('correction-form');
+    await form.locator('#rr-area').selectOption('Allergies');
+    await form.locator('#rr-details').fill(`QA ${RUN}: I am not allergic to peanuts; please remove it.`);
+    await form.getByRole('button', { name: 'Send to my doctor' }).click();
+    await expect(data.getByTestId('record-request').first()).toContainText('Waiting for an answer');
+    await signOut(page);
+
+    await signIn(page, DR_A.email);
+    await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'In Basket' }).click();
+    const request = page.getByTestId('inbox-record-request').filter({ hasText: `QA ${RUN}: I am not allergic` });
+    await request.locator('textarea').fill('Removed peanuts from your allergies.');
+    await request.getByRole('button', { name: 'Done: corrected' }).click();
+    await expect(page.getByTestId('inbox-record-request').filter({ hasText: `QA ${RUN}: I am not allergic` })).toHaveCount(0);
+    await signOut(page);
+
+    await signIn(page, PATIENT_EMAIL);
+    if (await switcher.count()) {
+      const own = (await switcher.locator('option').allInnerTexts()).find((o) => o.includes(`QA${RUN}`));
+      if (own) await switcher.selectOption({ label: own });
+    }
+    await page.getByRole('button', { name: 'Menu' }).click();
+    await page.getByRole('link', { name: 'Your Data and Privacy' }).click();
+    const answered = page.getByTestId('record-request').filter({ hasText: `QA ${RUN}: I am not allergic` });
+    await expect(answered).toContainText('Done');
+    await expect(answered).toContainText('Removed peanuts from your allergies.');
+  });
+
   test('F2 the front desk fits a phone screen', async ({ browser }) => {
     const context = await browser.newContext({ viewport: { width: 360, height: 780 }, timezoneId: 'Africa/Addis_Ababa' });
     const page = await context.newPage();
