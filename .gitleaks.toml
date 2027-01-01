@@ -1,0 +1,24 @@
+# Secret scanning for MyChart (CI job "Security scans"). The default rules, plus the synthetic test values that
+# CI and the tests use on purpose. Never add a real key here: rotate it instead.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Synthetic test values and build output"
+paths = [
+  '''frontend/node_modules/''',
+  '''frontend/dist/''',
+  '''target/''',
+  '''frontend/package-lock\.json''',
+]
+regexes = [
+  '''ci-synthetic-[a-z-]+''',
+  '''qa-[a-z-]+-only''',
+  '''ci-[a-z-]+-password-only''',
+  '''a-long-synthetic-password''',
+  '''a-long-patient-password''',
+  '''preview-only-password''',
+  # base64 of "local-only-two-step-key-32-bytes" (development default) and "synthetic-two-step-key-32-bytes!" (tests)
+  '''bG9jYWwtb25seS10d28tc3RlcC1rZXktMzItYnl0ZXM=''',
+  '''c3ludGhldGljLXR3by1zdGVwLWtleS0zMi1ieXRlcyE=''',
+]

@@ -117,10 +117,42 @@ docker compose logs -f app   # Liquibase applies new changesets on start
 
 ## 5. Backups and restore
 
-Nightly dumps land in `deploy/backups/mychart-YYYYMMDD-HHMMSS.dump` (PostgreSQL custom format).
-**Copy them off the server every day**, for example with `rclone` or `rsync` to another site. A backup on the
-same disk does not survive losing the server. Backups contain health records: encrypt them at rest and
-restrict who can read them.
+The `backup` service runs every night at 01:00 Addis Ababa time. It:
+
+1. dumps the database (PostgreSQL custom format);
+2. **every Sunday, restores that dump into a scratch database and checks it** (the measured restore drill): the
+   schema version must match and the row counts of accounts, patients, appointments, bills and the access log must
+   match the live database. The result and how many seconds the restore took are kept in `deploy/backups/status.env`;
+3. **encrypts it** with [age](https://age-encryption.org) for `BACKUP_AGE_RECIPIENT`, giving
+   `deploy/backups/mychart-YYYYMMDD-HHMMSS.dump.age`;
+4. **copies it off the server** with rclone to `BACKUP_RCLONE_REMOTE`, if set;
+5. keeps `BACKUP_KEEP_DAYS` days on the server.
+
+The `monitor` service (section 6) alerts if a backup, the drill or the off-server copy fails.
+
+**Set up encryption (once).** On a computer that is *not* the server, run `age-keygen -o mychart-backup.key`.
+Put the line `Public key: age1…` into `.env` as `BACKUP_AGE_RECIPIENT=age1…`. Store `mychart-backup.key` in two
+safe places away from the server (for example an encrypted USB key in a safe, and the founders' password
+manager). Without the private key, backups can't be read; without the public key, they are written unencrypted
+and the monitor warns every 6 hours.
+
+**Set up the off-server copy (once).** Install rclone on your computer, run `rclone config` to add a remote (for
+example an S3 bucket or Backblaze B2 with versioning on, in another region), and copy the resulting `rclone.conf` to
+`deploy/rclone/rclone.conf` on the server (`chmod 600`). Set `BACKUP_RCLONE_REMOTE=<remote>:<bucket>/mychart`. The
+copies are already encrypted, so the storage provider can't read them.
+
+Back up, drill and copy now (for example before an upgrade):
+
+```bash
+docker compose exec backup /bin/bash /backup.sh --once
+docker compose exec backup cat /backups/status.env
+```
+
+**Decrypt a backup** (on the computer that holds the private key):
+
+```bash
+age --decrypt --identity mychart-backup.key --output mychart.dump mychart-YYYYMMDD-HHMMSS.dump.age
+```
 
 Manual backup:
 
@@ -151,8 +183,9 @@ docker compose exec -T db sh -c 'PGPASSWORD="$MYCHART_DB_OWNER_PASSWORD" pg_rest
 docker compose start app
 ```
 
-**Restore drill (monthly):** restore the latest backup into a scratch server or a second database, start an
-`app` against it, sign in, and open a patient. Write down the date and how long it took.
+**Restore drill.** The weekly automatic drill proves the dump restores and is complete. Once a quarter also do a
+full drill: decrypt the latest off-server copy on another machine, restore it as above, start an `app` against it,
+sign in and open a patient. Write down the date and how long it took.
 
 Commands above assume the production Compose file. With private staging, include
 `-p mychart-staging -f docker-compose.yml -f docker-compose.staging.yml` on every
@@ -163,6 +196,23 @@ from `db-init/10-roles.sh` **without recreating existing roles** before restorin
 The runtime account needs CONNECT/USAGE; table/sequence ACLs are restored from the dump.
 
 ## 6. Monitoring
+
+
+The `monitor` service checks every 5 minutes, and emails `MYCHART_ALERT_EMAIL` through MyChart's own SMTP settings
+when something is wrong: once when it starts, every 6 hours while it lasts, and once when it is fixed. It watches:
+
+| Check | Alert when |
+|---|---|
+| MyChart answers (readiness, from inside the server) | 3 failures in a row (15 minutes) |
+| Last night's backup | it failed, or the newest is more than 26 hours old |
+| Weekly restore drill | it failed, or none for 8 days |
+| Off-server copy | it failed |
+| Encryption | backups are not encrypted |
+| Disk | 90% full (`MONITOR_DISK_PERCENT`) |
+
+`docker compose logs monitor` shows every check. Run one check now with
+`docker compose exec monitor /bin/bash /monitor.sh --once`. The monitor runs on the same server, so also point an
+outside uptime monitor at `https://<your domain>/actuator/health/readiness` to catch the whole server going down.
 
 - **Health:** `GET /actuator/health/liveness` (the process is up) and `GET /actuator/health/readiness` (the
   database answers). Point an uptime monitor at readiness every minute and alert after 3 failures.

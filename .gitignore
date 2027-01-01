@@ -51,3 +51,4 @@ application-secrets.properties
 deploy/.env
 deploy/backups/
 deploy/.staging.lock
+deploy/rclone/
