@@ -282,16 +282,18 @@ jobs:
           docker compose -p mychart-staging-ci -f deploy/docker-compose.yml -f deploy/docker-compose.staging.yml -f deploy/docker-compose.staging-ci.yml config --quiet
           export MYCHART_STAGING_UPSTREAM="app:8080 mychart-staging-ci-app-2:8080"
           docker compose -p mychart-staging-ci -f deploy/docker-compose.yml -f deploy/docker-compose.staging.yml -f deploy/docker-compose.staging-ci.yml up -d --no-build
+          network=$(docker inspect -f '{{range $name, $n := .NetworkSettings.Networks}}{{$name}}{{end}}' mychart-staging-ci-app-1)
+          docker run --rm --network "$network" curlimages/curl:8.11.1 --fail --silent --show-error --retry 90 \
+            --retry-all-errors --retry-delay 2 --retry-max-time 240 http://mychart-staging-ci-app-1:8080/actuator/health/readiness
+          echo " <- first server ready"
           # A second MyChart server on the same database (it doesn't reseed the test lab). Caddy sends requests to
           # both in turn, so the whole staging test below runs across two servers sharing sign-in sessions.
           docker compose -p mychart-staging-ci -f deploy/docker-compose.yml -f deploy/docker-compose.staging.yml -f deploy/docker-compose.staging-ci.yml \
             run -d --no-deps --name mychart-staging-ci-app-2 -e MYCHART_TEST_LAB_SEED_ON_START=false app
-          network=$(docker inspect -f '{{range $name, $n := .NetworkSettings.Networks}}{{$name}}{{end}}' mychart-staging-ci-app-2)
-          for server in mychart-staging-ci-app-1 mychart-staging-ci-app-2; do
-            docker run --rm --network "$network" curlimages/curl:8.11.1 --fail --silent --show-error --retry 90 \
-              --retry-all-errors --retry-delay 2 --retry-max-time 240 "http://$server:8080/actuator/health/readiness"
-            echo " <- $server ready"
-          done
+          docker run --rm --network "$network" curlimages/curl:8.11.1 --fail --silent --show-error --retry 90 \
+            --retry-all-errors --retry-delay 2 --retry-max-time 240 http://mychart-staging-ci-app-2:8080/actuator/health/readiness \
+            || { docker logs --tail 150 mychart-staging-ci-app-2; exit 1; }
+          echo " <- second server ready"
           # localhost uses Caddy's local CA only in this disposable CI job.
           curl --insecure --fail --silent --show-error --retry 60 --retry-all-errors --retry-delay 2 --retry-max-time 180 \
             --connect-timeout 5 --max-time 15 \
@@ -332,7 +334,9 @@ jobs:
           ! grep -q PROBLEM "$RUNNER_TEMP/monitor.log"
       - name: Staging diagnostics
         if: failure()
-        run: docker compose -p mychart-staging-ci -f deploy/docker-compose.yml -f deploy/docker-compose.staging.yml -f deploy/docker-compose.staging-ci.yml logs --tail=100
+        run: |
+          docker compose -p mychart-staging-ci -f deploy/docker-compose.yml -f deploy/docker-compose.staging.yml -f deploy/docker-compose.staging-ci.yml logs --tail=100
+          docker logs --tail 100 mychart-staging-ci-app-2 || true
       - name: Upload staging browser reports
         if: failure()
         uses: actions/upload-artifact@v4

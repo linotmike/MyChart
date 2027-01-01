@@ -159,7 +159,7 @@ public class RecordRequestService {
                 "Your MyChart account is closed. Your hospitals keep your medical records; ask them for copies.", "");
         account.disable();
         patient.setAccount(null);
-        sessions.endAll(account.getEmail(), null);
+        sessions.endAll(account.getEmail());
     }
 
     private static View view(RecordRequest r) {

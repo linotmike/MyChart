@@ -54,6 +54,7 @@ class TestLabIntegrationTest {
     @Autowired SyntheticClinicFactory factory;
     @Autowired PasswordHasher hasher;
     @Autowired SessionDirectory sessions;
+    @Autowired org.springframework.session.FindByIndexNameSessionRepository<? extends org.springframework.session.Session> sessionStore;
     @MockitoBean JavaMailSender mail;
     @org.springframework.test.context.bean.override.mockito.MockitoSpyBean AccessEventRepository events;
 
@@ -243,11 +244,22 @@ class TestLabIntegrationTest {
         return Boolean.TRUE.equals(jdbc.queryForObject("SELECT enabled FROM accounts WHERE email=?", Boolean.class, email));
     }
     private int count(String table) { return jdbc.queryForObject("SELECT COUNT(*) FROM " + table, Integer.class); }
+    /** A signed-in session of this account in the shared session store, as another server would have made it. */
     private MockHttpServletRequest session(String email) {
-        var request = new MockHttpServletRequest();
-        request.getSession();
-        sessions.signedIn(request, email);
-        return request;
+        org.springframework.session.Session stored = sessionStore.createSession();
+        stored.setAttribute(org.springframework.session.FindByIndexNameSessionRepository.PRINCIPAL_NAME_INDEX_NAME, email);
+        stored.setAttribute(SessionDirectory.HANDLE, "handle-" + java.util.UUID.randomUUID());
+        stored.setAttribute(SessionDirectory.EMAIL, email);
+        stored.setAttribute(SessionDirectory.SIGNED_IN_AT, java.time.Instant.now());
+        stored.setAttribute(SessionDirectory.DEVICE, "Synthetic device");
+        stored.setAttribute(SessionDirectory.IP_ADDRESS, "127.0.0.1");
+        save(stored);
+        return new MockHttpServletRequest();
+    }
+
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    private void save(org.springframework.session.Session stored) {
+        ((org.springframework.session.SessionRepository) sessionStore).save(stored);
     }
     private <T> T asAdmin(java.util.function.Supplier<T> work) {
         var previous = SecurityContextHolder.getContext();

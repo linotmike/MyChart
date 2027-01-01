@@ -29,12 +29,12 @@ import java.util.Map;
  */
 @Component
 public class SessionDirectory {
-    static final String HANDLE = "mychart.sessionHandle";
-    static final String EMAIL = "mychart.sessionEmail";
-    static final String SIGNED_IN_AT = "mychart.signedInAt";
-    static final String IP_ADDRESS = "mychart.ipAddress";
-    static final String DEVICE = "mychart.device";
-    static final String CHECKED_AT = "mychart.checkedAt";
+    public static final String HANDLE = "mychart.sessionHandle";
+    public static final String EMAIL = "mychart.sessionEmail";
+    public static final String SIGNED_IN_AT = "mychart.signedInAt";
+    public static final String IP_ADDRESS = "mychart.ipAddress";
+    public static final String DEVICE = "mychart.device";
+    public static final String CHECKED_AT = "mychart.checkedAt";
     private static final SecureRandom RANDOM = new SecureRandom();
 
     public record SessionView(String id, boolean current, Instant signedInAt, Instant lastSeenAt, String device,
@@ -105,14 +105,30 @@ public class SessionDirectory {
     }
 
     /**
-     * Ends every session of the account except the one with {@code keepHandle} (null ends them all), on every
-     * server, including one still waiting for its two-step code. Returns how many ended.
+     * Ends every session of the account, on every server, including one still waiting for its two-step code (a
+     * password reset, a closed or disabled account). Returns how many ended.
      */
-    public int endAll(String email, String keepHandle) {
+    public int endAll(String email) {
         int ended = 0;
         for (Session session : sessionsOf(email).values()) {
-            if (keepHandle != null && keepHandle.equals(session.getAttribute(HANDLE))) continue;
             end(session.getId());
+            ended++;
+        }
+        return ended;
+    }
+
+    /**
+     * Ends every other session of the account and keeps the one making this request ("sign out everywhere else",
+     * a two-step change). Call it before the session id changes in this request: the store knows the session by the
+     * id it had when the request began. Returns how many ended.
+     */
+    public int endOthers(String email, HttpServletRequest request) {
+        HttpSession own = request.getSession(false);
+        String keep = own == null ? null : own.getId();
+        int ended = 0;
+        for (Session session : sessionsOf(email).values()) {
+            if (session.getId().equals(keep)) continue;
+            store.deleteById(session.getId());
             ended++;
         }
         return ended;
