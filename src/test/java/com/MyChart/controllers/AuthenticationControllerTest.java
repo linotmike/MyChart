@@ -33,6 +33,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @WebMvcTest(AuthenticationController.class)
 @Import({SecurityConfig.class, AccountService.class, PasswordHasher.class, com.MyChart.sessions.SessionDirectory.class})
 @ActiveProfiles("local")
+@org.springframework.test.context.TestPropertySource(properties = "logging.level.org.springframework.security=TRACE")
 class AuthenticationControllerTest {
 
     @Autowired
