@@ -123,7 +123,7 @@ export function PatientPortal({ session, onSignOut }: { session: Session; onSign
         <button className="menu-button" aria-label={t('Menu')} onClick={() => setMenuOpen(true)} aria-expanded={menuOpen} aria-controls="portal-menu">
           <Icon name="menu" /><span>{t('Menu')}</span>
         </button>
-        <a className="portal-brand" href="#home" aria-label={t('MyChart Ethiopia home')}><Logo /><span>MyChart <b>Ethiopia</b></span></a>
+        <a className="portal-brand" href="#home" aria-label={t('MyChart Ethiopia home')}><Logo /><span>{t('MyChart')}{' '}<b>{t('Ethiopia')}</b></span></a>
         <div className="header-actions">
           <LanguageSwitch className="on-dark" />
           {patients && patients.length > 1 && <label className="switcher">
@@ -164,7 +164,7 @@ export function PatientPortal({ session, onSignOut }: { session: Session; onSign
       {(loadError || error) && <div className="banner error" role="alert">{loadError || error}
         <button className="link-button" onClick={refresh}>{t('Try again')}</button></div>}
       {patients && patients.length === 0 && <EmptyCard icon="profile" title={t('Your record is not linked yet')}
-        text="Ask your clinic to send you an invitation link. Once you accept it, your health record appears here." />}
+        text={t('Ask your clinic to send you an invitation link. Once you accept it, your health record appears here.')} />}
       {!patient || !chart || loadError ? (!loadError && !error && patients?.length !== 0 && <Loading />) : <Fragment key={patient.id}>
         {page === 'home' && <Home patient={patient} chart={chart} go={go} />}
         {page === 'messages' && <Messages patient={patient} messages={chart.messages} careTeam={chart.careTeam}
@@ -181,7 +181,7 @@ export function PatientPortal({ session, onSignOut }: { session: Session; onSign
       </Fragment>}
     </main>
     <footer className="portal-footer">
-      <span>MyChart Ethiopia</span><a href="#access">{t('Who viewed my record')}</a><a href="#profile">{t('Personal information')}</a>
+      <span>{t('MyChart Ethiopia')}</span><a href="#access">{t('Who viewed my record')}</a><a href="#profile">{t('Personal information')}</a>
       <span>{t('Your information is protected under Ethiopia\'s Personal Data Protection Proclamation.')}</span>
     </footer>
     {toast && <div className="toast" role="status"><Icon name="check" size={20} />{toast}</div>}
@@ -202,7 +202,7 @@ export function ConfirmButton({ label, question, confirmLabel, onConfirm, disabl
   label: string; question: string; confirmLabel: string; onConfirm: () => void; disabled?: boolean; className?: string;
 }) {
   const [asking, setAsking] = useState(false);
-  if (!asking) return <button type="button" className={className} disabled={disabled} onClick={() => setAsking(true)}>{label}</button>;
+  if (!asking) return <button type="button" className={className} disabled={disabled} onClick={() => setAsking(true)}>{t(String(label))}</button>;
   return <span className="confirm-inline" role="group" aria-label={question}>
     <span className="confirm-question">{question}</span>
     <button type="button" className="button small danger" disabled={disabled} onClick={() => { setAsking(false); onConfirm(); }}>{confirmLabel}</button>
@@ -290,7 +290,7 @@ function Home({ patient, chart, go }: { patient: PatientSummary; chart: Chart; g
             <ul className="team">{chart.careTeam.map((doctor) => <li key={doctor.id}>
               <span className="avatar-chip small">{doctor.displayName.replace(/^Dr\.\s*/, '').slice(0, 1)}</span>
               <span><strong>{doctor.displayName.split(' · ')[0]}</strong>
-                <span className="muted">{doctor.displayName.split(' · ')[1] ?? 'Care team'}</span></span></li>)}</ul>}
+                <span className="muted">{doctor.displayName.split(' · ')[1] ?? t('Care team')}</span></span></li>)}</ul>}
           <button className="button full" onClick={() => go('messages')}><Icon name="messages" size={20} />{t('Message your care team')}</button>
         </section>
         <section className="card quiet">
@@ -342,7 +342,7 @@ function Messages({ patient, messages, careTeam, refresh, notify }: {
           <label htmlFor="msg-subject">{t('Subject')}</label><input id="msg-subject" name="subject" maxLength={120} required disabled={busy} />
           <label htmlFor="msg-body">{t('Message')}</label><textarea id="msg-body" name="body" rows={7} maxLength={4000} required disabled={busy} />
           {error && <p className="field-error" role="alert">{error}</p>}
-          <div className="actions"><button className="button primary" disabled={busy}>{busy ? 'Sending…' : 'Send'}</button>
+          <div className="actions"><button className="button primary" disabled={busy}>{busy ? t('Sending…') : t('Send')}</button>
             <button type="button" className="button" onClick={() => setComposing(false)}>{t('Cancel')}</button></div>
         </form> : openId ? <Conversation key={openId} threadId={openId} side="patient" onChange={refresh} />
           : <div className="reader-empty"><Icon name="messages" size={36} /><p>{t(messages.length ? 'Select a conversation to read it.'
@@ -406,7 +406,7 @@ export function Conversation({ threadId, side, onChange }: { threadId: string; s
       <label htmlFor="reply-body">{t('Reply')}</label>
       <textarea id="reply-body" name="body" rows={4} maxLength={4000} required disabled={busy} />
       {error && <p className="field-error" role="alert">{error}</p>}
-      <div className="actions"><button className="button primary" disabled={busy}>{busy ? 'Sending…' : 'Send reply'}</button></div>
+      <div className="actions"><button className="button primary" disabled={busy}>{busy ? t('Sending…') : t('Send reply')}</button></div>
     </form> : <p className="muted">{t('This conversation is closed because the provider no longer has access to the record.')}</p>}
   </article>;
 }
@@ -461,7 +461,7 @@ function Visits({ patient, chart, refresh, notify }: {
       <button role="tab" aria-selected={tab === 'past'} onClick={() => setTab('past')}>{t('Past visits')} ({past.length})</button>
     </div>
     {tab === 'upcoming' ? (upcoming.length === 0
-      ? <EmptyCard icon="visits" title={t('No upcoming visits')} text="When you book a visit, it appears here with the time to arrive.">
+      ? <EmptyCard icon="visits" title={t('No upcoming visits')} text={t('When you book a visit, it appears here with the time to arrive.')}>
         <button className="button primary" onClick={() => setScheduling(true)}>{t('Schedule an appointment')}</button></EmptyCard>
       : <div className="stack">{upcoming.map((a) => <section key={a.id} className="card visit">
         <DateBlock iso={a.startsAt} />
@@ -475,10 +475,10 @@ function Visits({ patient, chart, refresh, notify }: {
           <ConfirmButton className="button danger" disabled={busy} label={t('Cancel')} confirmLabel={t('Cancel visit')}
             question={t('Cancel your visit on {date} at {time}?', { date: longDate(a.startsAt), time: time(a.startsAt) })} onConfirm={() => void cancel(a)} /></div>}
       </section>)}</div>)
-      : (past.length === 0 ? <EmptyCard icon="visits" title={t('No past visits')} text="Visits your doctor records appear here." />
+      : (past.length === 0 ? <EmptyCard icon="visits" title={t('No past visits')} text={t('Visits your doctor records appear here.')} />
         : <section className="card"><ul className="rows">{past.map((e) => <li key={e.id}>
           <span><strong>{e.visitType}</strong><span className="muted">{longDate(e.encounterAt)}</span></span>
-          <span className={`badge ${e.status === 'COMPLETED' ? 'ok' : ''}`}>{e.status === 'COMPLETED' ? 'Completed' : e.status.replace('_', ' ').toLowerCase()}</span>
+          <span className={`badge ${e.status === 'COMPLETED' ? 'ok' : ''}`}>{e.status === 'COMPLETED' ? t('Completed') : e.status.replace('_', ' ').toLowerCase()}</span>
         </li>)}</ul></section>)}
     <FacilityVisits patient={patient} requests={requests} notify={notify} onSent={() => setRequestsVersion((v) => v + 1)} />
   </div>;
@@ -569,7 +569,7 @@ function Scheduler({ patient, existing, onDone }: {
       else await careApi.book(patient.id, doctor, slot);
       onDone(existing ? 'Your appointment was rescheduled.' : 'Your appointment is booked.');
     } catch (failure) {
-      setError(failure instanceof ApiError && failure.status === 409 ? 'That time was just taken. Please choose another.' : errorText(failure));
+      setError(failure instanceof ApiError && failure.status === 409 ? t('That time was just taken. Please choose another.') : errorText(failure));
     } finally { setBusy(false); }
   }
   const morning = (slots ?? []).filter((s) => Number(fmt(s.startsAt, { hour: 'numeric', hour12: false })) < 12);
@@ -579,8 +579,8 @@ function Scheduler({ patient, existing, onDone }: {
 
   return <div>
     <div className="page-title"><button className="back" onClick={() => onDone()} aria-label={t('Back to visits')}><Icon name="back" /></button>
-      <span className="page-icon"><Icon name="visits" size={26} /></span><h1>{existing ? 'Reschedule appointment' : 'Schedule an appointment'}</h1></div>
-    <ol className="stepper">{steps.map((label, index) => <li key={label} className={index <= step ? 'on' : ''}><span>{index + 1}</span>{label}</li>)}</ol>
+      <span className="page-icon"><Icon name="visits" size={26} /></span><h1>{existing ? t('Reschedule appointment') : t('Schedule an appointment')}</h1></div>
+    <ol className="stepper">{steps.map((label, index) => <li key={label} className={index <= step ? 'on' : ''}><span>{index + 1}</span>{t(String(label))}</li>)}</ol>
     <section className="card form">
       <label htmlFor="doctor">{t('Doctor')}</label>
       {doctors === null ? <p className="muted">{t('Loading your care team…')}</p> : doctors.length === 0
@@ -602,7 +602,7 @@ function Scheduler({ patient, existing, onDone }: {
           <span className="muted">{doctors?.find((d) => d.id === doctor)?.displayName}</span></span></div>}
       {error && <p className="field-error" role="alert">{error}</p>}
       <div className="actions"><button className="button primary" disabled={!slot || busy} onClick={() => void confirm()}>
-        {busy ? 'Saving…' : existing ? 'Confirm new time' : 'Book appointment'}</button>
+        {busy ? t('Saving…') : existing ? t('Confirm new time') : t('Book appointment')}</button>
         <button className="button" onClick={() => onDone()}>{t('Cancel')}</button></div>
     </section>
   </div>;
@@ -626,7 +626,7 @@ function Results({ patient, results, refresh }: { patient: PatientSummary; resul
       <div className="page-title"><button className="back" onClick={() => setOpenId(null)} aria-label={t('Back to results')}><Icon name="back" /></button>
         <span className="page-icon"><Icon name="results" size={26} /></span><h1>{open.name}</h1></div>
       <section className="card">
-        <p className="muted">{t('Collected {date}', { date: longDate(open.collectedAt) })} · {t('Ordered by {name}', { name: open.orderedBy })}{open.performedAt ? ` · ${open.performedAt}` : ''} · <span className={`badge ${open.status === 'FINAL' ? 'ok' : ''}`}>{open.status === 'FINAL' ? 'Final result' : 'Preliminary'}</span></p>
+        <p className="muted">{t('Collected {date}', { date: longDate(open.collectedAt) })} · {t('Ordered by {name}', { name: open.orderedBy })}{open.performedAt ? ` · ${open.performedAt}` : ''} · <span className={`badge ${open.status === 'FINAL' ? 'ok' : ''}`}>{open.status === 'FINAL' ? t('Final result') : t('Preliminary')}</span></p>
         {open.note && <div className="note"><strong>{t('Note from your doctor')}</strong><p>{open.note}</p></div>}
         <table className="result-table"><thead><tr><th>{t('Component')}</th><th>{t('Your value')}</th><th>{t('Standard range')}</th></tr></thead>
           <tbody>{open.components.map((c) => <tr key={c.name} className={c.flag ? 'flagged' : ''}>
@@ -637,7 +637,7 @@ function Results({ patient, results, refresh }: { patient: PatientSummary; resul
   }
   return <div>
     <PageTitle title={t('Test Results')} icon="results" />
-    {sorted.length === 0 ? <EmptyCard icon="results" title={t('No test results yet')} text="Lab and imaging results appear here as soon as your clinic releases them." />
+    {sorted.length === 0 ? <EmptyCard icon="results" title={t('No test results yet')} text={t('Lab and imaging results appear here as soon as your clinic releases them.')} />
       : <section className="card list-card"><ul className="rows clickable">{sorted.map((r) => <li key={r.id}>
         <button onClick={() => void openResult(r)}><span><strong>{r.name}</strong>
           <span className="muted">{shortDate(r.collectedAt)} · {r.orderedBy}</span><SourceTag source={r.source} /></span>
@@ -668,7 +668,7 @@ function Medications({ patient, medications, refills, refresh, notify }: {
   }
   return <div>
     <PageTitle title={t('Medications')} icon="medications" />
-    {medications.length === 0 ? <EmptyCard icon="medications" title={t('No current medications')} text="Medicines your doctor prescribes appear here with how to take them." />
+    {medications.length === 0 ? <EmptyCard icon="medications" title={t('No current medications')} text={t('Medicines your doctor prescribes appear here with how to take them.')} />
       : <div className="stack">{medications.map((m) => {
         const last = latest.get(m.id);
         const pending = m.refillPending || last?.status === 'PENDING';
@@ -770,7 +770,7 @@ function Billing({ patient, bills, refresh, notify }: {
       <p className="hint">{t('You\'ll finish paying on Chapa\'s secure page, then come back here. MyChart never sees your PIN or card number.')}</p>
       {error && <p className="field-error" role="alert">{error}</p>}
       <div className="actions"><button className="button primary" disabled={busy} onClick={() => void pay()}>
-        {busy ? 'Opening the payment page…' : 'Continue to payment'}</button>
+        {busy ? t('Opening the payment page…') : t('Continue to payment')}</button>
         <button className="button" disabled={busy} onClick={() => setPaying(null)}>{t('Cancel')}</button></div>
     </section>}
     {sandbox && <section className="card form pay sandbox" aria-labelledby="sandbox-title">
@@ -781,7 +781,7 @@ function Billing({ patient, bills, refresh, notify }: {
       <div className="actions"><button className="button primary" disabled={busy} onClick={() => void finishSandbox(true)}>{t('Approve test payment')}</button>
         <button className="button" disabled={busy} onClick={() => void finishSandbox(false)}>{t('Decline')}</button></div>
     </section>}
-    {bills.length === 0 ? <EmptyCard icon="billing" title={t('No bills')} text="Bills from your visits appear here, and you can pay them by mobile money." />
+    {bills.length === 0 ? <EmptyCard icon="billing" title={t('No bills')} text={t('Bills from your visits appear here, and you can pay them by mobile money.')} />
       : <section className="card list-card"><h2 className="pad">{t('Statements')}</h2><ul className="rows">{bills.map((b) => <li key={b.id}>
         <span><strong>{b.description}</strong><span className="muted">{b.facility} · {t('Service date {date}', { date: dateOnly(b.serviceDate) })}
           {b.status === 'VOID' && b.voidReason ? ` · ${t('Canceled')}: ${b.voidReason}` : ''}</span></span>
@@ -800,7 +800,7 @@ function Receipt({ patient, bill, back }: { patient: PatientSummary; bill: Bill;
       <span className="page-icon"><Icon name="billing" size={26} /></span><h1>{t('Receipt')}</h1>
       <button className="button push" onClick={() => window.print()}>{t('Print')}</button></div>
     <section className="card receipt">
-      <div className="receipt-head"><Logo /><div><strong>MyChart Ethiopia</strong><span className="muted">{t('Payment receipt')}</span></div></div>
+      <div className="receipt-head"><Logo /><div><strong>{t('MyChart Ethiopia')}</strong><span className="muted">{t('Payment receipt')}</span></div></div>
       <dl>
         <dt>{t('Receipt number')}</dt><dd>{bill.receipt}</dd>
         <dt>{t('Paid on')}</dt><dd>{bill.paidAt ? t('{date} at {time}', { date: longDate(bill.paidAt), time: time(bill.paidAt) }) : '—'}</dd>
@@ -872,12 +872,12 @@ function Profile({ patient, session, refresh, notify }: {
         <input id="phone" name="phone" type="tel" defaultValue={patient.phoneNumber ?? ''} placeholder={t('09… or +251 9…')} maxLength={24} disabled={busy} />
         <p className="hint">{t('Changing your number turns text alerts off until you turn them on again for the new number.')}</p>
         {error && <p className="field-error" role="alert">{error}</p>}
-        <div className="actions"><button className="button primary" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
+        <div className="actions"><button className="button primary" disabled={busy}>{busy ? t('Saving…') : t('Save')}</button>
           <button type="button" className="button" onClick={() => setEditing(false)}>{t('Cancel')}</button></div>
       </form> : <dl className="details">
         <div><dt>{t('Date of birth')}</dt><dd>{dateOnly(patient.dateOfBirth)}</dd></div>
         <div><dt>{t('Fayda ID number')}</dt><dd>{patient.nationalId ? `•••• •••• ${patient.nationalId.slice(-4)}` : t('Not added')}</dd></div>
-        <div><dt>{t('Mobile phone')}</dt><dd>{patient.phoneNumber ?? 'Not added'}</dd></div>
+        <div><dt>{t('Mobile phone')}</dt><dd>{patient.phoneNumber ?? t('Not added')}</dd></div>
         <div className="dl-action"><button className="button" onClick={() => setEditing(true)}>{t('Edit')}</button></div>
       </dl>}
     </section>
@@ -930,14 +930,13 @@ function Sharing({ patient, session, refresh, notify }: {
 
   return <>
     <section className="card"><h2>{t('Family access')}</h2>
-      <p className="muted">Let a parent, adult child or caregiver use MyChart for you from their own account: book visits, message your doctors,
-        see results and pay bills. You can end it at any time.</p>
+      <p className="muted">{t('Let a parent, adult child or caregiver use MyChart for you from their own account: book visits, message your doctors, see results and pay bills. You can end it at any time.')}</p>
       {current.length > 0 && <ul className="rows">{current.map((p) => <li key={p.id}>
         <span><strong>{p.email}</strong><span className="muted">{relationshipLabel(p.relationship)} · {p.state === 'ACTIVE'
           ? t('Since {date}', { date: shortDate(p.acceptedAt ?? p.invitedAt) }) : t('Invited {date}, not accepted yet', { date: shortDate(p.invitedAt) })}</span></span>
         <button className="button small danger" disabled={busy}
           onClick={() => void act(() => portalApi.revokeProxy(patient.id, p.id), p.state === 'ACTIVE' ? 'Family access ended.' : 'Invitation canceled.')}>
-          {p.state === 'ACTIVE' ? 'End access' : 'Cancel'}</button></li>)}</ul>}
+          {p.state === 'ACTIVE' ? t('End access') : t('Cancel')}</button></li>)}</ul>}
       <form className="form" onSubmit={(event) => { event.preventDefault(); const form = event.currentTarget; const f = new FormData(form);
         void act(() => portalApi.inviteProxy(patient.id, String(f.get('email')).trim(), String(f.get('relationship')) as ProxyRelationship),
           'Invitation sent.', () => form.reset()); }}>
@@ -998,7 +997,7 @@ function TextAlerts({ patient, refresh, notify }: { patient: PatientSummary; ref
           setBusy(true); setError('');
           portalApi.setTextLanguage(patient.id, value).then(() => { notify(t('Saved.')); refresh(); })
             .catch((failure: unknown) => setError(errorText(failure))).finally(() => setBusy(false)); }}>
-        <option value="en">English</option><option value="am" lang="am">አማርኛ</option>
+        <option value="en">{t('English')}</option><option value="am" lang="am">አማርኛ</option>
       </select>
     </div>}
     {error && <p className="field-error" role="alert">{error}</p>}
@@ -1055,11 +1054,11 @@ function AccessLog({ patient }: { patient: PatientSummary }) {
     <PageTitle title={t('Who Viewed My Record')} icon="shield" />
     <p className="lead">{t('Every time someone opens or changes your record, it is logged here, including attempts that were blocked. This log cannot be edited or deleted.')}</p>
     {error && <div className="banner error" role="alert">{error}</div>}
-    {events === null ? (!error && <Loading />) : events.length === 0 ? <EmptyCard icon="shield" title={t('No activity yet')} text="Activity on your record will appear here." />
-      : <>{blocked > 0 && <div className="banner warn" role="note"><Icon name="shield" size={20} />{blocked} blocked attempt{blocked > 1 ? 's' : ''} to open your record. Blocked attempts did not see any of your information.</div>}
+    {events === null ? (!error && <Loading />) : events.length === 0 ? <EmptyCard icon="shield" title={t('No activity yet')} text={t('Activity on your record will appear here.')} />
+      : <>{blocked > 0 && <div className="banner warn" role="note"><Icon name="shield" size={20} />{blocked}{' '}{t('blocked attempt')}{blocked > 1 ? 's' : ''}{' '}{t('to open your record. Blocked attempts did not see any of your information.')}</div>}
         <section className="card list-card"><ul className="rows">{events.map((e) => <li key={e.id}>
           <span><strong>{t(ACTIONS[e.action] ?? e.action)}</strong>
-            <span className="muted">{e.actorEmail ?? 'Unknown'}{e.actorRole ? ` · ${e.actorRole.toLowerCase().replace('_', ' ')}` : ''}</span></span>
+            <span className="muted">{e.actorEmail ?? t('Unknown')}{e.actorRole ? ` · ${e.actorRole.toLowerCase().replace('_', ' ')}` : ''}</span></span>
           <span className="row-end"><span className="muted">{shortDate(e.occurredAt)} · {time(e.occurredAt)}</span>
             {e.outcome === 'DENIED' ? <span className="badge danger">{t('Blocked')}</span> : <span className="badge ok">{t('Allowed')}</span>}</span>
         </li>)}</ul></section></>}

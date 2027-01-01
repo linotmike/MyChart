@@ -19,6 +19,15 @@
   **Patient requests**. The account holder can **ask to close their MyChart account**: an administrator closes it,
   which ends their sign-in everywhere; hospitals keep the medical records they made. Requests can be withdrawn while
   open; at most five can wait at once.
+- **Amharic for staff screens.** The front desk, waiting room, doctors' screens, hospital console and settings,
+  pharmacy and organization pages now have an **አማርኛ / English** switch in the header, like the patient portal.
+  About 850 phrases were translated; durations, statuses, departments and roles follow the language too. Names,
+  numbers and anything typed by people stay as entered; messages from the server (such as errors and the console's
+  alerts) are still in English for now. The translations should be reviewed by a native Amharic speaker who works
+  in an Ethiopian hospital before launch.
+- **Amharic emails** for patients who chose Amharic: the same alerts they get by text (new bills, payments,
+  results, messages, prescriptions, registrations, answers to their requests) now come by email in Amharic too.
+- Fix: in the front desk's queue, each row's number, name and **Left** button now sit on one line.
 - **Operations.** Backups are now **encrypted** (age) and can be **copied off the server** (rclone); a **restore
   drill** runs automatically every Sunday, restoring the night's dump into a scratch database and checking it, and
   records how long it took. A new **monitor** service emails alerts when MyChart stops answering, a backup, drill
