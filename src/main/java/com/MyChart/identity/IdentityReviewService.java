@@ -8,9 +8,9 @@ import com.MyChart.exceptions.ResourceNotFoundException;
 import com.MyChart.models.Patient;
 import com.MyChart.repositories.PatientRepository;
 import com.MyChart.services.ClinicalAccess;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
@@ -229,7 +229,7 @@ public class IdentityReviewService {
     private String json(Map<String, List<String>> moved) {
         try {
             return mapper.writeValueAsString(moved);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException(e);
         }
     }
@@ -237,7 +237,7 @@ public class IdentityReviewService {
     private Map<String, List<String>> parse(String json) {
         try {
             return mapper.readValue(json, new TypeReference<>() {});
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException(e);
         }
     }

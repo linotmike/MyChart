@@ -6,12 +6,12 @@ import com.MyChart.models.Provider;
 import com.MyChart.repositories.AccountRepository;
 import com.MyChart.repositories.ProviderRepository;
 import com.MyChart.utils.PasswordHasher;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -71,7 +71,7 @@ class AccessAuditIntegrationTest {
         other = provider("other@example.test");
         patient = UUID.fromString(body(post("/api/v1/patients"), "owner@example.test", "PROVIDER",
                 Map.of("givenName", "Synthetic", "familyName", "Patient", "dateOfBirth", "1990-01-01"), 201)
-                .get("id").asText());
+                .get("id").asString());
     }
 
     @Test
@@ -82,7 +82,7 @@ class AccessAuditIntegrationTest {
                 .andExpect(status().isForbidden());
         String encounter = body(post("/api/v1/patients/" + patient + "/encounters"), "owner@example.test", "PROVIDER",
                 Map.of("encounterAt", Instant.now().toString(), "visitType", "Synthetic visit", "status", "COMPLETED"),
-                201).get("id").asText();
+                201).get("id").asString();
 
         assertEquals(1, count("PATIENT_CREATE", "ALLOWED", "owner@example.test"));
         assertEquals(1, count("PATIENT_VIEW", "ALLOWED", "owner@example.test"));

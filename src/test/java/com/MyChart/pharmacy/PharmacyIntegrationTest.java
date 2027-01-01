@@ -8,12 +8,12 @@ import com.MyChart.repositories.AccountRepository;
 import com.MyChart.repositories.PatientRepository;
 import com.MyChart.repositories.ProviderRepository;
 import com.MyChart.utils.PasswordHasher;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -79,18 +79,18 @@ class PharmacyIntegrationTest {
         providers.saveAndFlush(provider);
 
         patientId = postJson("/api/v1/patients", doctor, Map.of("givenName", "Meron", "familyName", "Rx" + run,
-                "dateOfBirth", "1984-02-03"), 201).get("id").asText();
+                "dateOfBirth", "1984-02-03"), 201).get("id").asString();
         Patient record = patients.findById(UUID.fromString(patientId)).orElseThrow();
         record.setAccount(accounts.findByEmail("patient-" + run + "@example.test").orElseThrow());
         patients.saveAndFlush(record);
 
         JsonNode made = pharmacyFacility("Synthetic Pharmacy " + run, "EFDA-" + run);
-        pharmacy = made.get("id").asText();
-        member(made.get("organizationId").asText(), "pharmacist-" + run, "PHARMACIST");
-        member(made.get("organizationId").asText(), "assistant-" + run, "ADMIN");
+        pharmacy = made.get("id").asString();
+        member(made.get("organizationId").asString(), "pharmacist-" + run, "PHARMACIST");
+        member(made.get("organizationId").asString(), "assistant-" + run, "ADMIN");
         JsonNode other = pharmacyFacility("Synthetic Other Pharmacy " + run, "EFDA-O-" + run);
-        otherPharmacy = other.get("id").asText();
-        member(other.get("organizationId").asText(), "other-pharmacist-" + run, "PHARMACIST");
+        otherPharmacy = other.get("id").asString();
+        member(other.get("organizationId").asString(), "other-pharmacist-" + run, "PHARMACIST");
     }
 
     @Test
@@ -98,7 +98,7 @@ class PharmacyIntegrationTest {
         String medication = medication("Amoxicillin", 1);
         // Unlicensed or non-pharmacy facilities can't be chosen.
         String clinic = postJson("/api/v1/admin/facilities", admin, Map.of("name", "Synthetic Clinic " + run, "type", "CLINIC",
-                "ownership", "PRIVATE", "region", "Addis Ababa", "city", "Addis Ababa"), 201).get("id").asText();
+                "ownership", "PRIVATE", "region", "Addis Ababa", "city", "Addis Ababa"), 201).get("id").asString();
         mvc.perform(json(put("/api/v1/patients/" + patientId + "/preferred-pharmacy"), Map.of("pharmacyId", clinic)).with(patient))
                 .andExpect(status().isBadRequest());
         mvc.perform(get("/api/v1/pharmacies").param("q", run).with(patient)).andExpect(jsonPath("$", hasSize(2)));
@@ -107,9 +107,9 @@ class PharmacyIntegrationTest {
                 .andExpect(status().isOk());
         String send = "/api/v1/patients/" + patientId + "/medications/" + medication + "/pharmacy-orders";
         JsonNode sent = postJson(send, doctor, Map.of(), 201);
-        String order = sent.get("id").asText();
-        assertTrue(sent.get("serialNumber").asText().matches("RX-\\d{4}-\\d{6}"));
-        assertEquals(pharmacy, sent.get("pharmacy").get("id").asText());
+        String order = sent.get("id").asString();
+        assertTrue(sent.get("serialNumber").asString().matches("RX-\\d{4}-\\d{6}"));
+        assertEquals(pharmacy, sent.get("pharmacy").get("id").asString());
         mvc.perform(json(post(send), Map.of()).with(patient)).andExpect(status().isConflict());
 
         // The pharmacy sees the prescription, not the record; another pharmacy sees nothing.
@@ -131,17 +131,17 @@ class PharmacyIntegrationTest {
         postJson(queue + "/" + order + "/accept", assistant, Map.of("priceEtb", "120.50", "note", "Generic brand"), 200);
         postJson(queue + "/" + order + "/ready", assistant, Map.of(), 200);
         JsonNode mine = read(mvc.perform(get("/api/v1/patients/" + patientId + "/pharmacy-orders").with(patient)).andExpect(status().isOk()));
-        assertEquals(pharmacy, mine.get("preferredPharmacy").get("id").asText());
+        assertEquals(pharmacy, mine.get("preferredPharmacy").get("id").asString());
         JsonNode ready = mine.get("orders").get(0);
-        assertEquals("READY", ready.get("status").asText());
+        assertEquals("READY", ready.get("status").asString());
         assertEquals(120.5, ready.get("priceEtb").asDouble());
         // Accepting made a bill from the pharmacy, which the patient can pay in MyChart.
-        assertEquals("DUE", ready.get("payment").asText());
-        String bill = ready.get("billId").asText();
+        assertEquals("DUE", ready.get("payment").asString());
+        String bill = ready.get("billId").asString();
         mvc.perform(get("/api/v1/patients/" + patientId + "/bills").with(patient))
                 .andExpect(jsonPath("$[?(@.id == '" + bill + "')].status").value("DUE"))
                 .andExpect(jsonPath("$[?(@.id == '" + bill + "')].amountEtb").value(120.5));
-        String code = ready.get("pickupCode").asText();
+        String code = ready.get("pickupCode").asString();
         assertTrue(code.matches("\\d{6}"));
 
         // Only the pharmacy's pharmacists and its manager hand it over, and only with the patient's code.
@@ -153,8 +153,8 @@ class PharmacyIntegrationTest {
         mvc.perform(json(post(queue + "/" + order + "/dispense"), Map.of("pickupCode", code)).with(assistant)).andExpect(status().isBadRequest());
         postJson(queue + "/" + order + "/dispense", assistant, Map.of("pickupCode", code, "paidWith", "CASH"), 200);
         JsonNode handed = read(mvc.perform(get("/api/v1/patients/" + patientId + "/pharmacy-orders").with(patient))).get("orders").get(0);
-        assertEquals("PAID", handed.get("payment").asText());
-        assertTrue(handed.get("receipt").asText().matches("MC-\\d{4}-\\d{6}"));
+        assertEquals("PAID", handed.get("payment").asString());
+        assertTrue(handed.get("receipt").asString().matches("MC-\\d{4}-\\d{6}"));
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM payments WHERE bill_id = ? AND gateway = 'counter' AND status = 'SUCCEEDED'",
                 Integer.class, UUID.fromString(bill)));
         mvc.perform(get(queue).with(pharmacist)).andExpect(jsonPath("$", hasSize(0)));
@@ -163,11 +163,11 @@ class PharmacyIntegrationTest {
         // A repeat uses one refill; with none left it can't be sent.
         JsonNode repeat = postJson(send, patient, Map.of("pharmacyId", otherPharmacy), 201);
         assertTrue(repeat.get("refill").asBoolean());
-        String otherQueue = "/api/v1/pharmacy/" + otherPharmacy + "/orders/" + repeat.get("id").asText();
+        String otherQueue = "/api/v1/pharmacy/" + otherPharmacy + "/orders/" + repeat.get("id").asString();
         postJson(otherQueue + "/accept", otherPharmacist, Map.of("priceEtb", "100"), 200);
         postJson(otherQueue + "/ready", otherPharmacist, Map.of(), 200);
         String code2 = read(mvc.perform(get("/api/v1/patients/" + patientId + "/pharmacy-orders").with(patient)))
-                .get("orders").get(0).get("pickupCode").asText();
+                .get("orders").get(0).get("pickupCode").asString();
         postJson(otherQueue + "/dispense", otherPharmacist, Map.of("pickupCode", code2, "paidWith", "CARD", "reference", "SLIP-1"), 200);
         assertEquals(0, jdbc.queryForObject("SELECT refills_left FROM medications WHERE id = ?", Integer.class, UUID.fromString(medication)));
         mvc.perform(json(post(send), Map.of()).with(patient)).andExpect(status().isConflict());
@@ -182,17 +182,17 @@ class PharmacyIntegrationTest {
         String medication = medication("Metformin", 0);
         String send = "/api/v1/patients/" + patientId + "/medications/" + medication + "/pharmacy-orders";
         mvc.perform(json(post(send), Map.of()).with(patient)).andExpect(status().isBadRequest());
-        String order = postJson(send, patient, Map.of("pharmacyId", pharmacy), 201).get("id").asText();
+        String order = postJson(send, patient, Map.of("pharmacyId", pharmacy), 201).get("id").asString();
         postJson("/api/v1/pharmacy/" + pharmacy + "/orders/" + order + "/accept", pharmacist, Map.of("priceEtb", "40"), 200);
         postJson("/api/v1/pharmacy/" + pharmacy + "/orders/" + order + "/decline", pharmacist, Map.of("reason", "Out of stock"), 200);
         mvc.perform(get("/api/v1/patients/" + patientId + "/pharmacy-orders").with(patient))
                 .andExpect(jsonPath("$.orders[0].status").value("DECLINED"))
                 .andExpect(jsonPath("$.orders[0].payment").value("VOID"))
                 .andExpect(jsonPath("$.orders[0].pharmacyNote").value("Out of stock"));
-        String second = postJson(send, patient, Map.of("pharmacyId", otherPharmacy), 201).get("id").asText();
+        String second = postJson(send, patient, Map.of("pharmacyId", otherPharmacy), 201).get("id").asString();
         postJson("/api/v1/pharmacy/" + otherPharmacy + "/orders/" + second + "/accept", otherPharmacist, Map.of("priceEtb", "55"), 200);
         JsonNode cancelled = postJson("/api/v1/patients/" + patientId + "/pharmacy-orders/" + second + "/cancel", patient, Map.of(), 200);
-        assertEquals("VOID", cancelled.get("payment").asText());
+        assertEquals("VOID", cancelled.get("payment").asString());
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM bills WHERE patient_id = ? AND status = 'DUE'", Integer.class,
                 UUID.fromString(patientId)));
         postJson(send, doctor, Map.of("pharmacyId", pharmacy), 201);
@@ -208,7 +208,7 @@ class PharmacyIntegrationTest {
     private String medication(String name, int refills) throws Exception {
         Map<String, Object> body = new HashMap<>(Map.of("name", name, "dose", "500 mg", "instructions", "Twice daily",
                 "startedOn", "2026-12-01", "refills", refills));
-        return postJson("/api/v1/patients/" + patientId + "/medications", doctor, body, 201).get("id").asText();
+        return postJson("/api/v1/patients/" + patientId + "/medications", doctor, body, 201).get("id").asString();
     }
 
     private JsonNode pharmacyFacility(String name, String licence) throws Exception {

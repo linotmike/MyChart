@@ -6,11 +6,11 @@ import com.MyChart.models.Provider;
 import com.MyChart.repositories.AccountRepository;
 import com.MyChart.repositories.ProviderRepository;
 import com.MyChart.utils.PasswordHasher;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.mail.javamail.JavaMailSender;
@@ -58,10 +58,10 @@ class QueueIntegrationTest {
         RequestPostProcessor doctorA = doctor("a-" + run), doctorB = doctor("b-" + run), elsewhere = doctor("c-" + run);
         JsonNode hospital = postJson("/api/v1/admin/facilities", admin, Map.of("name", "Synthetic Hospital " + run, "type", "HOSPITAL",
                 "ownership", "PRIVATE", "region", "Addis Ababa", "city", "Addis Ababa"), 201);
-        String org = hospital.get("organizationId").asText();
-        String facility = hospital.get("id").asText();
+        String org = hospital.get("organizationId").asString();
+        String facility = hospital.get("id").asString();
         String other = postJson("/api/v1/admin/facilities", admin, Map.of("name", "Synthetic Clinic " + run, "type", "CLINIC",
-                "ownership", "PRIVATE", "region", "Addis Ababa", "city", "Addis Ababa"), 201).get("id").asText();
+                "ownership", "PRIVATE", "region", "Addis Ababa", "city", "Addis Ababa"), 201).get("id").asString();
         postJson("/api/v1/organizations/" + org + "/members", admin, Map.of("email", "desk-" + run + "@example.test", "role", "FRONT_DESK"), 201);
         String a = providerId("a-" + run), b = providerId("b-" + run), c = providerId("c-" + run);
         for (String doctor : new String[] {a, b}) {
@@ -76,7 +76,7 @@ class QueueIntegrationTest {
         mvc.perform(json(post(desk1 + "/queue"), checkIn(p1, facility, null)).with(desk)).andExpect(status().isConflict());
         mvc.perform(json(post(desk1 + "/queue"), checkIn(p2, facility, c)).with(desk)).andExpect(status().isBadRequest());
         assertEquals(2, postJson(desk1 + "/queue", desk, checkIn(p2, facility, b), 201).get("number").asInt());
-        String third = postJson(desk1 + "/queue", desk, checkIn(p3, facility, null), 201).get("id").asText();
+        String third = postJson(desk1 + "/queue", desk, checkIn(p3, facility, null), 201).get("id").asString();
         mvc.perform(get(desk1 + "/queue").param("facilityId", facility).with(desk))
                 .andExpect(jsonPath("$.length()").value(3)).andExpect(jsonPath("$[1].requestedDoctorId").value(b));
 
@@ -84,20 +84,20 @@ class QueueIntegrationTest {
         mvc.perform(get("/api/v1/patients/" + p1).with(doctorA)).andExpect(status().isForbidden());
         String next = "/api/v1/queue/facilities/" + facility + "/call-next";
         JsonNode called = postJson(next, doctorA, Map.of(), 200);
-        assertEquals(p1, called.get("patientId").asText());
-        assertEquals("WITH_DOCTOR", called.get("status").asText());
+        assertEquals(p1, called.get("patientId").asString());
+        assertEquals("WITH_DOCTOR", called.get("status").asString());
         mvc.perform(get("/api/v1/patients/" + p1).with(doctorA)).andExpect(status().isOk());
         // Bontu asked for doctor B, so doctor A gets Chaltu next.
-        assertEquals(p3, postJson(next, doctorA, Map.of(), 200).get("patientId").asText());
-        assertEquals(p2, postJson(next, doctorB, Map.of(), 200).get("patientId").asText());
+        assertEquals(p3, postJson(next, doctorA, Map.of(), 200).get("patientId").asString());
+        assertEquals(p2, postJson(next, doctorB, Map.of(), 200).get("patientId").asString());
         mvc.perform(post(next).with(doctorA).with(csrf())).andExpect(status().isConflict());
 
         // A doctor from elsewhere can't call here; only the doctor seeing a patient finishes the visit.
         mvc.perform(post("/api/v1/queue/facilities/" + facility + "/call-next").with(elsewhere).with(csrf())).andExpect(status().isForbidden());
-        mvc.perform(post("/api/v1/queue/" + first.get("id").asText() + "/done").with(doctorB).with(csrf())).andExpect(status().isConflict());
-        assertEquals("DONE", postJson("/api/v1/queue/" + first.get("id").asText() + "/done", doctorA, Map.of(), 200).get("status").asText());
-        assertEquals("WAITING", postJson("/api/v1/queue/" + third + "/return", doctorA, Map.of(), 200).get("status").asText());
-        assertEquals("LEFT", postJson(desk1 + "/queue/" + third + "/left", desk, Map.of(), 200).get("status").asText());
+        mvc.perform(post("/api/v1/queue/" + first.get("id").asString() + "/done").with(doctorB).with(csrf())).andExpect(status().isConflict());
+        assertEquals("DONE", postJson("/api/v1/queue/" + first.get("id").asString() + "/done", doctorA, Map.of(), 200).get("status").asString());
+        assertEquals("WAITING", postJson("/api/v1/queue/" + third + "/return", doctorA, Map.of(), 200).get("status").asString());
+        assertEquals("LEFT", postJson(desk1 + "/queue/" + third + "/left", desk, Map.of(), 200).get("status").asString());
 
         mvc.perform(get("/api/v1/queue").with(doctorA)).andExpect(jsonPath("$[0].facilityId").value(facility))
                 .andExpect(jsonPath("$[0].entries.length()").value(3));
@@ -115,7 +115,7 @@ class QueueIntegrationTest {
 
     private String register(RequestPostProcessor desk, String path, String name) throws Exception {
         return postJson(path + "/patients", desk, Map.of("givenName", name, "familyName", "Queue",
-                "dateOfBirth", "1990-01-01"), 201).get("id").asText();
+                "dateOfBirth", "1990-01-01"), 201).get("id").asString();
     }
 
     private RequestPostProcessor doctor(String name) {

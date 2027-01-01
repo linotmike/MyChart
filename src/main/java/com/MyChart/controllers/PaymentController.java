@@ -3,8 +3,8 @@ package com.MyChart.controllers;
 import com.MyChart.dto.BillingDtos.PaymentState;
 import com.MyChart.dto.BillingDtos.SandboxOutcome;
 import com.MyChart.services.BillingService;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -14,7 +14,6 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.io.IOException;
 
 @RestController
 @Profile({"local", "staging", "prod"})
@@ -51,8 +50,8 @@ public class PaymentController {
         String txRef;
         try {
             JsonNode event = mapper.readTree(body);
-            txRef = event.path("tx_ref").asText(event.path("trx_ref").asText(""));
-        } catch (IOException malformed) {
+            txRef = com.MyChart.utils.JsonText.of(event.path("tx_ref"), com.MyChart.utils.JsonText.of(event.path("trx_ref"), ""));
+        } catch (tools.jackson.core.JacksonException malformed) {
             return ResponseEntity.badRequest().build();
         }
         if (txRef.matches(TX_REF)) service.webhook(txRef);

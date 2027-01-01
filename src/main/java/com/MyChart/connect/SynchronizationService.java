@@ -1,9 +1,8 @@
 package com.MyChart.connect;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
@@ -34,7 +33,7 @@ public class SynchronizationService {
 
     public SynchronizationService(JdbcTemplate jdbc, ObjectMapper mapper) {
         this.jdbc = jdbc;
-        this.canonical = mapper.copy().enable(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS);
+        this.canonical = mapper;
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
@@ -80,11 +79,11 @@ public class SynchronizationService {
             }
         }
         try {
-            Object value = canonical.convertValue(List.of(resource, dependencies), Object.class);
+            Object value = sorted(canonical.convertValue(List.of(resource, dependencies), Object.class));
             String json = canonical.writeValueAsString(value);
             String hash = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(json.getBytes(StandardCharsets.UTF_8)));
             return new Incoming(version, at, hash);
-        } catch (JsonProcessingException | NoSuchAlgorithmException failure) {
+        } catch (JacksonException | NoSuchAlgorithmException failure) {
             throw new IllegalStateException("Could not fingerprint an integration resource", failure);
         }
     }
@@ -158,4 +157,16 @@ public class SynchronizationService {
     }
 
     private static Instant instant(Timestamp value) { return value == null ? null : value.toInstant(); }
+
+    /** Object keys in sorted order at every level, so the same content always gives the same fingerprint. */
+    private static Object sorted(Object value) {
+        if (value instanceof java.util.Map<?, ?> map) {
+            java.util.TreeMap<String, Object> out = new java.util.TreeMap<>();
+            map.forEach((key, inner) -> out.put(String.valueOf(key), sorted(inner)));
+            return out;
+        }
+        if (value instanceof List<?> list) return list.stream().map(SynchronizationService::sorted).toList();
+        return value;
+    }
+
 }

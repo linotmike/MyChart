@@ -1,6 +1,6 @@
 package com.MyChart.payments;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
@@ -59,7 +59,7 @@ public class ChapaGateway implements PaymentGateway {
         try {
             JsonNode response = client.post().uri("/transaction/initialize").contentType(MediaType.APPLICATION_JSON)
                     .body(body).retrieve().body(JsonNode.class);
-            String url = response == null ? "" : response.path("data").path("checkout_url").asText("");
+            String url = response == null ? "" : com.MyChart.utils.JsonText.of(response.path("data").path("checkout_url"), "");
             if (!url.startsWith("https://")) throw new GatewayException("Chapa did not return a checkout link");
             return new Checkout(url, false);
         } catch (RestClientException failure) {
@@ -73,15 +73,15 @@ public class ChapaGateway implements PaymentGateway {
             JsonNode response = client.get().uri("/transaction/verify/{txRef}", txRef).retrieve().body(JsonNode.class);
             JsonNode data = response == null ? null : response.path("data");
             if (data == null || data.isMissingNode() || data.isNull()) return Verification.pending(txRef);
-            String status = data.path("status").asText("").toLowerCase();
+            String status = com.MyChart.utils.JsonText.of(data.path("status"), "").toLowerCase();
             Outcome outcome = switch (status) {
                 case "success" -> Outcome.SUCCESS;
                 case "failed", "cancelled", "canceled", "reversed" -> Outcome.FAILED;
                 default -> Outcome.PENDING;
             };
-            BigDecimal amount = data.hasNonNull("amount") ? new BigDecimal(data.path("amount").asText()) : null;
-            return new Verification(outcome, amount, data.path("currency").asText(null), data.path("tx_ref").asText(null),
-                    data.path("reference").asText(null));
+            BigDecimal amount = data.hasNonNull("amount") ? new BigDecimal(data.path("amount").asString()) : null;
+            return new Verification(outcome, amount, com.MyChart.utils.JsonText.of(data.path("currency"), null), com.MyChart.utils.JsonText.of(data.path("tx_ref"), null),
+                    com.MyChart.utils.JsonText.of(data.path("reference"), null));
         } catch (RestClientException | NumberFormatException failure) {
             throw new GatewayException("Chapa could not confirm the payment", failure);
         }

@@ -1,7 +1,7 @@
 package com.MyChart.sms;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -50,9 +50,9 @@ class AfroMessageGatewayTest {
         reply.set("{\"acknowledge\":\"success\",\"response\":{\"code\":\"202\",\"message_id\":\"abc-123\"}}");
         assertEquals("abc-123", gateway.send("+251911234567", "MyChart Ethiopia: test"));
         assertEquals("Bearer synthetic-token", lastAuth.get());
-        assertEquals("e80ad9d8", lastBody.get().path("from").asText());
-        assertEquals("MyChart", lastBody.get().path("sender").asText());
-        assertEquals("+251911234567", lastBody.get().path("to").asText());
+        assertEquals("e80ad9d8", lastBody.get().path("from").asString());
+        assertEquals("MyChart", lastBody.get().path("sender").asString());
+        assertEquals("+251911234567", lastBody.get().path("to").asString());
     }
 
     @Test

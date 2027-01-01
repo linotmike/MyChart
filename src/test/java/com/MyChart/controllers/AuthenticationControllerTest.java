@@ -6,11 +6,11 @@ import com.MyChart.models.AccountRole;
 import com.MyChart.repositories.AccountRepository;
 import com.MyChart.services.AccountService;
 import com.MyChart.utils.PasswordHasher;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.context.ActiveProfiles;
@@ -68,7 +68,7 @@ class AuthenticationControllerTest {
         String previousId = session.getId();
         var token = mapper.readTree(csrfResult.getResponse().getContentAsString());
         mvc.perform(post("/api/v1/auth/login").session(session)
-                        .header(token.get("headerName").asText(), token.get("token").asText())
+                        .header(token.get("headerName").asString(), token.get("token").asString())
                         .param("email", "ADMIN@EXAMPLE.TEST").param("password", "synthetic password"))
                 .andExpect(status().isNoContent());
         assertNotEquals(previousId, session.getId());
@@ -78,12 +78,12 @@ class AuthenticationControllerTest {
                 .andExpect(jsonPath("$.roles[0]").value("ROLE_PLATFORM_ADMIN"))
                 .andExpect(jsonPath("$.passwordHash").doesNotExist());
         mvc.perform(post("/api/v1/auth/logout").session(session)
-                        .header(token.get("headerName").asText(), token.get("token").asText()))
+                        .header(token.get("headerName").asString(), token.get("token").asString()))
                 .andExpect(status().isForbidden());
         var refreshed = mvc.perform(get("/api/v1/auth/csrf").session(session)).andReturn();
         var logoutToken = mapper.readTree(refreshed.getResponse().getContentAsString());
         mvc.perform(post("/api/v1/auth/logout").session(session)
-                        .header(logoutToken.get("headerName").asText(), logoutToken.get("token").asText()))
+                        .header(logoutToken.get("headerName").asString(), logoutToken.get("token").asString()))
                 .andExpect(status().isNoContent());
         assertTrue(session.isInvalid());
         mvc.perform(get("/api/v1/auth/me")).andExpect(status().isUnauthorized());

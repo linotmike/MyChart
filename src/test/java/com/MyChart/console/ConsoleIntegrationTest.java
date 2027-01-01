@@ -6,11 +6,11 @@ import com.MyChart.models.Provider;
 import com.MyChart.repositories.AccountRepository;
 import com.MyChart.repositories.ProviderRepository;
 import com.MyChart.utils.PasswordHasher;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.mail.javamail.JavaMailSender;
@@ -66,10 +66,10 @@ class ConsoleIntegrationTest {
 
         JsonNode hospital = postJson("/api/v1/admin/facilities", platform, Map.of("name", "Synthetic Hospital " + run, "type", "HOSPITAL",
                 "ownership", "PRIVATE", "region", "Addis Ababa", "city", "Addis Ababa"), 201);
-        String org = hospital.get("organizationId").asText();
-        String facility = hospital.get("id").asText();
+        String org = hospital.get("organizationId").asString();
+        String facility = hospital.get("id").asString();
         String otherOrg = postJson("/api/v1/admin/facilities", platform, Map.of("name", "Synthetic Other " + run, "type", "CLINIC",
-                "ownership", "PRIVATE", "region", "Addis Ababa", "city", "Addis Ababa"), 201).get("organizationId").asText();
+                "ownership", "PRIVATE", "region", "Addis Ababa", "city", "Addis Ababa"), 201).get("organizationId").asString();
         postJson("/api/v1/organizations/" + org + "/members", platform, Map.of("email", "admin-" + run + "@example.test", "role", "ADMIN"), 201);
         postJson("/api/v1/organizations/" + org + "/members", platform, Map.of("email", "desk-" + run + "@example.test", "role", "FRONT_DESK"), 201);
         postJson("/api/v1/organizations/" + otherOrg + "/members", platform, Map.of("email", "other-" + run + "@example.test", "role", "ADMIN"), 201);
@@ -77,15 +77,15 @@ class ConsoleIntegrationTest {
 
         // A day's work: register, check in, see the doctor, bill and take cash.
         String patient = postJson("/api/v1/front-desk/" + org + "/patients", desk, Map.of("givenName", "Meseret",
-                "familyName", "Console", "dateOfBirth", "1980-01-01", "hospitalNumber", "C-" + run), 201).get("id").asText();
+                "familyName", "Console", "dateOfBirth", "1980-01-01", "hospitalNumber", "C-" + run), 201).get("id").asString();
         postJson("/api/v1/front-desk/" + org + "/queue", desk, Map.of("patientId", patient, "facilityId", facility,
                 "department", "GENERAL_OPD"), 201);
-        String entry = postJson("/api/v1/queue/facilities/" + facility + "/call-next", doctor, Map.of(), 200).get("id").asText();
+        String entry = postJson("/api/v1/queue/facilities/" + facility + "/call-next", doctor, Map.of(), 200).get("id").asString();
         mvc.perform(get("/api/v1/patients/" + patient + "/conditions").with(doctor)).andExpect(status().isOk());
         postJson("/api/v1/queue/" + entry + "/done", doctor, Map.of(), 200);
         String today = LocalDate.now(ZoneId.of("Africa/Addis_Ababa")).toString();
         String bill = postJson("/api/v1/patients/" + patient + "/bills", desk, Map.of("description", "Consultation", "serviceDate", today,
-                "dueDate", today, "amountEtb", "150.00", "facilityId", facility), 201).get("id").asText();
+                "dueDate", today, "amountEtb", "150.00", "facilityId", facility), 201).get("id").asString();
         postJson("/api/v1/patients/" + patient + "/bills/" + bill + "/counter-payments", desk, Map.of("method", "CASH", "amountEtb", "150.00"), 201);
 
         String base = "/api/v1/organizations/" + org + "/console";
@@ -99,29 +99,29 @@ class ConsoleIntegrationTest {
         JsonNode employees = read(mvc.perform(get(base + "/employees").with(admin)).andExpect(status().isOk()));
         JsonNode deskRow = null, doctorRow = null;
         for (JsonNode e : employees) {
-            if (e.get("email").asText().startsWith("desk-")) deskRow = e;
+            if (e.get("email").asString().startsWith("desk-")) deskRow = e;
             if (e.get("doctor").asBoolean()) doctorRow = e;
         }
         assertEquals(1, deskRow.at("/thisWeek/checkIns").asInt());
         assertEquals(1, deskRow.at("/thisWeek/payments").asInt());
         assertEquals(150.0, deskRow.at("/thisWeek/paymentsEtb").asDouble());
         assertEquals(1, doctorRow.at("/thisWeek/seen").asInt());
-        assertEquals("Synthetic Hospital " + run, doctorRow.at("/facilities/0").asText());
+        assertEquals("Synthetic Hospital " + run, doctorRow.at("/facilities/0").asString());
 
         // A doctor's activity shows desk work only, never which records they opened.
         Set<String> allowed = Set.of("SIGN_IN", "SIGN_OUT", "FRONT_DESK_PATIENT_REGISTER", "FRONT_DESK_PATIENT_LINK", "QUEUE_CHECK_IN",
                 "QUEUE_CALL", "QUEUE_DONE", "QUEUE_LEFT", "COUNTER_PAYMENT_RECORD", "ORGANIZATION_STAFF_INVITE", "ORGANIZATION_DOCTOR_INVITE",
                 "ORGANIZATION_DOCTOR_ADD", "ORGANIZATION_DOCTOR_REMOVE", "ORGANIZATION_MEMBER_ADD", "ORGANIZATION_MEMBER_ROLE",
                 "ORGANIZATION_MEMBER_REMOVE");
-        JsonNode doctorActivity = read(mvc.perform(get(base + "/employees/" + doctorRow.get("memberId").asText() + "/activity").with(admin)));
+        JsonNode doctorActivity = read(mvc.perform(get(base + "/employees/" + doctorRow.get("memberId").asString() + "/activity").with(admin)));
         assertTrue(doctorActivity.size() >= 2);
-        for (JsonNode item : doctorActivity) assertTrue(allowed.contains(item.get("action").asText()), item.get("action").asText());
-        JsonNode deskActivity = read(mvc.perform(get(base + "/employees/" + deskRow.get("memberId").asText() + "/activity").with(admin)));
+        for (JsonNode item : doctorActivity) assertTrue(allowed.contains(item.get("action").asString()), item.get("action").asString());
+        JsonNode deskActivity = read(mvc.perform(get(base + "/employees/" + deskRow.get("memberId").asString() + "/activity").with(admin)));
         assertTrue(deskActivity.toString().contains("COUNTER_PAYMENT_RECORD"));
 
         JsonNode patients = read(mvc.perform(get(base + "/patients").with(admin)).andExpect(status().isOk()));
         assertEquals(1, patients.size());
-        assertEquals("C-" + run, patients.get(0).get("hospitalNumber").asText());
+        assertEquals("C-" + run, patients.get(0).get("hospitalNumber").asString());
         assertEquals(1, patients.get(0).get("visits").asInt());
         assertEquals(0.0, patients.get(0).get("outstandingEtb").asDouble());
 
@@ -130,7 +130,7 @@ class ConsoleIntegrationTest {
             mvc.perform(get(base + "/overview").with(someone)).andExpect(status().isForbidden());
             mvc.perform(get(base + "/patients").with(someone)).andExpect(status().isForbidden());
         }
-        assertEquals(doctorId, overview.at("/doctors/0/id").asText());
+        assertEquals(doctorId, overview.at("/doctors/0/id").asString());
     }
 
     private RequestPostProcessor account(String name, AccountRole role, String springRole) {

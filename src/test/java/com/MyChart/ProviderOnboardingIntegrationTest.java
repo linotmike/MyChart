@@ -9,13 +9,13 @@ import com.MyChart.repositories.ProviderRepository;
 import com.MyChart.services.ProviderApplicationService;
 import com.MyChart.services.AccountService;
 import com.MyChart.utils.PasswordHasher;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import jakarta.servlet.ServletException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -93,8 +93,8 @@ class ProviderOnboardingIntegrationTest {
     @Test
     void approvalEnablesLoginAndLinksOnlyTheApplicantsProvider() throws Exception {
         JsonNode application = apply("PROVIDER@example.test", " Synthetic Provider ");
-        UUID id = UUID.fromString(application.get("id").asText());
-        assertEquals("PENDING", application.get("status").asText());
+        UUID id = UUID.fromString(application.get("id").asString());
+        assertEquals("PENDING", application.get("status").asString());
         assertFalse(accounts.findByEmail("provider@example.test").orElseThrow().isEnabled());
         login("provider@example.test", 401);
         // A disabled account's session is ended rather than only refused.
@@ -133,7 +133,7 @@ class ProviderOnboardingIntegrationTest {
 
     @Test
     void denialIsAuditedAndCannotEnableLoginOrLaterBeApproved() throws Exception {
-        String id = apply("denied@example.test", "Denied Provider").get("id").asText();
+        String id = apply("denied@example.test", "Denied Provider").get("id").asString();
         MockHttpSession admin = login("admin@example.test", 204);
         mvc.perform(post("/api/v1/onboarding/provider-applications/{id}/deny", id)
                         .session(admin).with(csrf()).contentType(MediaType.APPLICATION_JSON)
@@ -193,7 +193,7 @@ class ProviderOnboardingIntegrationTest {
 
     @Test
     void failedApprovalRollsBackProviderCreationAndLeavesTheApplicantPending() throws Exception {
-        UUID id = UUID.fromString(apply("rollback@example.test", "Rollback Provider").get("id").asText());
+        UUID id = UUID.fromString(apply("rollback@example.test", "Rollback Provider").get("id").asString());
         MockHttpSession admin = login("admin@example.test", 204);
         jdbc.execute("ALTER TABLE accounts ADD CONSTRAINT test_block_enable CHECK (enabled = false OR role = 'PLATFORM_ADMIN')");
         try {

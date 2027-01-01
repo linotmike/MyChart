@@ -4,10 +4,10 @@ import com.MyChart.models.*;
 import com.MyChart.repositories.*;
 import com.MyChart.services.Notifier;
 import com.MyChart.utils.PatientIdentifiers;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -131,7 +131,7 @@ public class FhirImportService {
             if (byTypeAndId.putIfAbsent(key, resource) != null) {
                 throw new FhirImportException("conflict", "A bundle must not repeat a resource type/id");
             }
-            if (entry.hasNonNull("fullUrl") && byFullUrl.putIfAbsent(entry.get("fullUrl").asText(), resource) != null) {
+            if (entry.hasNonNull("fullUrl") && byFullUrl.putIfAbsent(entry.get("fullUrl").asString(""), resource) != null) {
                 throw new FhirImportException("conflict", "A bundle must not repeat fullUrl");
             }
         }
@@ -506,7 +506,7 @@ public class FhirImportService {
         medication.setName(limit(name, 120));
         JsonNode dosage = resource.path("dosageInstruction").path(0);
         JsonNode quantity = dosage.path("doseAndRate").path(0).path("doseQuantity");
-        String dose = quantity.has("value") ? (quantity.get("value").asText() + " " + Optional.ofNullable(text(quantity, "unit")).orElse("")).trim() : "As directed";
+        String dose = quantity.has("value") ? (quantity.get("value").asString("") + " " + Optional.ofNullable(text(quantity, "unit")).orElse("")).trim() : "As directed";
         medication.setDose(limit(dose, 80));
         String instructions = Optional.ofNullable(text(dosage, "patientInstruction")).orElse(text(dosage, "text"));
         medication.setInstructions(limit(instructions == null ? "Take as directed by your doctor." : instructions, 300));
@@ -670,10 +670,10 @@ public class FhirImportService {
         String unit = null;
         JsonNode quantity = observation.path("valueQuantity");
         if (quantity.has("value")) {
-            value = quantity.get("value").asText();
+            value = quantity.get("value").asString("");
             unit = Optional.ofNullable(text(quantity, "unit")).orElse(text(quantity, "code"));
         } else if (observation.hasNonNull("valueString")) {
-            value = observation.get("valueString").asText();
+            value = observation.get("valueString").asString("");
         } else if (observation.has("valueCodeableConcept")) {
             value = concept(observation.get("valueCodeableConcept"));
         } else {
@@ -721,11 +721,11 @@ public class FhirImportService {
     static String text(JsonNode node, String field) {
         if (node == null) return null;
         JsonNode value = node.path(field);
-        return value.isValueNode() && !value.isNull() ? value.asText() : null;
+        return value.isValueNode() && !value.isNull() ? value.asString() : null;
     }
 
     private static String first(JsonNode array) {
-        return array.isArray() && !array.isEmpty() && array.get(0).isValueNode() ? array.get(0).asText() : null;
+        return array.isArray() && !array.isEmpty() && array.get(0).isValueNode() ? array.get(0).asString() : null;
     }
 
     /** The entry with the preferred {@code use}, else the first. */
