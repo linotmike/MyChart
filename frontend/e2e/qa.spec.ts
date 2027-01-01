@@ -1220,9 +1220,15 @@ test.describe('QA: release 1.1', () => {
     await expect(devices.filter({ hasText: 'This device' })).toHaveCount(1);
     const before = await devices.count();
     expect(before).toBeGreaterThanOrEqual(3);
+    const listedBefore = await phone.json<unknown[]>(phone.get('/api/v1/auth/sessions'));
     await devices.filter({ hasNotText: 'This device' }).first().getByRole('button', { name: 'Sign out' }).click();
     await expect(page.locator('.toast')).toContainText('signed out');
-    await expect(devices).toHaveCount(before - 1);
+    await expect(devices).toHaveCount(before - 1).catch(async (error) => {
+      // Diagnostics: which sessions the server listed before, and which it lists now.
+      console.log('R5 before', JSON.stringify(listedBefore));
+      console.log('R5 after', JSON.stringify(await tablet.json<unknown[]>(tablet.get('/api/v1/auth/sessions')).catch((e) => String(e))));
+      throw error;
+    });
     await page.getByRole('button', { name: 'Sign out everywhere else' }).click();
     await expect(page.locator('.toast')).toContainText('Signed out everywhere else');
     await expect(devices).toHaveCount(1);
