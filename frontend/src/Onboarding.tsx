@@ -104,7 +104,7 @@ export function Onboarding() {
         await signIn(email, password);
       } else if (action === 'apply') {
         await onboardingApi.apply(email, String(fields.get('password')), String(fields.get('displayName')).trim());
-        setNotice('Application submitted. You can log in once an administrator approves it.');
+        setNotice(t('Application submitted. You can log in once an administrator approves it.'));
         form.reset();
       } else {
         await onboardingApi.requestPasswordReset(email);
@@ -176,7 +176,7 @@ export function Onboarding() {
 
   useEffect(() => {
     if (join === null) { setJoinAt(null); return; }
-    if (!TOKEN.test(join)) { setError('This invitation link is incomplete. Ask the hospital for a new one.'); return; }
+    if (!TOKEN.test(join)) { setError(t('This invitation link is incomplete. Ask the hospital for a new one.')); return; }
     patientInvitationApi.preview(join).then(setJoinAt).catch((failure: unknown) => setError(message(failure)));
   }, [join]);
 
@@ -215,23 +215,23 @@ export function Onboarding() {
     return <AcceptInvitation busy={busy} error={error} onAccept={(email, password) => void acceptFamilyAccess(email, password)}
       onCancel={() => { setProxy(null); clearMessages(); }} title={t('Accept family access')}
       signedInAs={session?.email} onSignOut={() => void signOutForInvitation()}
-      intro="You've been invited to help manage a family member's health record. Enter the email address the invitation was sent to and choose a password. If you already have a MyChart account, enter its password." />;
+      intro={t('You\'ve been invited to help manage a family member\'s health record. Enter the email address the invitation was sent to and choose a password. If you already have a MyChart account, enter its password.')} />;
   }
   if (staff !== null) {
     return <AcceptInvitation busy={busy} error={error} onAccept={(email, password) => void joinStaff(email, password)}
-      onCancel={() => { setStaff(null); clearMessages(); }} title="Join your team on MyChart"
+      onCancel={() => { setStaff(null); clearMessages(); }} title={t('Join your team on MyChart')}
       signedInAs={session?.email} onSignOut={() => void signOutForInvitation()}
-      intro="You've been invited to work in MyChart for a hospital, clinic or pharmacy. Enter the email address the invitation was sent to and choose a password of at least 12 characters. If you already have a MyChart staff account, enter its password." />;
+      intro={t('You\'ve been invited to work in MyChart for a hospital, clinic or pharmacy. Enter the email address the invitation was sent to and choose a password of at least 12 characters. If you already have a MyChart staff account, enter its password.')} />;
   }
   if (join !== null) {
     return <AcceptInvitation busy={busy} error={error} askBirthDate
       onAccept={(email, password, dob) => void joinAsPatient(email, password, dob)}
-      onCancel={() => { setJoin(null); clearMessages(); }} title={joinAt ? `Welcome, ${joinAt.firstName}` : 'Open your MyChart account'}
+      onCancel={() => { setJoin(null); clearMessages(); }} title={joinAt ? t('Welcome, {0}', { 0: String(joinAt.firstName) }) : t('Open your MyChart account')}
       signedInAs={session?.email} onSignOut={() => void signOutForInvitation()}
       intro={joinAt ? `${joinAt.hospital} invites you to MyChart Ethiopia, to see your visits, test results and bills. `
         + (joinAt.emailFixed ? 'Enter the email address the invitation was sent to, ' : 'Choose the email address you want to sign in with, ')
         + 'your date of birth, and a password of at least 12 characters.'
-        : 'Your hospital invited you to MyChart Ethiopia. Enter your email address, your date of birth and a password.'} />;
+        : t('Your hospital invited you to MyChart Ethiopia. Enter your email address, your date of birth and a password.')} />;
   }
   if (reset !== null) {
     return <ResetPassword busy={busy} error={error} onReset={(password) => void choosePassword(password)}

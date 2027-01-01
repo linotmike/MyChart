@@ -9,7 +9,7 @@ export function AccountFrame({ title, children, below }: { title: string; childr
   return <div className="portal signin-page">
     <div className="signin-hero">
       <LanguageSwitch className="on-dark corner" />
-      <div className="signin-brand"><Logo size={56} /><span>MyChart <b>Ethiopia</b></span></div>
+      <div className="signin-brand"><Logo size={56} /><span>{t('MyChart')}{' '}<b>{t('Ethiopia')}</b></span></div>
       <p>{t('Your health record, appointments, results and bills, in one place, at every participating clinic.')}</p>
     </div>
     <main className="signin-main">
@@ -56,7 +56,7 @@ export function AcceptInvitation({ busy, error, onAccept, onCancel, title = 'Set
   }
   return <AccountFrame title={title} below={<button className="link-button signin-switch" onClick={onCancel}>
     {t('I already have an account')}<Icon name="chevron" size={18} /></button>}>
-    <p className="muted">{intro ?? 'Your clinic invited you to MyChart Ethiopia. Enter the email address the invitation was sent to and choose a password. If you already have an account, enter its current password.'}</p>
+    <p className="muted">{intro ?? t('Your clinic invited you to MyChart Ethiopia. Enter the email address the invitation was sent to and choose a password. If you already have an account, enter its current password.')}</p>
     <Messages error={problem || error} notice="" />
     {signedInAs ? <div className="form" data-testid="invite-signed-in">
       <p>{t("You're signed in as {email}. Sign out to accept this invitation.", { email: signedInAs })}</p>
@@ -72,7 +72,7 @@ export function AcceptInvitation({ busy, error, onAccept, onCancel, title = 'Set
       <label htmlFor="invite-confirm">{t('Confirm password')}</label>
       <input id="invite-confirm" name="confirm" type="password" autoComplete="new-password" minLength={12} maxLength={72} required disabled={busy} />
       <p className="hint">{t('At least 12 characters. A short sentence is easy to remember and hard to guess.')}</p>
-      <button className="button primary signin-submit" disabled={busy}>{busy ? 'Setting up…' : 'Accept invitation'}</button>
+      <button className="button primary signin-submit" disabled={busy}>{busy ? t('Setting up…') : t('Accept invitation')}</button>
     </form>}
   </AccountFrame>;
 }
@@ -98,7 +98,7 @@ export function ResetPassword({ busy, error, onReset, onCancel }: {
       <label htmlFor="reset-confirm">{t('Confirm new password')}</label>
       <input id="reset-confirm" name="confirm" type="password" autoComplete="new-password" minLength={12} maxLength={72} required disabled={busy} />
       <p className="hint">{t('At least 12 characters. This link works once and expires 30 minutes after it was sent.')}</p>
-      <button className="button primary signin-submit" disabled={busy}>{busy ? 'Saving…' : 'Save new password'}</button>
+      <button className="button primary signin-submit" disabled={busy}>{busy ? t('Saving…') : t('Save new password')}</button>
     </form>
   </AccountFrame>;
 }

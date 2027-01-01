@@ -113,20 +113,9 @@ public class SmsService {
         queue(patient, SmsKind.NOTICE, body, "notice:" + UUID.randomUUID());
     }
 
-    private static final java.util.regex.Pattern RECEIPT =
-            java.util.regex.Pattern.compile("We received your payment of ETB (\\S+)\\. Your receipt number is (\\S+)\\.");
-
     /** Amharic for the alerts patients get. Anything unknown is sent in English rather than not at all. */
     static String amharicHeadline(String headline) {
-        var receipt = RECEIPT.matcher(headline);
-        if (receipt.matches()) return "ክፍያዎ " + receipt.group(1) + " ብር ደርሶናል። የደረሰኝ ቁጥርዎ " + receipt.group(2) + " ነው።";
-        return switch (headline) {
-            case "Your care team sent you a message." -> "የሕክምና ቡድንዎ መልዕክት ልኮልዎታል።";
-            case "Your doctor answered your refill request." -> "ሐኪምዎ የመድኃኒት እድሳት ጥያቄዎን መልሰዋል።";
-            case "Your doctor released a new test result." -> "ሐኪምዎ አዲስ የምርመራ ውጤት ልከዋል።";
-            case "A new bill is ready." -> "አዲስ ሂሳብ ተዘጋጅቷል።";
-            default -> headline;
-        };
+        return AmharicNotices.of(headline);
     }
 
     private static boolean amharic(Patient patient) {

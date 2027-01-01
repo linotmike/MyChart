@@ -512,6 +512,9 @@
 .portal .queue-with_doctor .queue-badge { background: #1a7f37; }
 .portal .queue-done .queue-badge, .portal .queue-left .queue-badge { background: var(--line); color: var(--muted); }
 .portal .rows.clickable li.queue-row > button { display: flex; align-items: center; }
+.portal .rows.clickable li.queue-row { flex-wrap: nowrap; align-items: center; padding-right: 16px; }
+.portal .rows.clickable li.queue-row > button { flex: 1; min-width: 0; width: auto; justify-content: flex-start; gap: 14px; }
+.portal .rows.clickable li.queue-row > button > span:last-child { display: grid; gap: 2px; min-width: 0; }
 .portal .queue-ticket { text-align: center; }
 .portal .queue-number { font-size: 64px; font-weight: 800; line-height: 1; margin: 4px 0 8px; color: var(--brand); }
 

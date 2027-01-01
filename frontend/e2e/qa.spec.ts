@@ -1772,6 +1772,30 @@ test.describe('QA: front desk', () => {
     await expect(answered).toContainText('Removed peanuts from your allergies.');
   });
 
+  test('A1 staff screens switch to Amharic and back', async ({ page }) => {
+    const problems: string[] = [];
+    page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
+    page.on('console', (m) => { if (m.type() === 'error') problems.push(`console: ${m.text()}`); });
+    await signIn(page, email('front.desk'));
+    await expect(page.getByRole('tab', { name: 'Queue today' })).toBeVisible();
+    await page.getByRole('button', { name: 'Switch to Amharic' }).click();
+    await expect(page.locator('html')).toHaveAttribute('lang', 'am');
+    try {
+      await expect(page.getByRole('tab', { name: 'የዛሬ ወረፋ' })).toBeVisible();
+    } catch (failure) {
+      console.log('A1 problems:', problems.join(' || '));
+      console.log('A1 page text:', (await page.locator('body').innerText()).slice(0, 1500).replace(/\n+/g, ' | '));
+      throw failure;
+    }
+    await expect(page.getByRole('heading', { name: 'እንግዳ መቀበያ' })).toBeVisible();
+    await page.getByRole('tab', { name: 'ታካሚዎች' }).click();
+    await expect(page.getByRole('button', { name: 'አዲስ ታካሚ መዝግብ' })).toBeVisible();
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect(overflow).toBeLessThanOrEqual(0);
+    await page.getByRole('button', { name: 'ወደ እንግሊዝኛ ቀይር' }).click();
+    await expect(page.getByRole('tab', { name: 'Queue today' })).toBeVisible();
+  });
+
   test('F2 the front desk fits a phone screen', async ({ browser }) => {
     const context = await browser.newContext({ viewport: { width: 360, height: 780 }, timezoneId: 'Africa/Addis_Ababa' });
     const page = await context.newPage();
