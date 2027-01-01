@@ -1683,6 +1683,49 @@ test.describe('QA: front desk', () => {
     await expect(receipt).toContainText('Thank you for choosing us');
   });
 
+  test('J1 the front desk invites a patient to MyChart; the patient opens their account with their date of birth', async ({ page }) => {
+    const invitee = email('invitee');
+    await signIn(page, email('front.desk'));
+    await page.getByRole('tab', { name: 'Patients' }).click();
+    await page.getByRole('button', { name: 'Register a new patient' }).click();
+    await expect(page.locator('#fd-dob')).toHaveAttribute('max', addisDate(-1));
+    await page.locator('#fd-given').fill('Invitee'); await page.locator('#fd-family').fill(`Join${RUN}`);
+    await page.locator('#fd-dob').fill('1987-07-07');
+    await page.getByRole('button', { name: 'Register', exact: true }).click();
+    const card = page.getByTestId('invite-to-mychart');
+    await card.getByRole('button', { name: 'Invite to MyChart' }).click();
+    await expect(card.getByLabel(/Text message/)).toBeDisabled();
+    const before = Date.now();
+    await card.locator('#inv-email').fill(invitee);
+    await card.getByRole('button', { name: 'Send invitation' }).click();
+    await expect(page.locator('.toast')).toContainText(`Invitation sent to ${invitee}`);
+    await expect(page.getByTestId('invitation-pending')).toContainText(invitee);
+    await signOut(page);
+
+    await page.goto(`/#join=${await emailToken(invitee, 'join', before)}`);
+    await expect(page.getByRole('heading', { name: 'Welcome, Invitee' })).toBeVisible();
+    await page.locator('#invite-email').fill(invitee);
+    await page.locator('#invite-dob').fill('1988-07-07');
+    await page.locator('#invite-password').fill(PASSWORD);
+    await page.locator('#invite-confirm').fill(PASSWORD);
+    await page.getByRole('button', { name: 'Accept invitation' }).click();
+    await expect(page.getByRole('alert')).toContainText("doesn't match");
+    await page.locator('#invite-dob').fill('1987-07-07');
+    await page.locator('#invite-password').fill(PASSWORD);
+    await page.locator('#invite-confirm').fill(PASSWORD);
+    await page.getByRole('button', { name: 'Accept invitation' }).click();
+    await expect(page.locator('.p-welcome')).toContainText('Invitee');
+    await signOut(page);
+
+    await signIn(page, email('front.desk'));
+    await page.getByRole('tab', { name: 'Patients' }).click();
+    await page.getByRole('searchbox').or(page.getByLabel(/Search/)).first().fill(`Join${RUN}`);
+    await page.keyboard.press('Enter');
+    await page.getByText(`Invitee Join${RUN}`).first().click();
+    await expect(page.locator('.details')).toContainText('Yes');
+    await expect(page.getByTestId('invite-to-mychart')).toHaveCount(0);
+  });
+
   test('F2 the front desk fits a phone screen', async ({ browser }) => {
     const context = await browser.newContext({ viewport: { width: 360, height: 780 }, timezoneId: 'Africa/Addis_Ababa' });
     const page = await context.newPage();

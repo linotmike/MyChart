@@ -65,6 +65,10 @@ public class FrontDeskService {
     private final Notifier notifier;
     private final com.MyChart.repositories.FacilityRepository facilities;
     private com.MyChart.settings.HospitalSettingsService hospitalSettings;
+    private PatientInvitationService patientInvitations;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setPatientInvitations(PatientInvitationService patientInvitations) { this.patientInvitations = patientInvitations; }
 
     @org.springframework.beans.factory.annotation.Autowired
     void setHospitalSettings(com.MyChart.settings.HospitalSettingsService hospitalSettings) { this.hospitalSettings = hospitalSettings; }
@@ -100,7 +104,8 @@ public class FrontDeskService {
     public record DeskWalkIn(UUID id, int number, LocalDate date, String facility, String department, String doctor, String status,
                              Instant checkedInAt) {}
 
-    public record PatientDetail(DeskPatient patient, List<DeskAppointment> appointments, List<DeskWalkIn> walkIns) {}
+    public record PatientDetail(DeskPatient patient, List<DeskAppointment> appointments, List<DeskWalkIn> walkIns,
+                                PatientInvitationService.Pending invitation) {}
 
     public record RegisterRequest(@NotBlank @Size(max = 100) String givenName, @NotBlank @Size(max = 100) String familyName,
                                   @NotNull @Past LocalDate dateOfBirth, @Size(max = 32) String nationalId,
@@ -163,6 +168,7 @@ public class FrontDeskService {
                     "A patient with this phone number and date of birth is already in MyChart. "
                             + "Find them by Fayda number, or confirm this is a different person to continue.");
         }
+        if (request.dateOfBirth().isBefore(LocalDate.of(1900, 1, 1))) throw new BadRequestException("Check the year of birth");
         String hospitalNumber = hospitalNumber(organizationId, request.hospitalNumber());
         Provider doctor = request.doctorId() == null ? null : doctorHere(organizationId, request.doctorId());
         Patient patient = new Patient();
@@ -219,7 +225,8 @@ public class FrontDeskService {
                         q.getDepartment().name(), q.getProvider() != null ? q.getProvider().getDisplayName()
                         : q.getRequestedProvider() != null ? q.getRequestedProvider().getDisplayName() : null,
                         q.getStatus().name(), q.getCheckedInAt())).toList();
-        return new PatientDetail(view(registration), visits, walkIns);
+        return new PatientDetail(view(registration), visits, walkIns,
+                patientInvitations == null ? null : patientInvitations.pending(organizationId, patientId));
     }
 
     @PreAuthorize("@clinicalAccess.isFrontDeskAt(#organizationId)")

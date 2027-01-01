@@ -599,3 +599,16 @@
 .portal .sticky-actions { position: sticky; bottom: 0; background: var(--bg); padding: 12px 0; margin-top: 0; align-items: center; z-index: 5; }
 .portal .filter-input { width: 100%; font: inherit; padding: 10px 12px; border: 1px solid #a9b6bf; border-radius: 6px; min-height: 44px; margin-bottom: 8px; }
 @media print { .portal .receipt-header { border: 0; } }
+
+/* Printing one card: a receipt or a queue ticket, on its own, sized for a receipt printer or A4. */
+.portal .ticket-hospital { font-weight: 700; margin-bottom: 4px; }
+@media print {
+  body.print-one * { visibility: hidden !important; }
+  body.print-one .print-me, body.print-one .print-me * { visibility: visible !important; }
+  body.print-one .print-me { position: absolute; left: 0; top: 0; width: 100%; max-width: 80mm; margin: 0; padding: 4mm;
+    border: 0 !important; box-shadow: none !important; background: #fff !important; color: #000 !important; }
+  body.print-one .print-me .no-print { display: none !important; }
+  body.print-one .print-me .queue-number { font-size: 64px; }
+  body.print-one .print-me .muted { color: #000 !important; }
+  @page { margin: 6mm; }
+}
