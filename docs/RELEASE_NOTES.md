@@ -2,6 +2,23 @@
 
 ## 1.1 (in progress)
 
+- **Invite patients to MyChart from the front desk.** A patient's page has **Invite to MyChart**: by text to their
+  phone or by email. The patient opens the link, enters their email (the invited one, for an email), their date of
+  birth and a password, and lands in their MyChart. The link works once, for 7 days; five wrong dates of birth end
+  it; a new invitation replaces the old one; at most five a day per patient. Texted links go straight to the SMS
+  provider and are never kept in the text history. The front desk sees when an invitation is waiting.
+- **Receipts and queue tickets print on their own**, sized for a receipt printer: the receipt now shows the patient,
+  their hospital number and what was paid for; the ticket shows the hospital, the time and "Please wait to be called".
+- **Date of birth** at registration can't be today, in the future or before 1900.
+- **Your data and privacy** (patient menu). Patients, and family with access, can **download their record**: a
+  readable copy to print, and a data file (JSON) to move it elsewhere, with everything they can see in MyChart
+  (conditions, allergies, medications, released results, visits, appointments, bills, payments, messages, care
+  team, family access, texts and who viewed the record). Downloads are recorded in the access log. They can **ask
+  for a correction**: it goes to the patient's primary doctor, who sees it in the In Basket, fixes the chart and
+  answers ("Done" or "Not changed" with a reason); without a primary doctor, MyChart's administrators answer under
+  **Patient requests**. The account holder can **ask to close their MyChart account**: an administrator closes it,
+  which ends their sign-in everywhere; hospitals keep the medical records they made. Requests can be withdrawn while
+  open; at most five can wait at once.
 - **Operations.** Backups are now **encrypted** (age) and can be **copied off the server** (rclone); a **restore
   drill** runs automatically every Sunday, restoring the night's dump into a scratch database and checking it, and
   records how long it took. A new **monitor** service emails alerts when MyChart stops answering, a backup, drill

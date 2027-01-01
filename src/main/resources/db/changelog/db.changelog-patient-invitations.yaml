@@ -1,0 +1,30 @@
+databaseChangeLog:
+  - changeSet:
+      id: 78-patient-invitations
+      author: mychart
+      comment: >
+        A hospital's front desk invites a patient it registered to MyChart, by email or by text. Only a hash of the
+        link is kept. Accepting needs the patient's date of birth too; five wrong tries end the invitation.
+      changes:
+        - createTable:
+            tableName: patient_invitations
+            columns:
+              - column: { name: id, type: UUID, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: organization_id, type: UUID, constraints: { nullable: false, foreignKeyName: fk_patient_invitation_organization, references: organizations(id) } }
+              - column: { name: patient_id, type: UUID, constraints: { nullable: false, foreignKeyName: fk_patient_invitation_patient, references: patients(id) } }
+              - column: { name: channel, type: VARCHAR(10), constraints: { nullable: false } }
+              - column: { name: email, type: VARCHAR(254) }
+              - column: { name: phone_last4, type: VARCHAR(4) }
+              - column: { name: token_hash, type: VARCHAR(64), constraints: { nullable: false, unique: true, uniqueConstraintName: uk_patient_invitation_token } }
+              - column: { name: invited_by, type: UUID, constraints: { nullable: false } }
+              - column: { name: created_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+              - column: { name: expires_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+              - column: { name: delivered_at, type: TIMESTAMP WITH TIME ZONE }
+              - column: { name: used_at, type: TIMESTAMP WITH TIME ZONE }
+              - column: { name: revoked_at, type: TIMESTAMP WITH TIME ZONE }
+              - column: { name: failed_attempts, type: INT, defaultValueNumeric: 0, constraints: { nullable: false } }
+        - createIndex:
+            tableName: patient_invitations
+            indexName: ix_patient_invitations_patient
+            columns:
+              - column: { name: patient_id }

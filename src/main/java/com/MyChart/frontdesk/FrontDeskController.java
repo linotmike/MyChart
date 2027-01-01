@@ -18,9 +18,12 @@ public class FrontDeskController {
     private final FrontDeskService desk;
     private final StaffInvitationService invitations;
 
-    public FrontDeskController(FrontDeskService desk, StaffInvitationService invitations) {
+    private final PatientInvitationService patientInvitations;
+
+    public FrontDeskController(FrontDeskService desk, StaffInvitationService invitations, PatientInvitationService patientInvitations) {
         this.desk = desk;
         this.invitations = invitations;
+        this.patientInvitations = patientInvitations;
     }
 
     public record HospitalNumberRequest(@Size(max = 40) String hospitalNumber) {}
@@ -102,5 +105,23 @@ public class FrontDeskController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void accept(@Valid @RequestBody AcceptInvitationRequest request) {
         invitations.accept(request);
+    }
+
+    @PostMapping("/api/v1/front-desk/{organizationId}/patients/{patientId}/invitation")
+    @ResponseStatus(HttpStatus.CREATED)
+    public PatientInvitationService.Sent invitePatient(@PathVariable UUID organizationId, @PathVariable UUID patientId,
+                                                       @Valid @RequestBody PatientInvitationService.InviteRequest request) {
+        return patientInvitations.invite(organizationId, patientId, request);
+    }
+
+    @PostMapping("/api/v1/patient-invitations/preview")
+    public PatientInvitationService.Preview previewPatientInvitation(@Valid @RequestBody PatientInvitationService.PreviewRequest request) {
+        return patientInvitations.preview(request);
+    }
+
+    @PostMapping("/api/v1/patient-invitations/accept")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void acceptPatientInvitation(@Valid @RequestBody PatientInvitationService.AcceptRequest request) {
+        patientInvitations.accept(request);
     }
 }

@@ -2,12 +2,13 @@ import { FormEvent, useEffect, useState } from 'react';
 import {
   DEPARTMENTS, Department, QueueEntry, departmentLabel, queueApi,
   CounterPayment, DaySummary, DeskAppointment, DeskPatient, DeskPatientDetail, FrontDesk as Desk, Membership, Slot,
-  careApi, frontDeskApi, CashCloseToday, cashCloseApi,
+  careApi, frontDeskApi, patientInvitationApi, CashCloseToday, cashCloseApi,
 } from '../api';
 import { Bill, portalApi } from './portalApi';
 import { ConfirmButton, EmptyCard, Loading, PageTitle, birr, dateOnly, errorText, shortDate, time, todayInAddis } from './PatientPortal';
 import { Icon } from './icons';
 import { ReceiptHeader } from './HospitalSettings';
+import { printOnly } from './print';
 
 // The hospital front desk: registration, booking with the hospital's doctors, bills and payments at the counter.
 // It shows no clinical information: health issues, medications, results and visit notes stay with the care team.
@@ -131,7 +132,7 @@ function Register({ desk, cancel, done }: { desk: Desk; cancel: () => void; done
     <form className="form" onSubmit={(event) => void submit(event)}>
       <div className="two-col"><div><label htmlFor="fd-given">First name</label><input id="fd-given" name="given" required maxLength={100} disabled={busy} /></div>
         <div><label htmlFor="fd-family">Father's name</label><input id="fd-family" name="family" required maxLength={100} disabled={busy} /></div></div>
-      <div className="two-col"><div><label htmlFor="fd-dob">Date of birth</label><input id="fd-dob" name="dob" type="date" max={todayInAddis()} required disabled={busy} /></div>
+      <div className="two-col"><div><label htmlFor="fd-dob">Date of birth</label><input id="fd-dob" name="dob" type="date" min="1900-01-01" max={yesterdayInAddis()} required disabled={busy} /></div>
         <div><label htmlFor="fd-phone">Mobile phone</label><input id="fd-phone" name="phone" type="tel" maxLength={24} placeholder="09…" disabled={busy} /></div></div>
       <div className="two-col"><div><label htmlFor="fd-fayda">Fayda number (optional)</label><input id="fd-fayda" name="fayda" inputMode="numeric" maxLength={32} disabled={busy} /></div>
         <div><label htmlFor="fd-number">Hospital number {desk.settings?.autoNumber ? '' : '(optional)'}</label>
@@ -177,7 +178,7 @@ export function PatientPanel({ desk, patientId, back, notify }: { desk: Desk; pa
   const [version, setVersion] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [receipt, setReceipt] = useState<CounterPayment | null>(null);
+  const [receipt, setReceipt] = useState<(CounterPayment & { description?: string }) | null>(null);
   const refresh = () => setVersion((v) => v + 1);
   useEffect(() => {
     const controller = new AbortController(); const s = controller.signal;
@@ -207,15 +208,19 @@ export function PatientPanel({ desk, patientId, back, notify }: { desk: Desk; pa
         <div><dt>Fayda number</dt><dd>{p.nationalIdLast4 ? `•••• •••• ${p.nationalIdLast4}` : 'Not added'}</dd></div>
         <div><dt>MyChart account</dt><dd>{p.hasMyChartAccount ? 'Yes' : 'Not yet'}</dd></div>
       </dl></section>
+    {!p.hasMyChartAccount && <InviteToMyChart desk={desk} patientId={patientId} phone={p.phoneNumber} pending={detail.invitation ?? null}
+      sent={(text) => { notify(text); refresh(); }} />}
     {error && <div className="banner error" role="alert">{error}</div>}
-    {receipt && <section className="card receipt-card" data-testid="counter-receipt" role="status">
+    {receipt && <section className="card receipt-card" data-testid="counter-receipt" role="status" id="counter-receipt">
       {desk.settings && <ReceiptHeader receipt={desk.settings.receipt} />}
       <h2>Payment received</h2>
       <p><strong>Receipt {receipt.receipt}</strong></p>
+      <p>{p.givenName} {p.familyName}{p.hospitalNumber ? ` · ${p.hospitalNumber}` : ''}</p>
+      {receipt.description && <p>{receipt.description}</p>}
       <p>{birr.format(receipt.amountEtb)} · {receipt.method === 'CASH' ? 'Cash' : 'Card'}{receipt.reference ? ` · ${receipt.reference}` : ''}</p>
       <p className="muted">{shortDate(receipt.receivedAt)} {time(receipt.receivedAt)} · Received by {receipt.receivedBy}</p>
       {desk.settings?.receipt.footer && <p className="receipt-footer">{desk.settings.receipt.footer}</p>}
-      <div className="actions"><button className="button" onClick={() => window.print()}>Print receipt</button>
+      <div className="actions no-print"><button className="button" onClick={() => printOnly(document.getElementById('counter-receipt'))}>Print receipt</button>
         <button className="button" onClick={() => setReceipt(null)}>Done</button></div>
     </section>}
 
@@ -275,7 +280,7 @@ function Book({ desk, patientId, busy, run }: {
 
 function Bills({ desk, patientId, bills, busy, run, paid, setError }: {
   desk: Desk; patientId: string; bills: Bill[]; busy: boolean;
-  run: (work: () => Promise<unknown>, done: string) => Promise<boolean>; paid: (receipt: CounterPayment) => void;
+  run: (work: () => Promise<unknown>, done: string) => Promise<boolean>; paid: (receipt: CounterPayment & { description?: string }) => void;
   setError: (text: string) => void;
 }) {
   const [paying, setPaying] = useState<string | null>(null);
@@ -298,7 +303,7 @@ function Bills({ desk, patientId, bills, busy, run, paid, setError }: {
     try {
       const receipt = await frontDeskApi.takePayment(patientId, bill.id, f.get('method') as 'CASH' | 'CARD',
         bill.amountEtb.toFixed(2), String(f.get('reference') ?? '').trim());
-      setPaying(null); paid(receipt);
+      setPaying(null); paid({ ...receipt, description: bill.description });
       await run(async () => undefined, `Paid. Receipt ${receipt.receipt}.`);
     } catch (failure) { setError(errorText(failure)); }
   }
@@ -458,6 +463,49 @@ function CloseCash({ desk }: { desk: Desk }) {
   </section>;
 }
 
+const yesterdayInAddis = () => {
+  const d = new Date(`${todayInAddis()}T12:00:00Z`); d.setUTCDate(d.getUTCDate() - 1); return d.toISOString().slice(0, 10);
+};
+
+/** Sends the patient a link to open their MyChart account, by text or email. */
+function InviteToMyChart({ desk, patientId, phone, pending, sent }: { desk: Desk; patientId: string; phone: string | null;
+  pending: { channel: 'EMAIL' | 'SMS'; sentTo: string; sentAt: string; expiresAt: string } | null; sent: (text: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [channel, setChannel] = useState<'SMS' | 'EMAIL'>(phone ? 'SMS' : 'EMAIL');
+  const [emailAddress, setEmailAddress] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const send = async (event: FormEvent) => {
+    event.preventDefault();
+    setBusy(true); setError('');
+    try {
+      const done = await patientInvitationApi.invite(desk.organizationId, patientId, channel, channel === 'EMAIL' ? emailAddress.trim() : undefined);
+      setOpen(false); setEmailAddress('');
+      sent(`Invitation sent to ${done.sentTo}. It works for 7 days.`);
+    } catch (failure) { setError(errorText(failure)); } finally { setBusy(false); }
+  };
+  return <section className="card" data-testid="invite-to-mychart"><h2>Invite to MyChart</h2>
+    <p className="muted">With MyChart, the patient sees their visits, results and bills on their phone, pays online and gets reminders.</p>
+    {pending && <p data-testid="invitation-pending">Invitation sent to <strong>{pending.sentTo}</strong> on {shortDate(pending.sentAt)}.
+      It works until {shortDate(pending.expiresAt)}. Sending a new one replaces it.</p>}
+    {!open ? <div className="actions"><button className="button" onClick={() => setOpen(true)}>{pending ? 'Send again' : 'Invite to MyChart'}</button></div>
+      : <form className="form" onSubmit={(event) => void send(event)}>
+        <fieldset className="choice"><legend>Send the invitation by</legend>
+          <label><input type="radio" name="channel" checked={channel === 'SMS'} disabled={!phone || busy} onChange={() => setChannel('SMS')} />
+            Text message{phone ? ` to ${phone}` : ' (add a phone number first)'}</label>
+          <label><input type="radio" name="channel" checked={channel === 'EMAIL'} disabled={busy} onChange={() => setChannel('EMAIL')} /> Email</label>
+        </fieldset>
+        {channel === 'EMAIL' && <><label htmlFor="inv-email">Patient's email address</label>
+          <input id="inv-email" type="email" required maxLength={254} value={emailAddress} onChange={(event) => setEmailAddress(event.target.value)} disabled={busy} /></>}
+        <p className="hint">The link works once, for 7 days. The patient also needs their date of birth to open the account.
+          Ask the patient first; only send it to their own phone or email.</p>
+        {error && <p className="field-error" role="alert">{error}</p>}
+        <div className="actions"><button className="button primary" disabled={busy}>{busy ? 'Sending…' : 'Send invitation'}</button>
+          <button type="button" className="button" onClick={() => setOpen(false)} disabled={busy}>Cancel</button></div>
+      </form>}
+  </section>;
+}
+
 const minutesSince = (iso: string) => Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
 const waited = (iso: string) => { const m = minutesSince(iso); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`; };
 const QUEUE_STATUS: Record<QueueEntry['status'], string> = { WAITING: 'Waiting', WITH_DOCTOR: 'With doctor', DONE: 'Seen', LEFT: 'Left' };
@@ -481,12 +529,14 @@ function CheckIn({ desk, patientId, name, notify }: { desk: Desk; patientId: str
     } catch (failure) { setError(errorText(failure)); } finally { setBusy(false); }
   }
   if (desk.facilities.length === 0) return null;
-  if (entry) return <section className="card queue-ticket" data-testid="queue-ticket" role="status">
+  if (entry) return <section className="card queue-ticket" data-testid="queue-ticket" role="status" id="queue-ticket">
+    <p className="ticket-hospital">{desk.settings?.receipt.name ?? desk.name}</p>
     <p className="muted">Queue number</p>
     <p className="queue-number">{entry.number}</p>
     <p><strong>{name}</strong> · {departmentLabel(entry.department)} · {entry.requestedDoctor ?? 'Any doctor'}
       {entry.appointmentAt ? ` · appointment at ${time(entry.appointmentAt)}` : ''}</p>
-    <div className="actions"><button className="button" onClick={() => window.print()}>Print ticket</button>
+    <p className="muted">{entry.facilityName} · {shortDate(entry.checkedInAt)} {time(entry.checkedInAt)} · Please wait to be called.</p>
+    <div className="actions no-print"><button className="button" onClick={() => printOnly(document.getElementById('queue-ticket'))}>Print ticket</button>
       <button className="button" onClick={() => setEntry(null)}>Done</button></div>
   </section>;
   return <section className="card" data-testid="check-in"><h2>Check in now</h2>

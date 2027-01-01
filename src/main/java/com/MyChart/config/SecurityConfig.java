@@ -94,6 +94,7 @@ public class SecurityConfig {
                             .requestMatchers(HttpMethod.POST, "/api/v1/activation").permitAll()
                             .requestMatchers(HttpMethod.POST, "/api/v1/proxies/accept").permitAll()
                             .requestMatchers(HttpMethod.POST, "/api/v1/staff-invitations/accept").permitAll()
+                            .requestMatchers(HttpMethod.POST, "/api/v1/patient-invitations/preview", "/api/v1/patient-invitations/accept").permitAll()
                             .requestMatchers("/api/v1/front-desk/**").hasAnyRole("PROVIDER", "STAFF")
                             .requestMatchers("/api/v1/pharmacy/**").hasAnyRole("PROVIDER", "STAFF")
                             .requestMatchers("/api/v1/queue", "/api/v1/queue/**").hasRole("PROVIDER")
@@ -123,6 +124,7 @@ public class SecurityConfig {
                                 .hasAnyRole("PROVIDER", "STAFF", "PLATFORM_ADMIN")
                             .requestMatchers("/api/v1/messages/**").hasAnyRole("PROVIDER", "PATIENT")
                             .requestMatchers("/api/v1/inbox/**").hasRole("PROVIDER")
+                            .requestMatchers(HttpMethod.POST, "/api/v1/record-requests/*/decision").hasAnyRole("PROVIDER", "PLATFORM_ADMIN")
                             // Two-step sign-in. Between the password and the code a session can reach only these.
                             .requestMatchers(HttpMethod.POST, "/api/v1/auth/two-step/verify")
                                 .hasRole(TwoStepSessions.PENDING)
