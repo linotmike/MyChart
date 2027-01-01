@@ -33,7 +33,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @WebMvcTest(AuthenticationController.class)
 @Import({SecurityConfig.class, AccountService.class, PasswordHasher.class, com.MyChart.sessions.SessionDirectory.class})
 @ActiveProfiles("local")
-@org.springframework.test.context.TestPropertySource(properties = "logging.level.org.springframework.security=TRACE")
 class AuthenticationControllerTest {
 
     @Autowired
@@ -68,7 +67,9 @@ class AuthenticationControllerTest {
         MockHttpSession session = (MockHttpSession) csrfResult.getRequest().getSession(false);
         String previousId = session.getId();
         var token = mapper.readTree(csrfResult.getResponse().getContentAsString());
+        // Like a browser, send the session cookie (Spring Framework 7.1's mock request no longer assumes one).
         mvc.perform(post("/api/v1/auth/login").session(session)
+                        .with(request -> { request.setRequestedSessionId(previousId); return request; })
                         .header(token.get("headerName").asString(), token.get("token").asString())
                         .param("email", "ADMIN@EXAMPLE.TEST").param("password", "synthetic password"))
                 .andExpect(status().isNoContent());
