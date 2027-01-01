@@ -1,4 +1,7 @@
-# Monthly pull requests that update dependencies, grouped so there are few of them, into develop.
+# Dependency updates into develop, monthly.
+# - Minor and patch updates come grouped, one PR per ecosystem: low risk, CI decides.
+# - Major updates (React 18 → 19, TypeScript 5 → 7, Java 21 → 25, ...) come one PR each, because each needs its own
+#   code changes and review. They are never bundled with other updates.
 # Security fixes come as soon as GitHub knows of them (Dependabot security updates, a repository setting).
 version: 2
 updates:
@@ -6,23 +9,32 @@ updates:
     directory: /
     target-branch: develop
     schedule: { interval: monthly }
-    open-pull-requests-limit: 2
+    open-pull-requests-limit: 3
     groups:
-      maven: { patterns: ['*'] }
+      maven-minor-and-patch:
+        update-types: [minor, patch]
   - package-ecosystem: npm
     directory: /frontend
     target-branch: develop
     schedule: { interval: monthly }
-    open-pull-requests-limit: 2
+    open-pull-requests-limit: 3
     groups:
-      npm: { patterns: ['*'] }
+      npm-minor-and-patch:
+        update-types: [minor, patch]
   - package-ecosystem: github-actions
     directory: /
     target-branch: develop
     schedule: { interval: monthly }
     groups:
-      actions: { patterns: ['*'] }
+      actions:
+        patterns: ['*']
   - package-ecosystem: docker
     directory: /
     target-branch: develop
     schedule: { interval: monthly }
+    ignore:
+      # Runtime versions are chosen on purpose (long-term-support lines) and moved by hand with CI and docs.
+      - dependency-name: eclipse-temurin
+        update-types: [version-update:semver-major]
+      - dependency-name: node
+        update-types: [version-update:semver-major]
