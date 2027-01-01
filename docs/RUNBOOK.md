@@ -22,6 +22,8 @@ end their sessions on every server. CI proves this on every pull request by runn
 servers. When running more than one:
 
 - Set `MYCHART_JOBS_ENABLED=false` on every server except one, so reminders and texts are sent once.
+- Leave out `MYCHART_BOOTSTRAP_EMAIL` and `MYCHART_BOOTSTRAP_PASSWORD` (they are for the first start only); a server
+  that still has them refuses to start once the first administrator exists.
 - Point the load balancer's health check at `/actuator/health/readiness` on each server.
 - Two limits are still counted per server, so with N servers they allow N times as many attempts: the per-address
   sign-in limit (30 failures per address, across accounts) and wrong activation-code guesses. The per-account

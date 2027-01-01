@@ -286,10 +286,12 @@ jobs:
           docker run --rm --network "$network" curlimages/curl:8.11.1 --fail --silent --show-error --retry 90 \
             --retry-all-errors --retry-delay 2 --retry-max-time 240 http://mychart-staging-ci-app-1:8080/actuator/health/readiness
           echo " <- first server ready"
-          # A second MyChart server on the same database (it doesn't reseed the test lab). Caddy sends requests to
+          # A second MyChart server on the same database (it doesn't reseed the test lab or create the first
+          # administrator, which the first server did). Caddy sends requests to
           # both in turn, so the whole staging test below runs across two servers sharing sign-in sessions.
           docker compose -p mychart-staging-ci -f deploy/docker-compose.yml -f deploy/docker-compose.staging.yml -f deploy/docker-compose.staging-ci.yml \
-            run -d --no-deps --name mychart-staging-ci-app-2 -e MYCHART_TEST_LAB_SEED_ON_START=false app
+            run -d --no-deps --name mychart-staging-ci-app-2 -e MYCHART_TEST_LAB_SEED_ON_START=false \
+            -e MYCHART_BOOTSTRAP_EMAIL= -e MYCHART_BOOTSTRAP_PASSWORD= app
           docker run --rm --network "$network" curlimages/curl:8.11.1 --fail --silent --show-error --retry 90 \
             --retry-all-errors --retry-delay 2 --retry-max-time 240 http://mychart-staging-ci-app-2:8080/actuator/health/readiness \
             || { docker logs --tail 150 mychart-staging-ci-app-2; exit 1; }
