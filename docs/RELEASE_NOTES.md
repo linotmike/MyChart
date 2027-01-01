@@ -8,6 +8,10 @@
   end their sessions on every server, including one still waiting for its two-step code. Sessions also survive a
   restart or upgrade. The cookie is still `JSESSIONID` with the same settings. **Deploying this signs everyone out
   once.** CI now runs the whole HTTPS staging test across two servers taking turns on every request.
+  Two problems found and fixed on the way: the database session cookie would have been called `SESSION` without
+  Secure, HttpOnly or SameSite (it is now set explicitly, with tests); and a request still running when someone
+  signed in could write back the old session and sign them out again (now prevented, with a test that reproduces
+  it). A disabled account is now refused on every signed-in request, not only when a session exists.
 - **Node.js 26 (long-term support until April 2029)** builds the web app in CI and in the production image; Node 22
   stops getting fixes at the end of April 2027. Dependabot now groups only minor and patch updates; each major
   upgrade comes as its own pull request, and Java and Node major versions are moved by hand.
