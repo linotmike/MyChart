@@ -1,7 +1,7 @@
 # MyChart Ethiopia: one image with the API and the web app (served from the same origin).
 # Build:  docker build -t mychart .
 
-FROM node:22-alpine AS web
+FROM node:26-alpine AS web
 WORKDIR /web
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --no-audit --no-fund
