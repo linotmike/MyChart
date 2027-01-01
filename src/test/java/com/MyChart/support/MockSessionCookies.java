@@ -42,15 +42,11 @@ public class MockSessionCookies {
                 List<Cookie> cookies = new ArrayList<>(mock.getCookies() == null ? List.of() : Arrays.asList(mock.getCookies()));
                 cookies.add(new Cookie(COOKIE, value));
                 mock.setCookies(cookies.toArray(Cookie[]::new));
-                System.out.println("[cookie-bridge] sent " + mock.getMethod() + " " + mock.getRequestURI() + " " + value.substring(0, 8));
             }
             chain.doFilter(request, response);
             if (carried != null && mockResponse != null) {
                 Cookie set = null;
                 for (Cookie cookie : mockResponse.getCookies()) if (cookie.getName().equals(COOKIE)) set = cookie;
-                System.out.println("[cookie-bridge] after " + mock.getMethod() + " " + mock.getRequestURI() + " status=" + mockResponse.getStatus()
-                        + " set=" + (set == null ? "none" : set.getValue().isEmpty() ? "empty" : set.getValue().substring(0, 8) + " maxAge=" + set.getMaxAge())
-                        + " headers=" + mockResponse.getHeaders("Set-Cookie"));
                 if (set != null) {
                     try {
                         if (set.getMaxAge() == 0 || set.getValue().isEmpty()) carried.removeAttribute(REMEMBERED);

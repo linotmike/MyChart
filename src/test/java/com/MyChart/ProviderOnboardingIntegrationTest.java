@@ -223,9 +223,11 @@ class ProviderOnboardingIntegrationTest {
     }
 
     private MockHttpSession login(String email, int expectedStatus) throws Exception {
-        var result = mvc.perform(post("/api/v1/auth/login").with(csrf())
+        // The session cookie the server sets is carried by this mock session (see MockSessionCookies).
+        MockHttpSession session = new MockHttpSession();
+        mvc.perform(post("/api/v1/auth/login").session(session).with(csrf())
                         .param("email", email).param("password", "synthetic password"))
-                .andExpect(status().is(expectedStatus)).andReturn();
-        return (MockHttpSession) result.getRequest().getSession(false);
+                .andExpect(status().is(expectedStatus));
+        return session;
     }
 }
