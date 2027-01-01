@@ -1,0 +1,3 @@
+# Known critical findings that don't apply to MyChart, one CVE per line with the reason and an expiry
+# (CVE-YYYY-NNNNN exp:YYYY-MM-DD). The image scan (CI, "Production image") fails on any other critical finding
+# that has a fix. Empty since the move to Spring Boot 4.2, which fixed the three Spring MVC findings listed here before.

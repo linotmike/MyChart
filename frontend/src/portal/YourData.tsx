@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useState } from 'react';
 import { RecordRequestView, careApi, recordRequestApi, type Session } from '../api';
 import { portalApi, type PatientSummary } from './portalApi';
 import { ConfirmButton, Loading, dateOnly, errorText, shortDate, time } from './PatientPortal';
+import { t } from '../i18n';
 
 // A patient's rights over their own data: download everything MyChart holds about them, ask their doctor to correct
 // something, or close their MyChart account. The download is built here from what the patient can already see.
@@ -124,72 +125,63 @@ export function YourData({ patient, session, notify }: { patient: PatientSummary
     if (kind === 'json') download(`${base}.json`, 'application/json', JSON.stringify(data, null, 2));
     else download(`${base}.html`, 'text/html', readable(data));
     await recordRequestApi.exported(patient.id).catch(() => undefined);
-  }, 'Your record was downloaded.');
+  }, t('Your record was downloaded.'));
 
   const ask = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const form = event.currentTarget;
     const f = new FormData(form);
     if (await run(() => recordRequestApi.ask(patient.id, 'CORRECTION', String(f.get('area')), String(f.get('details')).trim()),
-      'Your request was sent to your doctor.')) form.reset();
+      t('Your request was sent to your doctor.'))) form.reset();
   };
   const closing = requests?.find((r) => r.kind === 'CLOSE_ACCOUNT' && r.status === 'OPEN');
 
   return <div className="stack" data-testid="your-data">
-    <p className="lead">Your health information belongs to you. Here you can take a copy of it, ask for a mistake to be fixed,
-      or close your MyChart account.</p>
+    <p className="lead">{t('Your health information belongs to you. Here you can take a copy of it, ask for a mistake to be fixed, or close your MyChart account.')}</p>
     {error && <div className="banner error" role="alert">{error}</div>}
 
-    <section className="card"><h2>Download your record</h2>
-      <p className="muted">Everything you can see in MyChart: conditions, allergies, medications, test results, visits, appointments,
-        bills and payments, messages, your care team, family access, text messages and who viewed your record.</p>
+    <section className="card"><h2>{t('Download your record')}</h2>
+      <p className="muted">{t('Everything you can see in MyChart: conditions, allergies, medications, test results, visits, appointments, bills and payments, messages, your care team, family access, text messages and who viewed your record.')}</p>
       <div className="actions">
-        <button className="button primary" disabled={busy} onClick={() => void exportAs('html')} data-testid="download-readable">
-          Download a copy to read or print</button>
-        <button className="button" disabled={busy} onClick={() => void exportAs('json')} data-testid="download-json">
-          Download as a data file (JSON)</button>
+        <button className="button primary" disabled={busy} onClick={() => void exportAs('html')} data-testid="download-readable">{t('Download a copy to read or print')}</button>
+        <button className="button" disabled={busy} onClick={() => void exportAs('json')} data-testid="download-json">{t('Download as a data file (JSON)')}</button>
       </div>
-      <p className="hint">The data file is for moving your record to another service. Keep both copies somewhere private:
-        anyone who has the file can read your health information.</p>
-      {missing.length > 0 && <p className="warn-text">Some parts couldn't be included this time: {missing.join(', ')}. Try again later.</p>}
+      <p className="hint">{t('The data file is for moving your record to another service. Keep both copies somewhere private: anyone who has the file can read your health information.')}</p>
+      {missing.length > 0 && <p className="warn-text">{t('Some parts couldn\'t be included this time:')}{' '}{missing.join(', ')}{t('. Try again later.')}</p>}
     </section>
 
-    <section className="card"><h2>Ask for a correction</h2>
-      <p className="muted">If something in your record is wrong, tell your doctor. They check it, fix it if it's wrong, and answer you here.
-        If you don't have a primary doctor in MyChart, MyChart Ethiopia answers.</p>
+    <section className="card"><h2>{t('Ask for a correction')}</h2>
+      <p className="muted">{t('If something in your record is wrong, tell your doctor. They check it, fix it if it\'s wrong, and answer you here. If you don\'t have a primary doctor in MyChart, MyChart Ethiopia answers.')}</p>
       <form className="form" onSubmit={(event) => void ask(event)} data-testid="correction-form">
-        <label htmlFor="rr-area">What it's about</label>
+        <label htmlFor="rr-area">{t('What it\'s about')}</label>
         <select id="rr-area" name="area" required defaultValue="" disabled={busy}>
-          <option value="" disabled>Choose…</option>
+          <option value="" disabled>{t('Choose…')}</option>
           {AREAS.map((a) => <option key={a}>{a}</option>)}</select>
-        <label htmlFor="rr-details">What is wrong, and what it should say</label>
+        <label htmlFor="rr-details">{t('What is wrong, and what it should say')}</label>
         <textarea id="rr-details" name="details" required minLength={10} maxLength={2000} rows={4} disabled={busy}
-          placeholder="e.g. My allergy list says peanuts, but I am not allergic to peanuts." />
-        <div className="actions"><button className="button primary" disabled={busy}>Send to my doctor</button></div>
+          placeholder={t('e.g. My allergy list says peanuts, but I am not allergic to peanuts.')} />
+        <div className="actions"><button className="button primary" disabled={busy}>{t('Send to my doctor')}</button></div>
       </form>
     </section>
 
-    <section className="card list-card"><h2 className="pad">Your requests</h2>
-      {requests === null ? <Loading /> : requests.length === 0 ? <p className="muted pad pad-bottom">No requests yet.</p>
+    <section className="card list-card"><h2 className="pad">{t('Your requests')}</h2>
+      {requests === null ? <Loading /> : requests.length === 0 ? <p className="muted pad pad-bottom">{t('No requests yet.')}</p>
         : <ul className="rows">{requests.map((r) => <li key={r.id} data-testid="record-request">
-          <span className="grow"><strong>{r.kind === 'CLOSE_ACCOUNT' ? 'Close my MyChart account' : `Correction: ${r.area}`}</strong>
-            <span className="muted">{shortDate(r.createdAt)} · {STATUS[r.status]}{r.answeredBy ? ` · ${r.answeredBy}` : ''}</span>
+          <span className="grow"><strong>{r.kind === 'CLOSE_ACCOUNT' ? t('Close my MyChart account') : t('Correction: {0}', { 0: String(r.area) })}</strong>
+            <span className="muted">{shortDate(r.createdAt)} · {t(String(STATUS[r.status]))}{r.answeredBy ? ` · ${r.answeredBy}` : ''}</span>
             <span>{r.details}</span>
             {r.response && <span className="note">{r.response}</span>}</span>
-          {r.status === 'OPEN' && <span className="row-end"><ConfirmButton disabled={busy} label="Withdraw" confirmLabel="Withdraw request"
-            question="Withdraw this request?" onConfirm={() => void run(() => recordRequestApi.withdraw(patient.id, r.id), 'Request withdrawn.')} /></span>}
+          {r.status === 'OPEN' && <span className="row-end"><ConfirmButton disabled={busy} label={t('Withdraw')} confirmLabel={t('Withdraw request')}
+            question={t('Withdraw this request?')} onConfirm={() => void run(() => recordRequestApi.withdraw(patient.id, r.id), t('Request withdrawn.'))} /></span>}
         </li>)}</ul>}
     </section>
 
-    <section className="card"><h2>Close your MyChart account</h2>
-      <p className="muted">Closing your account ends your sign-in to MyChart for {session.email}. Your hospitals and doctors keep
-        the medical records they made, as the law requires; ask them for copies. Download your record first if you want to keep it.
-        Only the account holder can ask, not family with access.</p>
-      {closing ? <p data-testid="close-pending">You asked to close your account on {dateOnly(closing.createdAt.slice(0, 10))} at {time(closing.createdAt)}.
-        MyChart Ethiopia will answer soon. You can withdraw the request above.</p>
-        : <div className="actions"><ConfirmButton disabled={busy} label="Ask to close my account" confirmLabel="Yes, ask to close it"
-          question="Ask MyChart Ethiopia to close your account? You won't be able to sign in once it's closed."
-          onConfirm={() => void run(() => recordRequestApi.ask(patient.id, 'CLOSE_ACCOUNT', null, ''), 'Your request was sent to MyChart Ethiopia.')} /></div>}
+    <section className="card"><h2>{t('Close your MyChart account')}</h2>
+      <p className="muted">{t('Closing your account ends your sign-in to MyChart for')}{' '}{session.email}{t('. Your hospitals and doctors keep the medical records they made, as the law requires; ask them for copies. Download your record first if you want to keep it. Only the account holder can ask, not family with access.')}</p>
+      {closing ? <p data-testid="close-pending">{t('You asked to close your account on')}{' '}{dateOnly(closing.createdAt.slice(0, 10))}{' '}{t('at')}{' '}{time(closing.createdAt)}{t('. MyChart Ethiopia will answer soon. You can withdraw the request above.')}</p>
+        : <div className="actions"><ConfirmButton disabled={busy} label={t('Ask to close my account')} confirmLabel={t('Yes, ask to close it')}
+          question={t('Ask MyChart Ethiopia to close your account? You won\'t be able to sign in once it\'s closed.')}
+          onConfirm={() => void run(() => recordRequestApi.ask(patient.id, 'CLOSE_ACCOUNT', null, ''), t('Your request was sent to MyChart Ethiopia.'))} /></div>}
     </section>
   </div>;
 }
@@ -213,31 +205,31 @@ export function RecordRequestsInbox({ admin, notify }: { admin?: boolean; notify
     setBusy(true); setError('');
     try {
       await recordRequestApi.decide(r.id, outcome, String(f.get('response') ?? '').trim());
-      notify(outcome === 'DONE' ? 'Answered: done.' : 'Answered: not changed.');
+      notify(outcome === 'DONE' ? t('Answered: done.') : t('Answered: not changed.'));
       setVersion((v) => v + 1);
     } catch (failure) { setError(errorText(failure)); } finally { setBusy(false); }
   };
   if (!list) return error ? <div className="banner error" role="alert">{error}</div> : null;
   if (list.length === 0 && !admin) return null;
   return <section className="card list-card" data-testid="record-requests-inbox">
-    <div className="card-head pad"><h2>{admin ? 'Patient requests' : 'Correction requests'}</h2><span className="count">{list.length}</span></div>
-    <p className="muted pad">{admin ? 'Account closures, and corrections from patients without a primary doctor in MyChart.'
-      : 'Your patients asked you to correct their record. Fix it in their chart first, then answer them.'}</p>
+    <div className="card-head pad"><h2>{admin ? t('Patient requests') : t('Correction requests')}</h2><span className="count">{list.length}</span></div>
+    <p className="muted pad">{admin ? t('Account closures, and corrections from patients without a primary doctor in MyChart.')
+      : t('Your patients asked you to correct their record. Fix it in their chart first, then answer them.')}</p>
     {error && <div className="banner error pad" role="alert">{error}</div>}
-    {list.length === 0 ? <p className="muted pad pad-bottom">Nothing waiting.</p>
+    {list.length === 0 ? <p className="muted pad pad-bottom">{t('Nothing waiting.')}</p>
       : <ul className="rows">{list.map((r) => <li key={r.id} data-testid="inbox-record-request">
         <form className="form grow" onSubmit={(event) => void answer(event, r)}>
-          <strong>{r.patientName} · {r.kind === 'CLOSE_ACCOUNT' ? 'Close their MyChart account' : `Correction: ${r.area}`}</strong>
+          <strong>{r.patientName} · {r.kind === 'CLOSE_ACCOUNT' ? t('Close their MyChart account') : t('Correction: {0}', { 0: String(r.area) })}</strong>
           <span className="muted">{shortDate(r.createdAt)} {time(r.createdAt)}</span>
           <p>{r.details}</p>
-          <label htmlFor={`rr-response-${r.id}`}>Answer to the patient {r.kind === 'CLOSE_ACCOUNT' ? '(needed if you decline)' : ''}</label>
+          <label htmlFor={`rr-response-${r.id}`}>{t('Answer to the patient')}{' '}{r.kind === 'CLOSE_ACCOUNT' ? t('(needed if you decline)') : ''}</label>
           <textarea id={`rr-response-${r.id}`} name="response" rows={2} maxLength={1000} disabled={busy}
-            placeholder={r.kind === 'CLOSE_ACCOUNT' ? 'Optional when closing' : 'e.g. I removed peanuts from your allergies.'} />
+            placeholder={r.kind === 'CLOSE_ACCOUNT' ? t('Optional when closing') : t('e.g. I removed peanuts from your allergies.')} />
           <div className="actions">
             <button className="button primary" name="outcome" value="DONE" disabled={busy}>
-              {r.kind === 'CLOSE_ACCOUNT' ? 'Close the account' : 'Done: corrected'}</button>
+              {r.kind === 'CLOSE_ACCOUNT' ? t('Close the account') : t('Done: corrected')}</button>
             <button className="button" name="outcome" value="DECLINED" disabled={busy}>
-              {r.kind === 'CLOSE_ACCOUNT' ? 'Decline' : 'Not changed'}</button>
+              {r.kind === 'CLOSE_ACCOUNT' ? t('Decline') : t('Not changed')}</button>
           </div>
         </form>
       </li>)}</ul>}

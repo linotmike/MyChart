@@ -61,7 +61,10 @@ services:
       - caddy-config:/config
 
   backup:
-    image: postgres:16
+    build:
+      context: .
+      dockerfile: backup.Dockerfile
+    image: mychart-backup:latest
     restart: unless-stopped
     depends_on:
       db:
@@ -71,11 +74,38 @@ services:
       PGDATABASE: mychart
       PGUSER: ${MYCHART_DB_OWNER_USER}
       PGPASSWORD: ${MYCHART_DB_OWNER_PASSWORD}
+      # The weekly restore drill restores into a scratch database, which needs the superuser.
+      PGSUPERUSER: ${MYCHART_DB_SUPERUSER:-postgres}
+      PGSUPERPASSWORD: ${MYCHART_DB_SUPERUSER_PASSWORD}
       BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+      # Public key (age1...) to encrypt backups with. Keep the private key off this server.
+      BACKUP_AGE_RECIPIENT: ${BACKUP_AGE_RECIPIENT:-}
+      # rclone destination for off-server copies, such as offsite:mychart-backups (see rclone.conf).
+      BACKUP_RCLONE_REMOTE: ${BACKUP_RCLONE_REMOTE:-}
     volumes:
       - ./backup.sh:/backup.sh:ro
       - ./backups:/backups
+      - ./rclone:/config:ro
     entrypoint: ["/bin/bash", "/backup.sh"]
+
+  monitor:
+    image: mychart-backup:latest
+    restart: unless-stopped
+    depends_on:
+      - backup
+      - app
+    environment:
+      MYCHART_DOMAIN: ${MYCHART_DOMAIN}
+      MYCHART_ALERT_EMAIL: ${MYCHART_ALERT_EMAIL:-}
+      MYCHART_SMTP_HOST: ${MYCHART_SMTP_HOST:-}
+      MYCHART_SMTP_PORT: ${MYCHART_SMTP_PORT:-587}
+      MYCHART_SMTP_USERNAME: ${MYCHART_SMTP_USERNAME:-}
+      MYCHART_SMTP_PASSWORD: ${MYCHART_SMTP_PASSWORD:-}
+      MYCHART_MAIL_FROM: ${MYCHART_MAIL_FROM:-}
+    volumes:
+      - ./monitor.sh:/monitor.sh:ro
+      - ./backups:/backups
+    entrypoint: ["/bin/bash", "/monitor.sh"]
 
 volumes:
   db-data:
