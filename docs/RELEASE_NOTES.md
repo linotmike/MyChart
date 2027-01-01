@@ -2,6 +2,9 @@
 
 ## 1.1 (in progress)
 
+- **Platform upgrade: Spring Boot 4.2** (Spring Framework 7.1, Spring Security 7, Hibernate 7, Jackson 3, Tomcat 11),
+  from Spring Boot 3.5, whose free security fixes ended in June 2026. 4.2 gets free fixes until the end of 2027.
+  Nothing changes for users: the JSON the web app receives keeps the same shape.
 - **Invite patients to MyChart from the front desk.** A patient's page has **Invite to MyChart**: by text to their
   phone or by email. The patient opens the link, enters their email (the invited one, for an email), their date of
   birth and a password, and lands in their MyChart. The link works once, for 7 days; five wrong dates of birth end

@@ -31,7 +31,7 @@ logging:
   level:
     root: WARN
     com.MyChart: INFO
-    org.springframework.boot.web.embedded.tomcat: INFO
+    org.springframework.boot.tomcat: INFO
 
 mychart:
   two-step:

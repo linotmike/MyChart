@@ -2,11 +2,11 @@ package com.MyChart;
 
 import com.MyChart.models.Provider;
 import com.MyChart.repositories.ProviderRepository;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -91,7 +91,7 @@ class FacilityIntegrationTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.registerId").value("SYN-0001"))
                 .andReturn().getResponse().getContentAsString();
-        String id = mapper.readTree(body).get("id").asText();
+        String id = mapper.readTree(body).get("id").asString();
 
         // One facility per register ID, whatever the letter case; nothing but the ID's own characters.
         Map<String, Object> second = facility("Another Clinic", "CLINIC", "Adama", null);
@@ -173,7 +173,7 @@ class FacilityIntegrationTest {
         String body = mvc.perform(json(post("/api/v1/admin/facilities"), facility(name, type, city, license)).with(ADMIN))
                 .andExpect(status().isCreated()).andExpect(jsonPath("$.status").value("ACTIVE"))
                 .andReturn().getResponse().getContentAsString();
-        return mapper.readTree(body).get("id").asText();
+        return mapper.readTree(body).get("id").asString();
     }
 
     private static Map<String, Object> facility(String name, String type, String city, String license) {

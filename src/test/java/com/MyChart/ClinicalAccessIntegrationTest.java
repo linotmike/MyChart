@@ -12,12 +12,12 @@ import com.MyChart.repositories.AccountRepository;
 import com.MyChart.repositories.ProviderRepository;
 import com.MyChart.utils.InvitationTokens;
 import com.MyChart.utils.PasswordHasher;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -82,7 +82,7 @@ class ClinicalAccessIntegrationTest {
         accounts.saveAndFlush(new Account("admin@example.test", hasher.hash(PASSWORD), AccountRole.PLATFORM_ADMIN));
         patient = UUID.fromString(json(post("/api/v1/patients"), "owner@example.test", "PROVIDER",
                 Map.of("givenName", "Synthetic", "familyName", "Patient", "dateOfBirth", "1990-01-01"), 201)
-                .get("id").asText());
+                .get("id").asString());
     }
 
     @Test
@@ -174,7 +174,7 @@ class ClinicalAccessIntegrationTest {
                 Map.of("givenName", "Another", "familyName", "Patient", "dateOfBirth", "1990-01-01"), 403);
         UUID unrelated = UUID.fromString(json(post("/api/v1/patients"), "other@example.test", "PROVIDER",
                 Map.of("givenName", "Another", "familyName", "Patient", "dateOfBirth", "1990-01-01"), 201)
-                .get("id").asText());
+                .get("id").asString());
         read("/api/v1/patients/" + unrelated, "patient@example.test", "PATIENT", 403);
     }
 
@@ -236,9 +236,9 @@ class ClinicalAccessIntegrationTest {
         Map<String, Object> booking = Map.of("providerId", owner.getId(), "startsAt", first);
         json(post(path), "staff@example.test", "STAFF", booking, 403);
         change(put("/api/v1/access/patients/" + patient + "/staff/" + staff), "owner@example.test", "PROVIDER", 204);
-        String id = json(post(path), "staff@example.test", "STAFF", booking, 201).get("id").asText();
+        String id = json(post(path), "staff@example.test", "STAFF", booking, 201).get("id").asString();
         String collision = json(post(path), "owner@example.test", "PROVIDER",
-                Map.of("providerId", owner.getId(), "startsAt", first.plusSeconds(1800)), 201).get("id").asText();
+                Map.of("providerId", owner.getId(), "startsAt", first.plusSeconds(1800)), 201).get("id").asString();
         json(post(path + "/" + id + "/reschedule"), "staff@example.test", "STAFF",
                 Map.of("startsAt", first.plusSeconds(1800)), 409);
         json(post(path + "/" + id + "/reschedule"), "staff@example.test", "STAFF",
@@ -278,7 +278,7 @@ class ClinicalAccessIntegrationTest {
         old.markChanged(AppointmentChange.CANCELLED, Instant.now().minusSeconds(8 * 86400));
         appointmentRepository.saveAndFlush(old);
         UUID unrelated = UUID.fromString(json(post("/api/v1/patients"), "other@example.test", "PROVIDER",
-                Map.of("givenName", "Hidden", "familyName", "Patient", "dateOfBirth", "1990-01-01"), 201).get("id").asText());
+                Map.of("givenName", "Hidden", "familyName", "Patient", "dateOfBirth", "1990-01-01"), 201).get("id").asString());
         seedAppointment(unrelated, owner, today.atTime(10, 0).atZone(zone).toInstant());
         String path = "/api/v1/dashboard/providers/" + owner.getId();
         read(path, "owner@example.test", "PROVIDER", 200)
@@ -301,13 +301,13 @@ class ClinicalAccessIntegrationTest {
         String queue = "/api/v1/dashboard/providers/" + owner.getId() + "/review-items";
         String create = "/api/v1/dashboard/providers/" + owner.getId() + "/patients/" + patient + "/review-items";
         String normal = json(post(create), "owner@example.test", "PROVIDER",
-                Map.of("priority", "NORMAL", "summary", "Routine follow-up"), 201).get("id").asText();
+                Map.of("priority", "NORMAL", "summary", "Routine follow-up"), 201).get("id").asString();
         read(queue, "staff@example.test", "STAFF", 200).andExpect(jsonPath("$.totalElements").value(0));
         json(post(create), "staff@example.test", "STAFF", Map.of("priority", "HIGH", "summary", "Please review"), 403);
         change(put("/api/v1/access/patients/" + patient + "/staff/" + staff), "owner@example.test", "PROVIDER", 204);
         String high = json(post(create), "staff@example.test", "STAFF",
                 Map.of("priority", "HIGH", "summary", "Please review", "details", "Synthetic context",
-                        "createdBy", "admin@example.test"), 201).get("id").asText();
+                        "createdBy", "admin@example.test"), 201).get("id").asString();
         read(queue + "?size=1", "owner@example.test", "PROVIDER", 200)
                 .andExpect(jsonPath("$.totalElements").value(2))
                 .andExpect(jsonPath("$.content[0].id").value(high))
@@ -338,7 +338,7 @@ class ClinicalAccessIntegrationTest {
         String base = "/api/v1/dashboard/providers/" + other.getId();
         String create = base + "/patients/" + patient + "/review-items";
         String item = json(post(create), "other@example.test", "PROVIDER",
-                Map.of("priority", "HIGH", "summary", "Other doctor review"), 201).get("id").asText();
+                Map.of("priority", "HIGH", "summary", "Other doctor review"), 201).get("id").asString();
         seedAppointment(patient, other, Instant.now().plusSeconds(5 * 86400));
         read(base, "staff@example.test", "STAFF", 200).andExpect(jsonPath("$.upcoming.length()").value(0));
         read(base + "/review-items", "staff@example.test", "STAFF", 200).andExpect(jsonPath("$.totalElements").value(0));
@@ -365,7 +365,7 @@ class ClinicalAccessIntegrationTest {
         }
         String target = json(post("/api/v1/patients"), "owner@example.test", "PROVIDER",
                 Map.of("givenName", "Target", "familyName", "Zulu", "dateOfBirth", "1990-01-01",
-                        "nationalId", "123456789012", "phoneNumber", "0911234567"), 201).get("id").asText();
+                        "nationalId", "123456789012", "phoneNumber", "0911234567"), 201).get("id").asString();
         json(post("/api/v1/patients"), "other@example.test", "PROVIDER",
                 Map.of("givenName", "Target", "familyName", "Zulu", "dateOfBirth", "1990-01-01"), 201);
         read("/api/v1/patients?size=10", "owner@example.test", "PROVIDER", 200)

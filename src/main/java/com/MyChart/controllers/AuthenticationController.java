@@ -53,7 +53,9 @@ public class AuthenticationController {
     public SessionResponse me(Authentication authentication) {
         return new SessionResponse(
                 authentication.getName(),
-                authentication.getAuthorities().stream().map(GrantedAuthority::getAuthority).toList(),
+                // Roles only: Spring Security 7 also records how the user proved who they are (FACTOR_PASSWORD, ...).
+                authentication.getAuthorities().stream().map(GrantedAuthority::getAuthority)
+                        .filter(authority -> authority.startsWith("ROLE_")).toList(),
                 testLab.getIfAvailable() != null && authentication.getAuthorities().stream()
                         .anyMatch(role -> role.getAuthority().equals("ROLE_PLATFORM_ADMIN")));
     }

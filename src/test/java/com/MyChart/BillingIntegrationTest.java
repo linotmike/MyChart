@@ -6,12 +6,12 @@ import com.MyChart.models.Provider;
 import com.MyChart.repositories.AccountRepository;
 import com.MyChart.repositories.ProviderRepository;
 import com.MyChart.utils.PasswordHasher;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -58,16 +58,16 @@ class BillingIntegrationTest {
         var facility = mapper.readTree(call(post("/api/v1/admin/facilities"), "admin@example.test", "PLATFORM_ADMIN",
                 Map.of("name", "Synthetic Institution", "type", "CLINIC", "ownership", "PRIVATE", "region", "Addis Ababa", "city", "Addis Ababa"))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
-        String institution = facility.get("organizationId").asText();
+        String institution = facility.get("organizationId").asString();
         Map<String, Object> invoice = Map.of("description", "Institution invoice", "serviceDate", LocalDate.now().toString(),
-                "dueDate", LocalDate.now().toString(), "amountEtb", "100", "facilityId", facility.get("id").asText());
+                "dueDate", LocalDate.now().toString(), "amountEtb", "100", "facilityId", facility.get("id").asString());
         call(post(base), OWNER, "PROVIDER", invoice).andExpect(status().isForbidden());
         String member = json(call(post("/api/v1/organizations/" + institution + "/members"), "admin@example.test", "PLATFORM_ADMIN",
                 Map.of("email", OWNER, "role", "BILLING")).andExpect(status().isCreated()), "id");
         String bill = json(call(post(base), OWNER, "PROVIDER", invoice).andExpect(status().isCreated()), "id");
         String txRef = json(call(post(base + "/" + bill + "/payments"), PATIENT, "PATIENT", null)
                 .andExpect(status().isCreated()), "txRef");
-        call(put("/api/v1/admin/facilities/" + facility.get("id").asText() + "/capabilities"), "admin@example.test", "PLATFORM_ADMIN",
+        call(put("/api/v1/admin/facilities/" + facility.get("id").asString() + "/capabilities"), "admin@example.test", "PLATFORM_ADMIN",
                 Map.of("clinical", "NATIVE", "scheduling", "NATIVE", "refills", "NATIVE", "billing", "DISABLED"))
                 .andExpect(status().isOk());
         call(post(base), OWNER, "PROVIDER", invoice).andExpect(status().isBadRequest());
@@ -281,11 +281,11 @@ class BillingIntegrationTest {
     }
 
     private String json(ResultActions result, String field) throws Exception {
-        return mapper.readTree(result.andReturn().getResponse().getContentAsString()).get(field).asText();
+        return mapper.readTree(result.andReturn().getResponse().getContentAsString()).get(field).asString();
     }
 
     private String json(ResultActions result, String field, String inner) throws Exception {
-        return mapper.readTree(result.andReturn().getResponse().getContentAsString()).get(field).get(inner).asText();
+        return mapper.readTree(result.andReturn().getResponse().getContentAsString()).get(field).get(inner).asString();
     }
 
     private void provider(String email, String displayName) {

@@ -51,6 +51,21 @@ test.describe('QA: API and permissions', () => {
     expect(me.roles).toContain('ROLE_PLATFORM_ADMIN');
   });
 
+  test('A2b signing in replaces the session cookie (session fixation) and /auth/me lists roles only', async () => {
+    const anon = await Session.anonymous();
+    const cookie = async () => (await anon.ctx.storageState()).cookies.find((c) => c.name === 'JSESSIONID')?.value;
+    const headers = await anon.csrf();
+    const before = await cookie();
+    expect(before, 'the CSRF request starts a session').toBeTruthy();
+    expect((await anon.ctx.post('/api/v1/auth/login', { form: { email: ADMIN.email, password: ADMIN.password }, headers })).status()).toBe(204);
+    const after = await cookie();
+    expect(after).toBeTruthy();
+    expect(after, 'a new session id after sign-in').not.toBe(before);
+    const me = await anon.json<{ roles: string[] }>(anon.get('/api/v1/auth/me'));
+    expect(me.roles).toEqual(['ROLE_PLATFORM_ADMIN']);
+    await anon.dispose();
+  });
+
   test('A3 state-changing requests without a CSRF token are refused', async () => {
     const admin = need(s.admin, 'admin');
     expect(await status(admin.send('POST', '/api/v1/admin/facilities', { name: 'x' }, false))).toBe(403);

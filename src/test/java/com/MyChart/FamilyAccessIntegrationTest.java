@@ -6,12 +6,12 @@ import com.MyChart.models.Provider;
 import com.MyChart.repositories.AccountRepository;
 import com.MyChart.repositories.ProviderRepository;
 import com.MyChart.utils.PasswordHasher;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -177,7 +177,7 @@ class FamilyAccessIntegrationTest {
     private String json(ResultActions result, Object... path) throws Exception {
         var node = mapper.readTree(result.andReturn().getResponse().getContentAsString());
         for (Object step : path) node = step instanceof Integer index ? node.get(index) : node.get((String) step);
-        return node.asText();
+        return node.asString();
     }
 
     private String provider(String email, String displayName) {

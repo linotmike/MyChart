@@ -4,12 +4,12 @@ import com.MyChart.models.Account;
 import com.MyChart.models.AccountRole;
 import com.MyChart.repositories.AccountRepository;
 import com.MyChart.utils.PasswordHasher;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mail.javamail.JavaMailSender;
@@ -95,7 +95,7 @@ class AuditHardeningIntegrationTest {
         String body = mvc.perform(post("/api/v1/admin/organizations").with(user("admin@example.test").roles("PLATFORM_ADMIN")).with(csrf())
                         .contentType("application/json").content("{\"name\":\"Synthetic Health Group\",\"kind\":\"HEALTH_SYSTEM\"}"))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
-        String id = mapper.readTree(body).get("id").asText();
+        String id = mapper.readTree(body).get("id").asString();
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM access_events WHERE action = 'ORGANIZATION_CREATE' "
                 + "AND outcome = 'ALLOWED' AND actor_email = 'admin@example.test' AND resource_id = ?", Integer.class,
                 java.util.UUID.fromString(id)));
@@ -121,7 +121,7 @@ class AuditHardeningIntegrationTest {
                         .param("action", "SIGN_IN").param("outcome", "DENIED").param("actor", "Patient@Example.test"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
         assertEquals(1, page.path("totalElements").asInt());
-        assertEquals("patient@example.test", page.path("content").get(0).path("actorEmail").asText());
+        assertEquals("patient@example.test", page.path("content").get(0).path("actorEmail").asString());
         assertTrue(page.path("content").get(0).has("clientIp"));
 
         String csv = mvc.perform(get("/api/v1/admin/audit/export").with(admin).param("action", "SIGN_IN"))

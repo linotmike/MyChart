@@ -2,8 +2,8 @@ package com.MyChart.payments;
 
 import com.MyChart.payments.PaymentGateway.CheckoutRequest;
 import com.MyChart.payments.PaymentGateway.Outcome;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -55,11 +55,11 @@ class ChapaGatewayTest {
         assertFalse(checkout.sandbox());
         assertEquals("Bearer CHASECK_TEST-synthetic", lastAuth.get());
         JsonNode body = lastBody.get();
-        assertEquals("1450.00", body.path("amount").asText());
-        assertEquals("ETB", body.path("currency").asText());
-        assertEquals("MC-ABCDEFGHJKLMNPQRSTUV", body.path("tx_ref").asText());
-        assertEquals("0911234567", body.path("phone_number").asText());
-        assertTrue(body.path("customization").path("title").asText().length() <= 16);
+        assertEquals("1450.00", body.path("amount").asString());
+        assertEquals("ETB", body.path("currency").asString());
+        assertEquals("MC-ABCDEFGHJKLMNPQRSTUV", body.path("tx_ref").asString());
+        assertEquals("0911234567", body.path("phone_number").asString());
+        assertTrue(body.path("customization").path("title").asString().length() <= 16);
     }
 
     @Test

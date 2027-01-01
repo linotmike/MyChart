@@ -1,6 +1,6 @@
 package com.MyChart.sms;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
@@ -43,10 +43,10 @@ public class AfroMessageGateway implements SmsGateway {
         try {
             JsonNode response = client.post().uri("/api/send").contentType(MediaType.APPLICATION_JSON).body(body)
                     .retrieve().body(JsonNode.class);
-            if (response == null || !"success".equalsIgnoreCase(response.path("acknowledge").asText())) {
+            if (response == null || !"success".equalsIgnoreCase(com.MyChart.utils.JsonText.of(response.path("acknowledge"), ""))) {
                 throw new SmsException("AfroMessage refused the message");
             }
-            return response.path("response").path("message_id").asText("");
+            return com.MyChart.utils.JsonText.of(response.path("response").path("message_id"), "");
         } catch (RestClientException failure) {
             throw new SmsException("AfroMessage could not be reached", failure);
         }

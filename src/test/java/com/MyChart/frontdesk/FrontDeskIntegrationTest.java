@@ -6,13 +6,13 @@ import com.MyChart.models.Provider;
 import com.MyChart.repositories.AccountRepository;
 import com.MyChart.repositories.ProviderRepository;
 import com.MyChart.utils.PasswordHasher;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -83,9 +83,9 @@ class FrontDeskIntegrationTest {
         doctorId = providers.saveAndFlush(provider).getId().toString();
 
         JsonNode hospitalA = createFacility("Synthetic General " + run);
-        facilityA = hospitalA.get("id").asText();
-        orgA = hospitalA.get("organizationId").asText();
-        orgB = createFacility("Synthetic Other " + run).get("organizationId").asText();
+        facilityA = hospitalA.get("id").asString();
+        orgA = hospitalA.get("organizationId").asString();
+        orgB = createFacility("Synthetic Other " + run).get("organizationId").asString();
         mvc.perform(put("/api/v1/admin/facilities/" + facilityA + "/providers/" + doctorId).with(admin).with(csrf()))
                 .andExpect(status().is2xxSuccessful());
         addMember(orgA, "desk-" + run, "FRONT_DESK");
@@ -102,7 +102,7 @@ class FrontDeskIntegrationTest {
         // Registered without a doctor yet, as at a card room.
         String patient = postJson("/api/v1/front-desk/" + orgA + "/patients", desk, Map.of("givenName", "Almaz",
                 "familyName", "Desk" + run, "dateOfBirth", "1988-04-02", "phoneNumber", "0911" + digits(6),
-                "hospitalNumber", "H-" + run), 201).get("id").asText();
+                "hospitalNumber", "H-" + run), 201).get("id").asString();
         mvc.perform(json(post("/api/v1/front-desk/" + orgA + "/patients"), Map.of("givenName", "Other", "familyName", "Person",
                 "dateOfBirth", "1990-01-01", "hospitalNumber", "h-" + run)).with(desk)).andExpect(status().isConflict());
         mvc.perform(get("/api/v1/front-desk/" + orgA + "/patients").param("q", "H-" + run).with(desk))
@@ -127,7 +127,7 @@ class FrontDeskIntegrationTest {
         JsonNode slots = read(mvc.perform(get("/api/v1/providers/" + doctorId + "/available-slots").param("date", day.toString())
                 .with(desk)).andExpect(status().isOk()));
         String appointment = postJson("/api/v1/patients/" + patient + "/appointments", desk,
-                Map.of("providerId", doctorId, "startsAt", slots.get(0).get("startsAt").asText()), 201).get("id").asText();
+                Map.of("providerId", doctorId, "startsAt", slots.get(0).get("startsAt").asString()), 201).get("id").asString();
         mvc.perform(get("/api/v1/front-desk/" + orgA + "/schedule").param("date", day.toString()).with(desk))
                 .andExpect(jsonPath("$", hasSize(1))).andExpect(jsonPath("$[0].id").value(appointment))
                 .andExpect(jsonPath("$[0].hospitalNumber").value("H-" + run));
@@ -140,14 +140,14 @@ class FrontDeskIntegrationTest {
                 .andExpect(jsonPath("$[0].id").value(facilityA));
         String bill = postJson("/api/v1/patients/" + patient + "/bills", desk, Map.of("description", "Card and consultation",
                 "serviceDate", LocalDate.now(ADDIS).toString(), "dueDate", LocalDate.now(ADDIS).toString(),
-                "amountEtb", "350.00", "facilityId", facilityA), 201).get("id").asText();
+                "amountEtb", "350.00", "facilityId", facilityA), 201).get("id").asString();
         String counter = "/api/v1/patients/" + patient + "/bills/" + bill + "/counter-payments";
         mvc.perform(json(post(counter), Map.of("method", "CASH", "amountEtb", "300.00")).with(desk)).andExpect(status().isBadRequest());
         mvc.perform(json(post(counter), Map.of("method", "TELEBIRR", "amountEtb", "350.00")).with(desk)).andExpect(status().isBadRequest());
         mvc.perform(json(post(counter), Map.of("method", "CASH", "amountEtb", "350.00")).with(otherDesk)).andExpect(status().isForbidden());
         JsonNode paid = postJson(counter, desk, Map.of("method", "CASH", "amountEtb", "350.00"), 201);
-        assertTrue(paid.get("receipt").asText().matches("MC-\\d{4}-\\d{6}"));
-        assertEquals("PAID", paid.get("bill").get("status").asText());
+        assertTrue(paid.get("receipt").asString().matches("MC-\\d{4}-\\d{6}"));
+        assertEquals("PAID", paid.get("bill").get("status").asString());
         mvc.perform(json(post(counter), Map.of("method", "CASH", "amountEtb", "350.00")).with(desk)).andExpect(status().isConflict());
         mvc.perform(get("/api/v1/front-desk/" + orgA + "/day-summary").param("date", LocalDate.now(ADDIS).toString()).with(desk))
                 .andExpect(jsonPath("$.totalEtb").value(350.00))
@@ -168,7 +168,7 @@ class FrontDeskIntegrationTest {
     void anotherHospitalLinksAnExistingPatientOnlyWithTheirFaydaNumberAndBirthDate() throws Exception {
         String fayda = "9" + digits(11);
         String patient = postJson("/api/v1/front-desk/" + orgA + "/patients", desk, Map.of("givenName", "Kebede",
-                "familyName", "Link" + run, "dateOfBirth", "1975-09-11", "nationalId", fayda), 201).get("id").asText();
+                "familyName", "Link" + run, "dateOfBirth", "1975-09-11", "nationalId", fayda), 201).get("id").asString();
         mvc.perform(json(post("/api/v1/front-desk/" + orgB + "/patients"), Map.of("givenName", "Kebede", "familyName", "Again",
                 "dateOfBirth", "1975-09-11", "nationalId", fayda)).with(otherDesk)).andExpect(status().isConflict());
         mvc.perform(json(post("/api/v1/front-desk/" + orgB + "/patients/link"), Map.of("nationalId", fayda,

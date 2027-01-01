@@ -6,12 +6,12 @@ import com.MyChart.repositories.FacilityRepository;
 import com.MyChart.repositories.ProviderFacilityAffiliationRepository;
 import com.MyChart.repositories.ProviderRepository;
 import com.MyChart.utils.PasswordHasher;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mail.javamail.JavaMailSender;
@@ -141,15 +141,15 @@ class FhirImportIntegrationTest {
                 .replace("\"v2\"", "\"v1\"").replace("2026-12-22T08:00:00Z", "2026-12-21T08:00:00Z")
                 .replace("\"value\":212", "\"value\":77");
         JsonNode response = json(fhir(key, stale).andExpect(status().isOk()));
-        assertEquals("409 Conflict", response.at("/entry/0/response/status").asText());
-        assertEquals("409 Conflict", response.at("/entry/1/response/status").asText());
+        assertEquals("409 Conflict", response.at("/entry/0/response/status").asString());
+        assertEquals("409 Conflict", response.at("/entry/1/response/status").asString());
         assertEquals("212", jdbc.queryForObject("SELECT result_value FROM lab_result_components WHERE name = 'Total cholesterol'", String.class));
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM integration_imports WHERE status = 'PARTIAL' AND rejected_count = 2", Integer.class));
         String invalidDependency = initial.replace("\"type\":\"transaction\"", "\"type\":\"batch\"")
                 .replace("\"id\":\"obs-1\"", "\"id\":\"\"").replace("\"value\":212", "\"value\":77");
         JsonNode invalidResponse = json(fhir(key, invalidDependency).andExpect(status().isOk()));
-        assertEquals("400 Bad Request", invalidResponse.at("/entry/0/response/status").asText());
-        assertEquals("400 Bad Request", invalidResponse.at("/entry/1/response/status").asText());
+        assertEquals("400 Bad Request", invalidResponse.at("/entry/0/response/status").asString());
+        assertEquals("400 Bad Request", invalidResponse.at("/entry/1/response/status").asString());
         assertEquals("212", jdbc.queryForObject("SELECT result_value FROM lab_result_components WHERE name = 'Total cholesterol'", String.class));
     }
 
@@ -271,15 +271,15 @@ class FhirImportIntegrationTest {
         JsonNode timeline = mapper.readTree(mvc.perform(get("/api/v1/patients/" + patient + "/timeline").with(DOCTOR_USER))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
         java.util.Set<String> kinds = new java.util.HashSet<>();
-        timeline.path("entries").forEach(e -> kinds.add(e.path("kind").asText()));
-        timeline.path("upcoming").forEach(e -> kinds.add(e.path("kind").asText()));
+        timeline.path("entries").forEach(e -> kinds.add(e.path("kind").asString()));
+        timeline.path("upcoming").forEach(e -> kinds.add(e.path("kind").asString()));
         assertEquals(java.util.Set.of("HEALTH_ISSUE", "ALLERGY", "MEDICATION", "RESULT", "VISIT", "APPOINTMENT"), kinds);
 
         // Imported entries name the facility; the native one has no source.
         long imported = 0, native_ = 0;
         for (JsonNode e : timeline.path("entries")) {
             if (e.path("source").isNull()) native_++;
-            else { assertEquals("St. Synthetic Hospital", e.path("source").asText()); imported++; }
+            else { assertEquals("St. Synthetic Hospital", e.path("source").asString()); imported++; }
         }
         assertEquals(1, native_);
         assertTrue(imported >= 4);
@@ -288,14 +288,14 @@ class FhirImportIntegrationTest {
         java.time.Instant previous = java.time.Instant.MAX;
         for (JsonNode e : timeline.path("entries")) {
             if (e.path("at").isNull()) { previous = java.time.Instant.MIN; continue; }
-            java.time.Instant at = java.time.Instant.parse(e.path("at").asText());
+            java.time.Instant at = java.time.Instant.parse(e.path("at").asString());
             assertTrue(!at.isAfter(previous), "entries must be newest first");
             previous = at;
         }
 
         // The facility is listed with when it last sent records.
         assertEquals(1, timeline.path("sources").size());
-        assertEquals("St. Synthetic Hospital", timeline.path("sources").get(0).path("name").asText());
+        assertEquals("St. Synthetic Hospital", timeline.path("sources").get(0).path("name").asString());
         assertTrue(timeline.path("sources").get(0).path("connected").asBoolean());
         assertTrue(timeline.path("sources").get(0).hasNonNull("lastReceivedAt"));
 
@@ -315,8 +315,8 @@ class FhirImportIntegrationTest {
     private String versionedBundle(String status, String version, String updated) throws Exception {
         var json = mapper.readTree(bundle("transaction", status));
         for (JsonNode entry : json.path("entry")) {
-            if ("Condition".equals(entry.path("resource").path("resourceType").asText())) {
-                ((com.fasterxml.jackson.databind.node.ObjectNode) entry.get("resource")).putObject("meta")
+            if ("Condition".equals(entry.path("resource").path("resourceType").asString())) {
+                ((tools.jackson.databind.node.ObjectNode) entry.get("resource")).putObject("meta")
                         .put("versionId", version).put("lastUpdated", updated);
             }
         }
@@ -326,9 +326,9 @@ class FhirImportIntegrationTest {
     @Test
     void aTransactionBundleBuildsTheChartAndResendingUpdatesItInPlace() throws Exception {
         JsonNode response = json(fhir(key, bundle("transaction", "active")).andExpect(status().isOk()));
-        assertEquals("transaction-response", response.get("type").asText());
+        assertEquals("transaction-response", response.get("type").asString());
         for (JsonNode entry : response.get("entry")) {
-            assertTrue(entry.at("/response/status").asText().matches("20[01] .*"), entry.toString());
+            assertTrue(entry.at("/response/status").asString().matches("20[01] .*"), entry.toString());
         }
         UUID patient = jdbc.queryForObject("SELECT id FROM patients", UUID.class);
         assertEquals(1, count("patients"));
@@ -390,8 +390,8 @@ class FhirImportIntegrationTest {
         assertEquals(0, count("patients"));
 
         JsonNode batch = json(fhir(key, orphan.formatted("batch")).andExpect(status().isOk()));
-        assertEquals("201 Created", batch.at("/entry/0/response/status").asText());
-        assertEquals("400 Bad Request", batch.at("/entry/1/response/status").asText());
+        assertEquals("201 Created", batch.at("/entry/0/response/status").asString());
+        assertEquals("400 Bad Request", batch.at("/entry/1/response/status").asString());
         assertEquals(1, count("patients"));
         assertEquals(0, count("conditions"));
     }
@@ -442,14 +442,14 @@ class FhirImportIntegrationTest {
         assertEquals(1, count("patient_identity_matches"));
         mvc.perform(get("/api/v1/admin/identity-matches").with(DOCTOR_USER)).andExpect(status().isForbidden());
         JsonNode match = json(mvc.perform(get("/api/v1/admin/identity-matches").with(ADMIN)).andExpect(status().isOk())).get(0);
-        assertTrue(match.get("reason").asText().contains("Fayda"));
+        assertTrue(match.get("reason").asString().contains("Fayda"));
         assertTrue(match.get("faydaMatches").asBoolean());
-        assertEquals("Synthetic Family Clinic", match.at("/newer/registeredAt/0").asText());
-        assertEquals("St. Synthetic Hospital", match.at("/existing/registeredAt/0").asText());
+        assertEquals("Synthetic Family Clinic", match.at("/newer/registeredAt/0").asString());
+        assertEquals("St. Synthetic Hospital", match.at("/existing/registeredAt/0").asString());
         assertEquals(1, match.at("/newer/entries/allergies").asInt());
-        String id = match.get("id").asText();
-        UUID hospitalPatient = UUID.fromString(match.at("/existing/id").asText());
-        UUID clinicPatient = UUID.fromString(match.at("/newer/id").asText());
+        String id = match.get("id").asString();
+        UUID hospitalPatient = UUID.fromString(match.at("/existing/id").asString());
+        UUID clinicPatient = UUID.fromString(match.at("/newer/id").asString());
         UUID reviewItem = UUID.randomUUID();
         UUID provider = jdbc.queryForObject("SELECT id FROM providers", UUID.class);
         UUID creator = accounts.findByEmail(DOCTOR).orElseThrow().getId();
@@ -497,7 +497,7 @@ class FhirImportIntegrationTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.recordSystem").value("EXTERNAL"));
         String issued = json(mvc.perform(post("/api/v1/admin/facilities/" + facility + "/integration-keys").with(ADMIN).with(csrf())
                 .contentType("application/json").content("{\"name\":\"Synthetic EMR\"}")).andExpect(status().isCreated()))
-                .get("key").asText();
+                .get("key").asString();
         assertTrue(issued.startsWith("mcfk_"));
         return issued;
     }

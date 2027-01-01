@@ -6,11 +6,11 @@ import com.MyChart.models.Provider;
 import com.MyChart.repositories.AccountRepository;
 import com.MyChart.repositories.ProviderRepository;
 import com.MyChart.utils.PasswordHasher;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.mail.javamail.JavaMailSender;
@@ -65,16 +65,16 @@ class ConsoleMoneyIntegrationTest {
 
         JsonNode hospital = postJson("/api/v1/admin/facilities", platform, Map.of("name", "Synthetic Money Hospital " + run, "type", "HOSPITAL",
                 "ownership", "PRIVATE", "region", "Addis Ababa", "city", "Addis Ababa"), 201);
-        String org = hospital.get("organizationId").asText();
-        String facility = hospital.get("id").asText();
+        String org = hospital.get("organizationId").asString();
+        String facility = hospital.get("id").asString();
         postJson("/api/v1/organizations/" + org + "/members", platform, Map.of("email", "admin-" + run + "@example.test", "role", "ADMIN"), 201);
         postJson("/api/v1/organizations/" + org + "/members", platform, Map.of("email", "desk-" + run + "@example.test", "role", "FRONT_DESK"), 201);
         postJson("/api/v1/organizations/" + org + "/doctors", admin, Map.of("email", "doctor-" + run + "@example.test", "facilityId", facility), 201);
 
         String patient = postJson("/api/v1/front-desk/" + org + "/patients", desk, Map.of("givenName", "=Abeba",
-                "familyName", "Money", "dateOfBirth", "1985-01-01", "hospitalNumber", "M-" + run), 201).get("id").asText();
+                "familyName", "Money", "dateOfBirth", "1985-01-01", "hospitalNumber", "M-" + run), 201).get("id").asString();
         postJson("/api/v1/front-desk/" + org + "/queue", desk, Map.of("patientId", patient, "facilityId", facility, "department", "GENERAL_OPD"), 201);
-        String entry = postJson("/api/v1/queue/facilities/" + facility + "/call-next", doctor, Map.of(), 200).get("id").asText();
+        String entry = postJson("/api/v1/queue/facilities/" + facility + "/call-next", doctor, Map.of(), 200).get("id").asString();
         postJson("/api/v1/queue/" + entry + "/done", doctor, Map.of(), 200);
         String today = LocalDate.now(ZoneId.of("Africa/Addis_Ababa")).toString();
         payBill(desk, patient, facility, today, "Consultation", "150.00", "CASH", "");
@@ -88,12 +88,12 @@ class ConsoleMoneyIntegrationTest {
         assertEquals(200.0, payments.get("cardEtb").asDouble());
         assertEquals(2, payments.get("count").asInt());
         assertEquals(2, payments.get("rows").size());
-        assertEquals("desk-" + run + "@example.test", payments.at("/byStaff/0/email").asText());
+        assertEquals("desk-" + run + "@example.test", payments.at("/byStaff/0/email").asString());
         assertEquals(2, payments.at("/byStaff/0/payments").asInt());
-        String deskAccount = payments.at("/byStaff/0/accountId").asText();
+        String deskAccount = payments.at("/byStaff/0/accountId").asString();
         JsonNode cashOnly = read(mvc.perform(get(base + "/payments" + range + "&method=CASH").with(admin)).andExpect(status().isOk()));
         assertEquals(1, cashOnly.get("rows").size());
-        assertEquals("CASH", cashOnly.at("/rows/0/method").asText());
+        assertEquals("CASH", cashOnly.at("/rows/0/method").asString());
         JsonNode byDesk = read(mvc.perform(get(base + "/payments" + range + "&staff=" + deskAccount).with(admin)).andExpect(status().isOk()));
         assertEquals(2, byDesk.get("rows").size());
 
@@ -111,7 +111,7 @@ class ConsoleMoneyIntegrationTest {
         assertEquals(1, report.at("/totals/newPatients").asInt());
         assertEquals(350.0, report.at("/totals/collectedEtb").asDouble());
         assertEquals(350.0, report.at("/totals/billedEtb").asDouble());
-        assertEquals("GENERAL_OPD", report.at("/departments/0/department").asText());
+        assertEquals("GENERAL_OPD", report.at("/departments/0/department").asString());
         String reportCsv = mvc.perform(get(base + "/report.csv" + range).with(admin)).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
         assertTrue(reportCsv.contains("\"General OPD\""));
@@ -147,7 +147,7 @@ class ConsoleMoneyIntegrationTest {
     private void payBill(RequestPostProcessor desk, String patient, String facility, String today, String what, String amount,
                          String method, String reference) throws Exception {
         String bill = postJson("/api/v1/patients/" + patient + "/bills", desk, Map.of("description", what, "serviceDate", today,
-                "dueDate", today, "amountEtb", amount, "facilityId", facility), 201).get("id").asText();
+                "dueDate", today, "amountEtb", amount, "facilityId", facility), 201).get("id").asString();
         postJson("/api/v1/patients/" + patient + "/bills/" + bill + "/counter-payments", desk,
                 Map.of("method", method, "amountEtb", amount, "reference", reference), 201);
     }

@@ -4,6 +4,10 @@ spring:
 
   profiles:
     active: local   # default profile; override with SPRING_PROFILES_ACTIVE
+  jackson:
+    # Jackson 3 (Spring Boot 4) with the defaults Spring Boot used for Jackson 2, so the JSON the web app and
+    # partners receive keeps the same shape (field order, enums, missing numbers and booleans in requests).
+    use-jackson2-defaults: true
   liquibase:
     enabled: true
     change-log: classpath:/db/changelog/db.changelog-master.yaml

@@ -5,12 +5,12 @@ import com.MyChart.models.AccountRole;
 import com.MyChart.models.Provider;
 import com.MyChart.repositories.AccountRepository;
 import com.MyChart.repositories.ProviderRepository;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -77,7 +77,7 @@ class OrganizationIntegrationTest {
     @Test
     void aNewFacilityGetsItsOwnOrganizationUnlessOneIsNamed() throws Exception {
         JsonNode hospital = createFacility("Synthetic General Hospital", "HOSPITAL", null);
-        String group = hospital.get("organizationId").asText();
+        String group = hospital.get("organizationId").asString();
         mvc.perform(get("/api/v1/admin/organizations").with(ADMIN))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[*].name", contains("Synthetic General Hospital")))
@@ -86,8 +86,8 @@ class OrganizationIntegrationTest {
 
         JsonNode branch = createFacility("Synthetic General Hospital, Bole Branch", "CLINIC", group);
         mvc.perform(get("/api/v1/organizations/" + group).with(ADMIN))
-                .andExpect(jsonPath("$.facilities[*].id", containsInAnyOrder(hospital.get("id").asText(),
-                        branch.get("id").asText())));
+                .andExpect(jsonPath("$.facilities[*].id", containsInAnyOrder(hospital.get("id").asString(),
+                        branch.get("id").asString())));
 
         Map<String, Object> unknown = facility("Lost Clinic", "CLINIC");
         unknown.put("organizationId", "00000000-0000-0000-0000-000000000000");
@@ -97,7 +97,7 @@ class OrganizationIntegrationTest {
     @Test
     void onlyPlatformAdminsCreateOrganizationsAndMoveFacilities() throws Exception {
         String org = createOrganization("Synthetic Health Group");
-        String facility = createFacility("Synthetic Clinic", "CLINIC", null).get("id").asText();
+        String facility = createFacility("Synthetic Clinic", "CLINIC", null).get("id").asString();
         addMember(org, "alem@example.test", "ADMIN", ADMIN);
 
         mvc.perform(json(post("/api/v1/admin/organizations"), Map.of("name", "Mine", "kind", "CLINIC")).with(ALEM))
@@ -117,7 +117,7 @@ class OrganizationIntegrationTest {
     void anAdministratorCannotReachAnotherOrganization() throws Exception {
         String a = createOrganization("Synthetic Group A");
         String b = createOrganization("Synthetic Group B");
-        String facilityB = createFacility("Synthetic Clinic B", "CLINIC", b).get("id").asText();
+        String facilityB = createFacility("Synthetic Clinic B", "CLINIC", b).get("id").asString();
         addMember(a, "alem@example.test", "ADMIN", ADMIN);
         String bethelInB = addMember(b, "bethel@example.test", "ADMIN", ADMIN);
 
@@ -147,7 +147,7 @@ class OrganizationIntegrationTest {
     @Test
     void administratorsManageTheirMembersAndKeepAtLeastOneAdministrator() throws Exception {
         String org = createOrganization("Synthetic Health Group");
-        String facility = createFacility("Synthetic Clinic", "CLINIC", org).get("id").asText();
+        String facility = createFacility("Synthetic Clinic", "CLINIC", org).get("id").asString();
         String alem = addMember(org, "alem@example.test", "ADMIN", ADMIN);
 
         mvc.perform(json(post("/api/v1/organizations/" + org + "/members"),
@@ -222,7 +222,7 @@ class OrganizationIntegrationTest {
                         .with(ADMIN))
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
-        return mapper.readTree(body).get("id").asText();
+        return mapper.readTree(body).get("id").asString();
     }
 
     private JsonNode createFacility(String name, String type, String organizationId) throws Exception {
@@ -239,7 +239,7 @@ class OrganizationIntegrationTest {
                         Map.of("email", email, "role", role)).with(as))
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
-        return mapper.readTree(body).get("id").asText();
+        return mapper.readTree(body).get("id").asString();
     }
 
     private static Map<String, Object> facility(String name, String type) {

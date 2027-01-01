@@ -7,11 +7,11 @@ import com.MyChart.sms.SmsGateway;
 import com.MyChart.repositories.AccountRepository;
 import com.MyChart.repositories.ProviderRepository;
 import com.MyChart.utils.PasswordHasher;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.mockito.ArgumentCaptor;
@@ -74,7 +74,7 @@ class PatientInvitationIntegrationTest {
 
         JsonNode hospital = postJson("/api/v1/admin/facilities", platform, Map.of("name", "Invite Hospital " + run, "type", "HOSPITAL",
                 "ownership", "PRIVATE", "region", "Addis Ababa", "city", "Addis Ababa"), 201);
-        String org = hospital.get("organizationId").asText();
+        String org = hospital.get("organizationId").asString();
         postJson("/api/v1/organizations/" + org + "/members", platform, Map.of("email", "desk-" + run + "@example.test", "role", "FRONT_DESK"), 201);
         String deskBase = "/api/v1/front-desk/" + org;
 
@@ -84,19 +84,19 @@ class PatientInvitationIntegrationTest {
             postJson(deskBase + "/patients", desk, Map.of("givenName", "Bad", "familyName", "Date", "dateOfBirth", bad), 400);
         }
         String patient = postJson(deskBase + "/patients", desk, Map.of("givenName", "Hiwot", "familyName", "Invite" + run,
-                "dateOfBirth", "1990-02-02", "phoneNumber", "0911" + (100000 + new java.util.Random().nextInt(899999))), 201).get("id").asText();
+                "dateOfBirth", "1990-02-02", "phoneNumber", "0911" + (100000 + new java.util.Random().nextInt(899999))), 201).get("id").asString();
 
         // By text: the link goes straight to the SMS provider.
         JsonNode sent = postJson(deskBase + "/patients/" + patient + "/invitation", desk, Map.of("channel", "SMS"), 201);
-        assertTrue(sent.get("sentTo").asText().startsWith("phone ending "));
+        assertTrue(sent.get("sentTo").asString().startsWith("phone ending "));
         ArgumentCaptor<String> text = ArgumentCaptor.forClass(String.class);
         verify(sms).send(anyString(), text.capture());
         String smsToken = token(text.getValue());
-        assertEquals("SMS", read(mvc.perform(get(deskBase + "/patients/" + patient).with(desk))).at("/invitation/channel").asText());
+        assertEquals("SMS", read(mvc.perform(get(deskBase + "/patients/" + patient).with(desk))).at("/invitation/channel").asString());
 
         JsonNode preview = anonymous("/api/v1/patient-invitations/preview", Map.of("token", smsToken), 200);
-        assertEquals("Invite Hospital " + run, preview.get("hospital").asText());
-        assertEquals("Hiwot", preview.get("firstName").asText());
+        assertEquals("Invite Hospital " + run, preview.get("hospital").asString());
+        assertEquals("Hiwot", preview.get("firstName").asString());
         assertFalse(preview.get("emailFixed").asBoolean());
 
         // Five wrong dates of birth end the invitation.
@@ -128,7 +128,7 @@ class PatientInvitationIntegrationTest {
 
         // Only the hospital's front desk invites.
         String other = postJson(deskBase + "/patients", desk, Map.of("givenName", "Other", "familyName", "Invite" + run,
-                "dateOfBirth", "1980-01-01"), 201).get("id").asText();
+                "dateOfBirth", "1980-01-01"), 201).get("id").asString();
         postJson(deskBase + "/patients/" + other + "/invitation", doctor, Map.of("channel", "EMAIL", "email", "x-" + run + "@example.test"), 403);
         postJson(deskBase + "/patients/" + other + "/invitation", desk, Map.of("channel", "SMS"), 400);
     }

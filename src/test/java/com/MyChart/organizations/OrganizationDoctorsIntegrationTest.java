@@ -6,11 +6,11 @@ import com.MyChart.models.Provider;
 import com.MyChart.repositories.AccountRepository;
 import com.MyChart.repositories.ProviderRepository;
 import com.MyChart.utils.PasswordHasher;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.mockito.ArgumentCaptor;
@@ -73,18 +73,18 @@ class OrganizationDoctorsIntegrationTest {
 
         JsonNode hospital = postJson("/api/v1/admin/facilities", platform, Map.of("name", "Synthetic Hospital " + run, "type", "HOSPITAL",
                 "ownership", "PRIVATE", "region", "Addis Ababa", "city", "Addis Ababa"), 201);
-        String org = hospital.get("organizationId").asText();
-        String facility = hospital.get("id").asText();
+        String org = hospital.get("organizationId").asString();
+        String facility = hospital.get("id").asString();
         JsonNode other = postJson("/api/v1/admin/facilities", platform, Map.of("name", "Synthetic Other " + run, "type", "CLINIC",
                 "ownership", "PRIVATE", "region", "Addis Ababa", "city", "Addis Ababa"), 201);
         postJson("/api/v1/organizations/" + org + "/members", platform, Map.of("email", "hospital-admin-" + run + "@example.test", "role", "ADMIN"), 201);
-        postJson("/api/v1/organizations/" + other.get("organizationId").asText() + "/members", platform,
+        postJson("/api/v1/organizations/" + other.get("organizationId").asString() + "/members", platform,
                 Map.of("email", "other-admin-" + run + "@example.test", "role", "ADMIN"), 201);
 
         String doctors = "/api/v1/organizations/" + org + "/doctors";
         mvc.perform(json(post(doctors), Map.of("email", "patient-" + run + "@example.test", "facilityId", facility)).with(hospitalAdmin))
                 .andExpect(status().isNotFound());
-        mvc.perform(json(post(doctors), Map.of("email", "doctor-" + run + "@example.test", "facilityId", other.get("id").asText()))
+        mvc.perform(json(post(doctors), Map.of("email", "doctor-" + run + "@example.test", "facilityId", other.get("id").asString()))
                 .with(hospitalAdmin)).andExpect(status().isNotFound());
         mvc.perform(json(post(doctors), Map.of("email", "doctor-" + run + "@example.test", "facilityId", facility)).with(otherAdmin))
                 .andExpect(status().isForbidden());
@@ -109,8 +109,8 @@ class OrganizationDoctorsIntegrationTest {
         account("nurse-" + run, AccountRole.STAFF, "STAFF");
         JsonNode hospital = postJson("/api/v1/admin/facilities", platform, Map.of("name", "Synthetic Hospital 2 " + run, "type", "HOSPITAL",
                 "ownership", "PRIVATE", "region", "Addis Ababa", "city", "Addis Ababa"), 201);
-        String org = hospital.get("organizationId").asText();
-        String facility = hospital.get("id").asText();
+        String org = hospital.get("organizationId").asString();
+        String facility = hospital.get("id").asString();
         postJson("/api/v1/organizations/" + org + "/members", platform, Map.of("email", "hospital2-admin-" + run + "@example.test", "role", "ADMIN"), 201);
         String invite = "/api/v1/organizations/" + org + "/doctor-invitations";
 

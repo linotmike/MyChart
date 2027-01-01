@@ -1,7 +1,7 @@
 package com.MyChart;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.MyChart.models.Account;
 import com.MyChart.models.AccountRole;
 import com.MyChart.models.Provider;
@@ -10,7 +10,7 @@ import com.MyChart.repositories.ProviderRepository;
 import com.MyChart.utils.PasswordHasher;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
@@ -58,7 +58,7 @@ class AppointmentFlowIntegrationTest {
         JsonNode patient = postJson("/api/v1/patients", """
                 {"givenName":"Synthetic","familyName":"Patient","dateOfBirth":"1990-01-15"}
                 """);
-        String patientId = patient.get("id").asText();
+        String patientId = patient.get("id").asString();
         String providerId = provider.getId().toString();
         LocalDate date = LocalDate.now(ZoneId.of("Africa/Addis_Ababa")).plusDays(2);
 
@@ -75,7 +75,7 @@ class AppointmentFlowIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(2))
                 .andReturn().getResponse().getContentAsString();
-        String startsAt = objectMapper.readTree(availableSlots).get(0).get("startsAt").asText();
+        String startsAt = objectMapper.readTree(availableSlots).get(0).get("startsAt").asString();
         String booking = """
                 {"providerId":"%s","startsAt":"%s"}
                 """.formatted(providerId, startsAt);
@@ -87,7 +87,7 @@ class AppointmentFlowIntegrationTest {
                         .content(booking))
                 .andExpect(status().isConflict());
         mockMvc.perform(post("/api/v1/patients/{patientId}/appointments/{appointmentId}/cancel",
-                        patientId, appointment.get("id").asText()).with(csrf()))
+                        patientId, appointment.get("id").asString()).with(csrf()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("CANCELLED"));
         mockMvc.perform(get("/api/v1/providers/{providerId}/available-slots", providerId)

@@ -6,11 +6,11 @@ import com.MyChart.models.Provider;
 import com.MyChart.repositories.AccountRepository;
 import com.MyChart.repositories.ProviderRepository;
 import com.MyChart.utils.PasswordHasher;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.mail.javamail.JavaMailSender;
@@ -71,7 +71,7 @@ class RecordRequestIntegrationTest {
         postJson(base, abebe, Map.of("kind", "CORRECTION", "area", "Feelings", "details", "This is not a real area"), 400);
         postJson(base, abebe, Map.of("kind", "CORRECTION", "area", "Allergies", "details", "short"), 400);
         String correction = postJson(base, abebe, Map.of("kind", "CORRECTION", "area", "Allergies",
-                "details", "I am not allergic to peanuts; please remove it."), 201).get("id").asText();
+                "details", "I am not allergic to peanuts; please remove it."), 201).get("id").asString();
         postJson(base, almaz, Map.of("kind", "CORRECTION", "area", "Allergies", "details", "Not my record at all"), 403);
         assertEquals(1, read(mvc.perform(get("/api/v1/inbox/record-requests").with(doctor))).size());
         assertEquals(0, read(mvc.perform(get("/api/v1/inbox/record-requests").with(otherDoctor))).size());
@@ -82,17 +82,17 @@ class RecordRequestIntegrationTest {
         postJson(decide, doctor, Map.of("outcome", "DONE", "response", "Removed peanuts from your allergies."), 200);
         postJson(decide, doctor, Map.of("outcome", "DONE"), 409);
         JsonNode mine = read(mvc.perform(get(base).with(abebe)).andExpect(status().isOk()));
-        assertEquals("DONE", mine.at("/0/status").asText());
-        assertEquals("Dr. Rights " + run, mine.at("/0/answeredBy").asText());
+        assertEquals("DONE", mine.at("/0/status").asString());
+        assertEquals("Dr. Rights " + run, mine.at("/0/answeredBy").asString());
 
         // Without a primary doctor, MyChart's administrators answer; a patient can withdraw an open request.
         String almazBase = "/api/v1/patients/" + noDoctor + "/record-requests";
         String orphan = postJson(almazBase, almaz, Map.of("kind", "CORRECTION", "area", "Personal information",
-                "details", "My name is spelled Almaz, not Almas."), 201).get("id").asText();
+                "details", "My name is spelled Almaz, not Almas."), 201).get("id").asString();
         assertTrue(read(mvc.perform(get("/api/v1/admin/record-requests").with(admin))).toString().contains(orphan));
         postJson("/api/v1/record-requests/" + orphan + "/decision", doctor, Map.of("outcome", "DONE"), 403);
         String second = postJson(almazBase, almaz, Map.of("kind", "CORRECTION", "area", "Bills",
-                "details", "A bill appears twice on my account."), 201).get("id").asText();
+                "details", "A bill appears twice on my account."), 201).get("id").asString();
         mvc.perform(post(almazBase + "/" + second + "/withdraw").with(csrf()).with(almaz)).andExpect(status().isNoContent());
         mvc.perform(post(almazBase + "/" + second + "/withdraw").with(csrf()).with(almaz)).andExpect(status().isConflict());
 
@@ -101,7 +101,7 @@ class RecordRequestIntegrationTest {
         mvc.perform(post("/api/v1/patients/" + withDoctor + "/record-export").with(csrf()).with(almaz)).andExpect(status().isForbidden());
 
         // Closing the account: asked once, answered by MyChart; sign-in ends, the record stays.
-        String close = postJson(base, abebe, Map.of("kind", "CLOSE_ACCOUNT", "details", "I am moving abroad."), 201).get("id").asText();
+        String close = postJson(base, abebe, Map.of("kind", "CLOSE_ACCOUNT", "details", "I am moving abroad."), 201).get("id").asString();
         postJson(base, abebe, Map.of("kind", "CLOSE_ACCOUNT"), 409);
         postJson("/api/v1/record-requests/" + close + "/decision", doctor, Map.of("outcome", "DONE"), 403);
         postJson("/api/v1/record-requests/" + close + "/decision", admin, Map.of("outcome", "DONE"), 200);

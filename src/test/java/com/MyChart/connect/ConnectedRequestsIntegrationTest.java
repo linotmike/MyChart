@@ -6,12 +6,12 @@ import com.MyChart.repositories.FacilityRepository;
 import com.MyChart.repositories.ProviderFacilityAffiliationRepository;
 import com.MyChart.repositories.ProviderRepository;
 import com.MyChart.utils.PasswordHasher;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mail.javamail.JavaMailSender;
@@ -119,17 +119,17 @@ class ConnectedRequestsIntegrationTest {
 
         // The EMR collects them as FHIR Tasks, oldest first.
         JsonNode tasks = json(fhir(get("/fhir/r4/Task"), key, null).andExpect(status().isOk()));
-        assertEquals("searchset", tasks.get("type").asText());
+        assertEquals("searchset", tasks.get("type").asString());
         assertEquals(3, tasks.get("total").asInt());
         JsonNode refillTask = tasks.at("/entry/0/resource");
-        assertEquals("refill", refillTask.at("/code/coding/0/code").asText());
-        assertEquals("Patient/2001", refillTask.at("/for/reference").asText());
-        assertEquals("MedicationRequest/rx-9", refillTask.at("/focus/reference").asText());
-        assertEquals("appointment", tasks.at("/entry/1/resource/code/coding/0/code").asText());
-        assertEquals("Follow-up for diabetes, mornings please", tasks.at("/entry/1/resource/description").asText());
-        assertEquals("Appointment/apt-9", tasks.at("/entry/2/resource/focus/reference").asText());
+        assertEquals("refill", refillTask.at("/code/coding/0/code").asString());
+        assertEquals("Patient/2001", refillTask.at("/for/reference").asString());
+        assertEquals("MedicationRequest/rx-9", refillTask.at("/focus/reference").asString());
+        assertEquals("appointment", tasks.at("/entry/1/resource/code/coding/0/code").asString());
+        assertEquals("Follow-up for diabetes, mornings please", tasks.at("/entry/1/resource/description").asString());
+        assertEquals("Appointment/apt-9", tasks.at("/entry/2/resource/focus/reference").asString());
 
-        String refillTaskId = refillTask.get("id").asText();
+        String refillTaskId = refillTask.get("id").asString();
         fhir(put("/fhir/r4/Task/" + refillTaskId), key, "{\"resourceType\":\"Task\",\"status\":\"requested\"}").andExpect(status().isBadRequest());
         fhir(put("/fhir/r4/Task/" + refillTaskId), key,
                 "{\"resourceType\":\"Task\",\"status\":\"completed\",\"note\":[{\"text\":\"Ready at the hospital pharmacy\"}]}")
@@ -139,7 +139,7 @@ class ConnectedRequestsIntegrationTest {
         assertEquals(2, jdbc.queryForObject("SELECT refills_left FROM medications", Integer.class));
         assertEquals("Ready at the hospital pharmacy", jdbc.queryForObject("SELECT decision_note FROM refill_requests", String.class));
 
-        String visitTaskId = tasks.at("/entry/1/resource/id").asText();
+        String visitTaskId = tasks.at("/entry/1/resource/id").asString();
         fhir(put("/fhir/r4/Task/" + visitTaskId), key,
                 "{\"resourceType\":\"Task\",\"status\":\"rejected\",\"statusReason\":{\"text\":\"Please call to book\"}}").andExpect(status().isOk());
         mvc.perform(get(base + "/facility-requests").with(PATIENT_USER)).andExpect(status().isOk())
@@ -186,13 +186,13 @@ class ConnectedRequestsIntegrationTest {
     void anActivationCodeFromTheChartOrTheEmrLetsThePatientJoinOnce() throws Exception {
         // The hospital's EMR asks for a code to print; a newer code from the chart replaces it.
         JsonNode fromEmr = json(fhir(post("/fhir/r4/Patient/2001/$activation-code"), key, null).andExpect(status().isOk()));
-        assertEquals("Parameters", fromEmr.get("resourceType").asText());
-        String emrCode = fromEmr.at("/parameter/0/valueString").asText();
+        assertEquals("Parameters", fromEmr.get("resourceType").asString());
+        String emrCode = fromEmr.at("/parameter/0/valueString").asString();
         assertTrue(emrCode.matches("[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}"), emrCode);
         fhir(post("/fhir/r4/Patient/unknown/$activation-code"), key, null).andExpect(status().isNotFound());
 
         String code = json(mvc.perform(post("/api/v1/patients/" + patient + "/activation-code").with(DOCTOR_USER).with(csrf()))
-                .andExpect(status().isCreated())).get("code").asText();
+                .andExpect(status().isCreated())).get("code").asString();
         activate(emrCode, "1992-04-15", "liya@example.test").andExpect(status().isBadRequest());
         activate(code, "1992-04-16", "liya@example.test").andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("don't match")));
@@ -221,7 +221,7 @@ class ConnectedRequestsIntegrationTest {
         mvc.perform(put("/api/v1/admin/facilities/" + facility + "/connection").with(ADMIN).with(csrf()).contentType("application/json")
                 .content("{\"recordSystem\":\"EXTERNAL\",\"externalSystemName\":\"Synthetic EMR\"}")).andExpect(status().isOk());
         return json(mvc.perform(post("/api/v1/admin/facilities/" + facility + "/integration-keys").with(ADMIN).with(csrf())
-                .contentType("application/json").content("{\"name\":\"EMR\"}")).andExpect(status().isCreated())).get("key").asText();
+                .contentType("application/json").content("{\"name\":\"EMR\"}")).andExpect(status().isCreated())).get("key").asString();
     }
 
     private ResultActions fhir(MockHttpServletRequestBuilder request, String key, String body) throws Exception {

@@ -6,11 +6,11 @@ import com.MyChart.models.Provider;
 import com.MyChart.repositories.AccountRepository;
 import com.MyChart.repositories.ProviderRepository;
 import com.MyChart.utils.PasswordHasher;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.mail.javamail.JavaMailSender;
@@ -70,10 +70,10 @@ class HospitalSettingsIntegrationTest {
 
         JsonNode hospital = postJson("/api/v1/admin/facilities", platform, Map.of("name", "Bole Family Hospital " + run, "type", "HOSPITAL",
                 "ownership", "PRIVATE", "region", "Addis Ababa", "city", "Addis Ababa"), 201);
-        String org = hospital.get("organizationId").asText();
-        String facility = hospital.get("id").asText();
+        String org = hospital.get("organizationId").asString();
+        String facility = hospital.get("id").asString();
         String otherOrg = postJson("/api/v1/admin/facilities", platform, Map.of("name", "Other Clinic " + run, "type", "CLINIC",
-                "ownership", "PRIVATE", "region", "Addis Ababa", "city", "Addis Ababa"), 201).get("organizationId").asText();
+                "ownership", "PRIVATE", "region", "Addis Ababa", "city", "Addis Ababa"), 201).get("organizationId").asString();
         postJson("/api/v1/organizations/" + org + "/members", platform, Map.of("email", "admin-" + run + "@example.test", "role", "ADMIN"), 201);
         postJson("/api/v1/organizations/" + org + "/members", platform, Map.of("email", "desk-" + run + "@example.test", "role", "FRONT_DESK"), 201);
         postJson("/api/v1/organizations/" + otherOrg + "/members", platform, Map.of("email", "other-" + run + "@example.test", "role", "ADMIN"), 201);
@@ -83,8 +83,8 @@ class HospitalSettingsIntegrationTest {
         JsonNode defaults = read(mvc.perform(get(settings).with(admin)).andExpect(status().isOk()));
         assertEquals(10, defaults.get("departments").size());
         assertFalse(defaults.get("autoNumber").asBoolean());
-        assertTrue(defaults.get("numberPrefix").asText().startsWith("BFH"), defaults.get("numberPrefix").asText());
-        assertEquals("Bole Family Hospital " + run, defaults.at("/receipt/name").asText());
+        assertTrue(defaults.get("numberPrefix").asString().startsWith("BFH"), defaults.get("numberPrefix").asString());
+        assertEquals("Bole Family Hospital " + run, defaults.at("/receipt/name").asString());
         assertTrue(defaults.get("openingHours").isNull());
 
         List<Map<String, Object>> week = new ArrayList<>();
@@ -96,9 +96,9 @@ class HospitalSettingsIntegrationTest {
                 "receiptTin", "0012345678", "receiptFooter", "Thank you", "openingHours", week));
         JsonNode saved = read(mvc.perform(json(put(settings), update).with(admin)).andExpect(status().isOk()));
         assertEquals(2, saved.get("departments").size());
-        assertEquals("BFH-", saved.get("numberPrefix").asText());
-        assertEquals("BFH-000041", saved.get("nextHospitalNumber").asText());
-        assertEquals("08:00", saved.at("/openingHours/0/opens").asText());
+        assertEquals("BFH-", saved.get("numberPrefix").asString());
+        assertEquals("BFH-000041", saved.get("nextHospitalNumber").asString());
+        assertEquals("08:00", saved.at("/openingHours/0/opens").asString());
         assertFalse(saved.at("/openingHours/6/open").asBoolean());
 
         // Bad values are refused with a reason.
@@ -116,17 +116,17 @@ class HospitalSettingsIntegrationTest {
 
         // Automatic hospital numbers, skipping one already taken by hand.
         String deskBase = "/api/v1/front-desk/" + org;
-        assertEquals("BFH-000041", register(desk, deskBase, "Abebe", null).get("hospitalNumber").asText());
-        assertEquals("BFH-000042", register(desk, deskBase, "Almaz", null).get("hospitalNumber").asText());
-        assertEquals("BFH-000043", register(desk, deskBase, "Selam", "BFH-000043").get("hospitalNumber").asText());
-        String yonas = register(desk, deskBase, "Yonas", null).get("id").asText();
-        assertEquals("BFH-000044", read(mvc.perform(get(deskBase + "/patients/" + yonas).with(desk))).at("/patient/hospitalNumber").asText());
+        assertEquals("BFH-000041", register(desk, deskBase, "Abebe", null).get("hospitalNumber").asString());
+        assertEquals("BFH-000042", register(desk, deskBase, "Almaz", null).get("hospitalNumber").asString());
+        assertEquals("BFH-000043", register(desk, deskBase, "Selam", "BFH-000043").get("hospitalNumber").asString());
+        String yonas = register(desk, deskBase, "Yonas", null).get("id").asString();
+        assertEquals("BFH-000044", read(mvc.perform(get(deskBase + "/patients/" + yonas).with(desk))).at("/patient/hospitalNumber").asString());
 
         // The price list: administrators keep it; the front desk sees it with the desk.
         String prices = settings + "/prices";
         postJson(prices, admin, Map.of("name", "Card fee", "amountEtb", "50"), 201);
         String consult = postJson(prices, admin, Map.of("name", "Consultation, general OPD", "amountEtb", "150.00", "department", "GENERAL_OPD"), 201)
-                .get("id").asText();
+                .get("id").asString();
         postJson(prices, admin, Map.of("name", "card FEE", "amountEtb", "60"), 409);
         postJson(prices, admin, Map.of("name", "Free", "amountEtb", "0"), 400);
         postJson(prices, desk, Map.of("name", "Cheap", "amountEtb", "1"), 403);
@@ -136,7 +136,7 @@ class HospitalSettingsIntegrationTest {
         assertEquals(2, deskView.at("/settings/departments").size());
         assertEquals(2, deskView.at("/settings/prices").size());
         assertEquals(175.0, deskView.at("/settings/prices/1/amountEtb").asDouble());
-        assertEquals("0012345678", deskView.at("/settings/receipt/tin").asText());
+        assertEquals("0012345678", deskView.at("/settings/receipt/tin").asString());
         mvc.perform(delete(prices + "/" + consult).with(csrf()).with(admin)).andExpect(status().isNoContent());
         assertEquals(1, read(mvc.perform(get(settings).with(desk))).get("prices").size());
 

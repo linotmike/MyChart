@@ -7,12 +7,12 @@ import com.MyChart.repositories.AccountRepository;
 import com.MyChart.repositories.PasswordResetTokenRepository;
 import com.MyChart.utils.InvitationTokens;
 import com.MyChart.utils.PasswordHasher;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mail.javamail.JavaMailSender;
@@ -79,14 +79,14 @@ class SessionControlIntegrationTest {
         assertEquals(2, sessions.size());
         String phoneId = null, laptopId = null;
         for (JsonNode s : sessions) {
-            if (s.path("current").asBoolean()) { laptopId = s.path("id").asText(); assertEquals("Chrome on Windows", s.path("device").asText()); }
-            else { phoneId = s.path("id").asText(); assertEquals("Safari on iPhone", s.path("device").asText()); }
+            if (s.path("current").asBoolean()) { laptopId = s.path("id").asString(); assertEquals("Chrome on Windows", s.path("device").asString()); }
+            else { phoneId = s.path("id").asString(); assertEquals("Safari on iPhone", s.path("device").asString()); }
         }
         assertTrue(laptopId != null && phoneId != null);
         for (JsonNode s : sessions) {
-            assertFalse(s.path("id").asText().equals(laptop.getId()) || s.path("id").asText().equals(phone.getId()),
+            assertFalse(s.path("id").asString().equals(laptop.getId()) || s.path("id").asString().equals(phone.getId()),
                     "servlet session ids are never shown");
-            assertTrue(s.path("id").asText().length() >= 20, "handles are long random values");
+            assertTrue(s.path("id").asString().length() >= 20, "handles are long random values");
         }
 
         // Someone else cannot end it; the current session is ended by signing out, not here.
