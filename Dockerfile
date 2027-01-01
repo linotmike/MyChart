@@ -8,7 +8,7 @@ RUN npm ci --no-audit --no-fund
 COPY frontend/ ./
 RUN npm run build
 
-FROM eclipse-temurin:21-jdk AS api
+FROM eclipse-temurin:25-jdk AS api
 WORKDIR /src
 COPY mvnw pom.xml ./
 COPY .mvn .mvn
@@ -17,7 +17,7 @@ COPY src src
 COPY --from=web /web/dist src/main/resources/static
 RUN ./mvnw -q -B -DskipTests package && cp target/MyChart-*.jar /src/app.jar
 
-FROM eclipse-temurin:21-jre
+FROM eclipse-temurin:25-jre
 RUN groupadd --system --gid 10001 mychart && useradd --system --uid 10001 --gid mychart --no-create-home mychart
 WORKDIR /app
 COPY --from=api /src/app.jar /app/app.jar
