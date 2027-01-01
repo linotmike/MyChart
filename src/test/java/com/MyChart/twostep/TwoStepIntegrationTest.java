@@ -88,10 +88,11 @@ class TwoStepIntegrationTest {
         mvc.perform(get("/api/v1/messages").session(session)).andExpect(status().isForbidden());
         mvc.perform(get("/api/v1/auth/two-step").session(session)).andExpect(status().isForbidden());
         code(session, "000000").andExpect(status().isBadRequest());
-        String before = session.getId();
+        String before = com.MyChart.support.MockSessionCookies.cookieOf(session);
+        org.junit.jupiter.api.Assertions.assertNotNull(before, "signed in with a session cookie");
         String used = Totp.code(secret, Totp.step(Instant.now()) + 1);
         code(session, used).andExpect(status().isNoContent());
-        assertNotEquals(before, session.getId(), "the session id changes once both steps pass");
+        assertNotEquals(before, com.MyChart.support.MockSessionCookies.cookieOf(session), "the session id changes once both steps pass");
         roles(session, "ROLE_PATIENT");
         // The same code cannot be used twice.
         logout(session);

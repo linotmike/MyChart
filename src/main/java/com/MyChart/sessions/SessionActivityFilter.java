@@ -44,16 +44,16 @@ public class SessionActivityFilter extends OncePerRequestFilter {
         HttpSession session = request.getSession(false);
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
         if (session != null && signedIn(authentication)) {
-            SessionDirectory.Entry entry = directory.seen(session, authentication.getName(), request);
+            Instant checkedAt = directory.seen(session, authentication.getName(), request);
             Instant now = Instant.now();
-            if (!entry.checkedAt.plus(recheck).isAfter(now) || entry.signedInAt.equals(entry.lastSeenAt)) {
-                entry.checkedAt = now;
+            if (!checkedAt.plus(recheck).isAfter(now)) {
+                directory.checked(session, now);
                 // An account that is found and disabled is signed out. A missing one is refused by every access
                 // check anyway.
                 boolean disabled = accounts.findByEmail(authentication.getName()).map(a -> !a.isEnabled()).orElse(false);
                 if (disabled) {
                     log.security(com.MyChart.models.AccessAction.SESSION_ENDED_ACCOUNT_DISABLED, com.MyChart.models.AccessOutcome.ALLOWED, authentication.getName(), null);
-                    directory.invalidate(entry);
+                    directory.endCurrent(session);
                     SecurityContextHolder.clearContext();
                     signedOut.accept(response);
                     return;

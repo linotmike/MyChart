@@ -132,6 +132,14 @@ test('synthetic staging enforces HTTPS/MFA and supports mobile patient access, o
     expect((await send(api, '/api/v1/invitations/accept', { token, email: patientEmail, password: PASSWORD })).status()).toBe(204);
     await passwordLogin(api, patientEmail, PASSWORD);
     expect((await json<{ roles: string[] }>(await api.get('/api/v1/auth/me'))).roles).toContain('ROLE_PATIENT');
+    // Signed in once, the patient stays signed in whichever server answers (sessions live in the database).
+    const servers = new Set<string>();
+    for (let i = 0; i < 6; i++) {
+      const me = await api.get('/api/v1/auth/me');
+      expect(me.status(), `request ${i + 1} (${me.headers()['x-mychart-server']})`).toBe(200);
+      servers.add(me.headers()['x-mychart-server'] ?? 'one server');
+    }
+    if (process.env.E2E_TWO_SERVERS === 'true') expect([...servers].sort()).toHaveLength(2);
     expect((await api.get('/api/v1/admin/facilities')).status()).toBe(403);
 
     await page.goto('/#health');
@@ -152,7 +160,8 @@ test('synthetic staging enforces HTTPS/MFA and supports mobile patient access, o
     await expect(page.getByRole('alert')).toHaveCount(0);
     await page.getByRole('button', { name: 'Log out', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Log in', exact: true })).toBeVisible();
-    expect((await api.get(`/api/v1/patients/${patient.id}/conditions`)).status()).toBe(401);
+    // Signed out on every server, not only the one that answered the sign-out.
+    for (let i = 0; i < 4; i++) expect((await api.get(`/api/v1/patients/${patient.id}/conditions`)).status()).toBe(401);
     await expect(page.getByText('Synthetic staging health issue', { exact: true })).toHaveCount(0);
   } finally {
     await doctor.dispose();

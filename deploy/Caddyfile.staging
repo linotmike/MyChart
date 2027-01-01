@@ -11,8 +11,12 @@
 		{$MYCHART_STAGING_COFOUNDER_USER} {$MYCHART_STAGING_COFOUNDER_HASH}
 	}
 	encode gzip
+	# One or more MyChart servers (space separated). Sessions live in the database, so no sticky sessions: requests
+	# take turns between healthy servers, and X-MyChart-Server says which one answered (private staging only).
 	reverse_proxy {$MYCHART_STAGING_UPSTREAM:app:8080} {
+		lb_policy round_robin
 		health_uri /actuator/health/readiness
+		header_down X-MyChart-Server {http.reverse_proxy.upstream.hostport}
 	}
 	log {
 		output stdout

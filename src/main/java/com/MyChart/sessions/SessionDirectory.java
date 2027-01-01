@@ -2,59 +2,49 @@ package com.MyChart.sessions;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
-import jakarta.servlet.http.HttpSessionEvent;
-import jakarta.servlet.http.HttpSessionListener;
+import org.springframework.session.FindByIndexNameSessionRepository;
+import org.springframework.session.Session;
 import org.springframework.stereotype.Component;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * The signed-in sessions on this server, so people can see where they are signed in and end any of them, and so a
- * password reset or a disabled account ends every session at once. Each session gets a random handle; the
- * servlet session id is never shown.
+ * The signed-in sessions, so people can see where they are signed in and end any of them, and so a password reset,
+ * a closed account or a disabled account ends every session at once. Each session gets a random handle; the
+ * session id is never shown.
  *
- * <p>Sessions live in this server's memory, as the servlet sessions themselves do. Moving sessions to a shared
- * store for several servers (backlog R15) moves this directory with them.
+ * <p>Sessions are kept in the database (Spring Session JDBC), so this works the same whichever of several MyChart
+ * servers answers: what this directory knows about a session (handle, device, address, when it signed in) is kept as
+ * attributes of the session itself, and the sessions of an account are found by its email, which the session store
+ * indexes.
  */
 @Component
-public class SessionDirectory implements HttpSessionListener {
+public class SessionDirectory {
     static final String HANDLE = "mychart.sessionHandle";
+    static final String EMAIL = "mychart.sessionEmail";
+    static final String SIGNED_IN_AT = "mychart.signedInAt";
+    static final String IP_ADDRESS = "mychart.ipAddress";
+    static final String DEVICE = "mychart.device";
+    static final String CHECKED_AT = "mychart.checkedAt";
     private static final SecureRandom RANDOM = new SecureRandom();
-
-    /** One signed-in session. {@code checkedAt} is when the account was last confirmed enabled. */
-    static final class Entry {
-        final String handle;
-        final String email;
-        final Instant signedInAt;
-        final String ipAddress;
-        final String device;
-        final HttpSession session;
-        volatile Instant lastSeenAt;
-        volatile Instant checkedAt;
-
-        Entry(String handle, String email, Instant now, String ipAddress, String device, HttpSession session) {
-            this.handle = handle;
-            this.email = email;
-            this.signedInAt = now;
-            this.ipAddress = ipAddress;
-            this.device = device;
-            this.session = session;
-            this.lastSeenAt = now;
-            this.checkedAt = now;
-        }
-    }
 
     public record SessionView(String id, boolean current, Instant signedInAt, Instant lastSeenAt, String device,
                               String ipAddress) {}
 
-    private final Map<String, Entry> entries = new ConcurrentHashMap<>();
+    private final FindByIndexNameSessionRepository<? extends Session> store;
+
+    public SessionDirectory(FindByIndexNameSessionRepository<? extends Session> store) {
+        this.store = store;
+    }
 
     /**
      * Registers the session at the moment of sign-in. The sign-in request itself never reaches the activity filter,
@@ -65,50 +55,76 @@ public class SessionDirectory implements HttpSessionListener {
         if (session != null) seen(session, email, request);
     }
 
-    /** Records activity on a signed-in session, registering it on its first request. */
-    Entry seen(HttpSession session, String email, HttpServletRequest request) {
-        Instant now = Instant.now();
+    /**
+     * Registers the session on its first signed-in request (or after the account changed), and returns when the
+     * account was last confirmed enabled: {@link Instant#EPOCH} for a session that has never been checked.
+     */
+    Instant seen(HttpSession session, String email, HttpServletRequest request) {
         String handle = (String) session.getAttribute(HANDLE);
-        Entry entry = handle == null ? null : entries.get(handle);
-        if (entry == null || !entry.email.equals(normal(email))) {
-            handle = newHandle();
-            entry = new Entry(handle, normal(email), now, request.getRemoteAddr(), device(request.getHeader("User-Agent")), session);
-            entries.put(handle, entry);
-            session.setAttribute(HANDLE, handle);
-        } else {
-            entry.lastSeenAt = now;
+        if (handle == null || !normal(email).equals(session.getAttribute(EMAIL))) {
+            session.setAttribute(HANDLE, newHandle());
+            session.setAttribute(EMAIL, normal(email));
+            // The store indexes sessions by this name, so every session of an account can be found and ended.
+            session.setAttribute(FindByIndexNameSessionRepository.PRINCIPAL_NAME_INDEX_NAME, normal(email));
+            session.setAttribute(SIGNED_IN_AT, Instant.now());
+            session.setAttribute(IP_ADDRESS, request.getRemoteAddr());
+            session.setAttribute(DEVICE, device(request.getHeader("User-Agent")));
+            session.setAttribute(CHECKED_AT, Instant.EPOCH);
+            return Instant.EPOCH;
         }
-        return entry;
+        return session.getAttribute(CHECKED_AT) instanceof Instant checked ? checked : Instant.EPOCH;
+    }
+
+    /** Records that the account behind this session was just confirmed enabled. */
+    void checked(HttpSession session, Instant when) {
+        session.setAttribute(CHECKED_AT, when);
     }
 
     public List<SessionView> sessionsOf(String email, HttpServletRequest request) {
         String current = currentHandle(request);
-        return entries.values().stream()
-                .filter(entry -> entry.email.equals(normal(email)) && alive(entry))
-                .sorted(Comparator.comparing((Entry entry) -> entry.lastSeenAt).reversed())
-                .map(entry -> new SessionView(entry.handle, entry.handle.equals(current), entry.signedInAt,
-                        entry.lastSeenAt, entry.device, entry.ipAddress))
+        return sessionsOf(email).values().stream()
+                .filter(session -> session.getAttribute(HANDLE) != null)
+                .sorted(Comparator.comparing(Session::getLastAccessedTime).reversed())
+                .map(session -> {
+                    String handle = session.getAttribute(HANDLE);
+                    return new SessionView(handle, handle.equals(current), session.getAttribute(SIGNED_IN_AT),
+                            session.getLastAccessedTime(), session.getAttribute(DEVICE), session.getAttribute(IP_ADDRESS));
+                })
                 .toList();
     }
 
     /** Ends one of this account's sessions. Returns false if there is no such session. */
     public boolean end(String email, String handle) {
-        Entry entry = entries.get(handle);
-        if (entry == null || !entry.email.equals(normal(email))) return false;
-        invalidate(entry);
-        return true;
-    }
-
-    /** Ends every session of the account except {@code keepHandle} (null ends them all); returns how many ended. */
-    public int endAll(String email, String keepHandle) {
-        int ended = 0;
-        for (Entry entry : List.copyOf(entries.values())) {
-            if (entry.email.equals(normal(email)) && !entry.handle.equals(keepHandle)) {
-                invalidate(entry);
-                ended++;
+        for (Session session : sessionsOf(email).values()) {
+            if (handle.equals(session.getAttribute(HANDLE))) {
+                end(session.getId());
+                return true;
             }
         }
+        return false;
+    }
+
+    /**
+     * Ends every session of the account except the one with {@code keepHandle} (null ends them all), on every
+     * server, including one still waiting for its two-step code. Returns how many ended.
+     */
+    public int endAll(String email, String keepHandle) {
+        int ended = 0;
+        for (Session session : sessionsOf(email).values()) {
+            if (keepHandle != null && keepHandle.equals(session.getAttribute(HANDLE))) continue;
+            end(session.getId());
+            ended++;
+        }
         return ended;
+    }
+
+    /** Ends the session of this request, for example when its account was disabled. */
+    void endCurrent(HttpSession session) {
+        try {
+            session.invalidate();
+        } catch (IllegalStateException alreadyEnded) {
+            // Ended already, for example by its own sign-out.
+        }
     }
 
     public static String currentHandle(HttpServletRequest request) {
@@ -120,32 +136,30 @@ public class SessionDirectory implements HttpSessionListener {
         }
     }
 
-    void invalidate(Entry entry) {
-        entries.remove(entry.handle);
-        try {
-            entry.session.invalidate();
-        } catch (IllegalStateException alreadyEnded) {
-            // Ended already, for example by its own sign-out.
+    /** The account's live sessions. Also looks under the email as typed, for a session still waiting for two-step. */
+    private Map<String, ? extends Session> sessionsOf(String email) {
+        Map<String, Session> found = new LinkedHashMap<>();
+        for (String name : new String[] {normal(email), email == null ? "" : email}) {
+            if (name.isEmpty()) continue;
+            store.findByPrincipalName(name).forEach((id, session) -> {
+                if (!session.isExpired()) found.put(id, session);
+            });
         }
+        return found;
     }
 
-    @Override
-    public void sessionDestroyed(HttpSessionEvent event) {
-        try {
-            Object handle = event.getSession().getAttribute(HANDLE);
-            if (handle != null) entries.remove(handle.toString());
-        } catch (IllegalStateException alreadyEnded) {
-            // Nothing to read; listing removes such entries anyway.
-        }
-    }
-
-    private boolean alive(Entry entry) {
-        try {
-            entry.session.getLastAccessedTime();
-            return true;
-        } catch (IllegalStateException ended) {
-            entries.remove(entry.handle);
-            return false;
+    /**
+     * Ends a session by id. The session of the request being answered is invalidated through the request, so it is
+     * not written back when the request finishes; any other is deleted from the store.
+     */
+    private void end(String id) {
+        HttpServletRequest request = RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes
+                ? attributes.getRequest() : null;
+        HttpSession own = request == null ? null : request.getSession(false);
+        if (own != null && id.equals(own.getId())) {
+            endCurrent(own);
+        } else {
+            store.deleteById(id);
         }
     }
 
