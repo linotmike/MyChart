@@ -146,6 +146,16 @@ class SessionControlIntegrationTest {
         mvc.perform(get("/api/v1/auth/me").session(laptop)).andExpect(status().isOk());
     }
 
+    @Test
+    void theSessionCookieIsJsessionidHttpOnlyAndSameSiteStrict() throws Exception {
+        String cookie = mvc.perform(post("/api/v1/auth/login").with(csrf()).header("User-Agent", WINDOWS)
+                        .param("email", "abebe@example.test").param("password", PASSWORD))
+                .andExpect(status().isNoContent()).andReturn().getResponse().getHeader("Set-Cookie");
+        assertTrue(cookie != null && cookie.startsWith("JSESSIONID="), cookie);
+        assertTrue(cookie.contains("HttpOnly") && cookie.contains("SameSite=Strict") && cookie.contains("Path=/"), cookie);
+        // The local profile used by this test is plain HTTP on this computer, so it alone leaves out Secure.
+    }
+
     /** Signs in with the form (which registers the session), then makes a first signed-in request. */
     private MockHttpSession signIn(String email, String userAgent) throws Exception {
         MockHttpSession session = new MockHttpSession();
