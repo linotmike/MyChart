@@ -26,6 +26,10 @@ class NonLocalSecurityTest {
 
     @Autowired
     private MockMvc mvc;
+    /** This slice has no database, so no session store; the session directory gets a stand-in. */
+    @MockitoBean
+    private org.springframework.session.FindByIndexNameSessionRepository<org.springframework.session.Session> sessionStore;
+
     @MockitoBean
     private com.MyChart.services.AccessLogService accessLog;
     @MockitoBean
