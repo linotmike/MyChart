@@ -394,6 +394,20 @@ export const cashCloseApi = {
   },
 };
 
+export interface PatientInvitationSent { id: string; channel: 'EMAIL' | 'SMS'; sentTo: string; expiresAt: string }
+/** A hospital invites a patient it registered to open their MyChart account. */
+export const patientInvitationApi = {
+  invite: async (organization: string, patient: string, channel: 'EMAIL' | 'SMS', email?: string): Promise<PatientInvitationSent> =>
+    (await mutate(`/api/v1/front-desk/${organization}/patients/${patient}/invitation`, json({ channel, email: email || null }),
+      'application/json')).json() as Promise<PatientInvitationSent>,
+  preview: async (token: string): Promise<{ hospital: string; firstName: string; channel: 'EMAIL' | 'SMS'; emailFixed: boolean }> =>
+    (await mutate('/api/v1/patient-invitations/preview', json({ token }), 'application/json')).json() as
+      Promise<{ hospital: string; firstName: string; channel: 'EMAIL' | 'SMS'; emailFixed: boolean }>,
+  accept: async (token: string, email: string, password: string, dateOfBirth: string): Promise<void> => {
+    await mutate('/api/v1/patient-invitations/accept', json({ token, email, password, dateOfBirth }), 'application/json');
+  },
+};
+
 export interface RecordRequestView {
   id: string; patientId: string; patientName: string; kind: 'CORRECTION' | 'CLOSE_ACCOUNT'; status: 'OPEN' | 'DONE' | 'DECLINED' | 'WITHDRAWN';
   area: string | null; details: string; createdAt: string; decidedAt: string | null; response: string | null; answeredBy: string | null;
@@ -472,7 +486,8 @@ export interface DeskAppointment {
 }
 export interface DeskWalkIn { id: string; number: number; date: string; facility: string; department: Department; doctor: string | null;
   status: QueueStatus; checkedInAt: string }
-export interface DeskPatientDetail { patient: DeskPatient; appointments: DeskAppointment[]; walkIns?: DeskWalkIn[] }
+export interface DeskPatientDetail { patient: DeskPatient; appointments: DeskAppointment[]; walkIns?: DeskWalkIn[];
+  invitation?: { channel: 'EMAIL' | 'SMS'; sentTo: string; sentAt: string; expiresAt: string } | null }
 export interface RegisterPatient {
   givenName: string; familyName: string; dateOfBirth: string; nationalId?: string; phoneNumber?: string; hospitalNumber?: string;
   doctorId?: string | null; acknowledgePossibleDuplicate?: boolean;

@@ -68,4 +68,6 @@ databaseChangeLog:
   - include:
       file: db/changelog/db.changelog-hospital-settings.yaml
   - include:
+      file: db/changelog/db.changelog-patient-invitations.yaml
+  - include:
       file: db/changelog/db.changelog-record-requests.yaml
