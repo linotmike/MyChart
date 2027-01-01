@@ -2,6 +2,9 @@
 
 ## 1.1 (in progress)
 
+- **Node.js 26 (long-term support until April 2029)** builds the web app in CI and in the production image; Node 22
+  stops getting fixes at the end of April 2027. Dependabot now groups only minor and patch updates; each major
+  upgrade comes as its own pull request, and Java and Node major versions are moved by hand.
 - **Platform upgrade: Spring Boot 4.2** (Spring Framework 7.1, Spring Security 7, Hibernate 7, Jackson 3, Tomcat 11),
   from Spring Boot 3.5, whose free security fixes ended in June 2026. 4.2 gets free fixes until the end of 2027.
   Nothing changes for users: the JSON the web app receives keeps the same shape.
