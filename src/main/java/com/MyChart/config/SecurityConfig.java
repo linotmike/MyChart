@@ -143,6 +143,10 @@ public class SecurityConfig {
                     // The payment provider cannot send our CSRF token. The webhook changes nothing on its own:
                     // it only makes us ask the provider about a payment.
                     .csrf(csrf -> csrf.ignoringRequestMatchers("/api/v1/payments/webhook"))
+                    // Signing in starts a new session (copying what the old one held) and deletes the old one, rather
+                    // than renaming it. Sessions are shared by all servers in the database; a request still running
+                    // on the old session then cannot write it back over the sign-in.
+                    .sessionManagement(session -> session.sessionFixation(fixation -> fixation.migrateSession()))
                     .formLogin(login -> login
                             .loginProcessingUrl("/api/v1/auth/login")
                             .usernameParameter("email")

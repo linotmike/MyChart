@@ -35,7 +35,7 @@ public final class TwoStepSessions {
 
     public static void complete(Object principal, Collection<? extends GrantedAuthority> authorities,
                                 HttpServletRequest request, HttpServletResponse response) {
-        request.changeSessionId();
+        newSession(request);
         replace(UsernamePasswordAuthenticationToken.authenticated(principal, null, authorities), request, response);
     }
 
@@ -50,4 +50,20 @@ public final class TwoStepSessions {
         SecurityContextHolder.setContext(context);
         REPOSITORY.saveContext(context, request, response);
     }
+
+    /**
+     * Moves this request to a new session with the old one's contents, and ends the old one, as signing in does
+     * (session fixation protection). A request still running on the old session cannot write it back over this one.
+     */
+    static void newSession(HttpServletRequest request) {
+        jakarta.servlet.http.HttpSession old = request.getSession(false);
+        java.util.Map<String, Object> contents = new java.util.HashMap<>();
+        if (old != null) {
+            for (String name : java.util.Collections.list(old.getAttributeNames())) contents.put(name, old.getAttribute(name));
+            old.invalidate();
+        }
+        jakarta.servlet.http.HttpSession fresh = request.getSession(true);
+        contents.forEach(fresh::setAttribute);
+    }
+
 }
