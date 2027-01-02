@@ -95,7 +95,7 @@ public class PasswordResetService {
         token.setUsedAt(now);
         tokens.useAllFor(account.getId(), now);
         // Whoever knew the old password is signed out everywhere.
-        sessions.endAll(account.getEmail(), null);
+        sessions.endAll(account.getEmail());
         log.security(com.MyChart.models.AccessAction.PASSWORD_RESET, com.MyChart.models.AccessOutcome.ALLOWED, account.getEmail(), account.getId());
     }
 }

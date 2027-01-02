@@ -41,6 +41,10 @@ class AuthenticationControllerTest {
     private ObjectMapper mapper;
     @Autowired
     private PasswordHasher hasher;
+    /** This slice has no database, so no session store; the session directory gets a stand-in. */
+    @MockitoBean
+    private org.springframework.session.FindByIndexNameSessionRepository<org.springframework.session.Session> sessionStore;
+
     @MockitoBean
     private com.MyChart.services.AccessLogService accessLog;
     @MockitoBean
@@ -68,11 +72,14 @@ class AuthenticationControllerTest {
         String previousId = session.getId();
         var token = mapper.readTree(csrfResult.getResponse().getContentAsString());
         // Like a browser, send the session cookie (Spring Framework 7.1's mock request no longer assumes one).
-        mvc.perform(post("/api/v1/auth/login").session(session)
+        var login = mvc.perform(post("/api/v1/auth/login").session(session)
                         .with(request -> { request.setRequestedSessionId(previousId); return request; })
                         .header(token.get("headerName").asString(), token.get("token").asString())
                         .param("email", "ADMIN@EXAMPLE.TEST").param("password", "synthetic password"))
-                .andExpect(status().isNoContent());
+                .andExpect(status().isNoContent()).andReturn();
+        // Signing in starts a new session and ends the old one.
+        assertTrue(session.isInvalid());
+        session = (MockHttpSession) login.getRequest().getSession(false);
         assertNotEquals(previousId, session.getId());
         mvc.perform(get("/api/v1/auth/me").session(session))
                 .andExpect(status().isOk())

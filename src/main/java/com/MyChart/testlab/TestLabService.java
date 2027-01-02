@@ -115,7 +115,7 @@ public class TestLabService {
         // A failed reset must not sign anyone out or change the current fixture.
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override public void afterCommit() {
-                retiredEmails.forEach(email -> sessions.endAll(email, null));
+                retiredEmails.forEach(sessions::endAll);
             }
         });
     }

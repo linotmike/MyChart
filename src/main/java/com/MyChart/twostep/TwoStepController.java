@@ -64,10 +64,11 @@ public class TwoStepController {
                                         HttpServletRequest request, HttpServletResponse response) {
         Account account = account(authentication);
         List<String> codes = twoStep.enable(account, body.code(), request.getSession());
+        // A security change: every other session signs in again. (Before finishing below, which changes this
+        // session's id.)
+        sessions.endOthers(account.getEmail(), request);
         // Someone who had to turn it on before using the app has now proved both steps.
         if (TwoStepSessions.holding(authentication, TwoStepSessions.SETUP)) finish(account, request, response);
-        // A security change: every other session signs in again.
-        sessions.endAll(account.getEmail(), SessionDirectory.currentHandle(request));
         log.security(com.MyChart.models.AccessAction.TWO_STEP_ENABLE, com.MyChart.models.AccessOutcome.ALLOWED, account.getEmail(), null);
         return new RecoveryCodesResponse(codes);
     }
@@ -103,7 +104,7 @@ public class TwoStepController {
     public void disable(@Valid @RequestBody PasswordRequest body, Authentication authentication, HttpServletRequest request) {
         Account account = account(authentication);
         twoStep.disable(account, body.password());
-        sessions.endAll(account.getEmail(), SessionDirectory.currentHandle(request));
+        sessions.endOthers(account.getEmail(), request);
         log.security(com.MyChart.models.AccessAction.TWO_STEP_DISABLE, com.MyChart.models.AccessOutcome.ALLOWED, account.getEmail(), null);
     }
 

@@ -55,6 +55,7 @@ class SessionControlIntegrationTest {
     @Autowired private PasswordHasher hasher;
     @Autowired private JdbcTemplate jdbc;
     @MockitoBean private JavaMailSender mail;
+    @Autowired private org.springframework.session.FindByIndexNameSessionRepository<? extends org.springframework.session.Session> store;
 
     @BeforeEach
     void setUp() {
@@ -144,6 +145,47 @@ class SessionControlIntegrationTest {
         mvc.perform(post("/api/v1/auth/sessions/end-others").session(laptop).with(csrf())).andExpect(status().is2xxSuccessful());
         mvc.perform(get("/api/v1/auth/me").session(phone)).andExpect(status().isUnauthorized());
         mvc.perform(get("/api/v1/auth/me").session(laptop)).andExpect(status().isOk());
+    }
+
+    @Test
+    void aRequestThatStartedBeforeSigningInCannotUndoTheSignIn() throws Exception {
+        // The browser has a session before signing in (it holds the CSRF token).
+        MockHttpSession browser = new MockHttpSession();
+        mvc.perform(get("/api/v1/auth/csrf").session(browser)).andExpect(status().isOk());
+        String before = sessionId(browser);
+        assertTrue(before != null, "the CSRF request starts a session");
+        // Another request from the same browser is still running, with the copy it loaded before the sign-in.
+        org.springframework.session.Session stale = store.findById(before);
+        stale.setLastAccessedTime(Instant.now());
+        Thread.sleep(20);
+        mvc.perform(post("/api/v1/auth/login").session(browser).with(csrf()).header("User-Agent", WINDOWS)
+                        .param("email", "abebe@example.test").param("password", PASSWORD))
+                .andExpect(status().isNoContent());
+        assertFalse(before.equals(sessionId(browser)), "signing in gives the session a new id");
+        // Now that older request finishes and its copy is written back.
+        saveInStore(stale);
+        mvc.perform(get("/api/v1/auth/me").session(browser)).andExpect(status().isOk());
+        assertEquals(1, list(browser).size());
+    }
+
+    private static String sessionId(MockHttpSession browser) {
+        String cookie = com.MyChart.support.MockSessionCookies.cookieOf(browser);
+        return cookie == null ? null : new String(java.util.Base64.getDecoder().decode(cookie), java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    private void saveInStore(org.springframework.session.Session session) {
+        ((org.springframework.session.SessionRepository) store).save(session);
+    }
+
+    @Test
+    void theSessionCookieIsJsessionidHttpOnlyAndSameSiteStrict() throws Exception {
+        String cookie = mvc.perform(post("/api/v1/auth/login").with(csrf()).header("User-Agent", WINDOWS)
+                        .param("email", "abebe@example.test").param("password", PASSWORD))
+                .andExpect(status().isNoContent()).andReturn().getResponse().getHeader("Set-Cookie");
+        assertTrue(cookie != null && cookie.startsWith("JSESSIONID="), cookie);
+        assertTrue(cookie.contains("HttpOnly") && cookie.contains("SameSite=Strict") && cookie.contains("Path=/"), cookie);
+        // The local profile used by this test is plain HTTP on this computer, so it alone leaves out Secure.
     }
 
     /** Signs in with the form (which registers the session), then makes a first signed-in request. */

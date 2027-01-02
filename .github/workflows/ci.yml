@@ -179,6 +179,18 @@ jobs:
             require("fs").appendFileSync(process.env.GITHUB_STEP_SUMMARY, "| Result | Check |\n|---|---|\n" + rows.join("\n") + "\n");
             console.log(rows.join("\n"));
           ' || true
+      - name: Session store diagnostics (synthetic data)
+        if: failure()
+        env:
+          PGPASSWORD: mychart_ci_only
+        run: |
+          sudo apt-get install -y postgresql-client >/dev/null 2>&1 || true
+          psql -h localhost -U mychart_ci -d mychart_db -c "SELECT left(s.session_id, 8) AS id, s.principal_name,
+            to_timestamp(s.last_access_time / 1000.0) AS last_access, to_timestamp(s.expiry_time / 1000.0) AS expires,
+            string_agg(a.attribute_name, ',' ORDER BY a.attribute_name) AS attributes
+            FROM spring_session s LEFT JOIN spring_session_attributes a ON a.session_primary_id = s.primary_id
+            GROUP BY s.primary_id ORDER BY s.last_access_time" || true
+          grep -iE "session|stale" backend.log | tail -40 || true
       - name: Upload report and logs
         if: always()
         uses: actions/upload-artifact@v4
@@ -280,7 +292,22 @@ jobs:
           chmod 600 deploy/.env
           docker tag mychart:ci mychart-staging:latest
           docker compose -p mychart-staging-ci -f deploy/docker-compose.yml -f deploy/docker-compose.staging.yml -f deploy/docker-compose.staging-ci.yml config --quiet
+          export MYCHART_STAGING_UPSTREAM="app:8080 mychart-staging-ci-app-2:8080"
           docker compose -p mychart-staging-ci -f deploy/docker-compose.yml -f deploy/docker-compose.staging.yml -f deploy/docker-compose.staging-ci.yml up -d --no-build
+          network=$(docker inspect -f '{{range $name, $n := .NetworkSettings.Networks}}{{$name}}{{end}}' mychart-staging-ci-app-1)
+          docker run --rm --network "$network" curlimages/curl:8.11.1 --fail --silent --show-error --retry 90 \
+            --retry-all-errors --retry-delay 2 --retry-max-time 240 http://mychart-staging-ci-app-1:8080/actuator/health/readiness
+          echo " <- first server ready"
+          # A second MyChart server on the same database (it doesn't reseed the test lab or create the first
+          # administrator, which the first server did). Caddy sends requests to
+          # both in turn, so the whole staging test below runs across two servers sharing sign-in sessions.
+          docker compose -p mychart-staging-ci -f deploy/docker-compose.yml -f deploy/docker-compose.staging.yml -f deploy/docker-compose.staging-ci.yml \
+            run -d --no-deps --name mychart-staging-ci-app-2 -e MYCHART_TEST_LAB_SEED_ON_START=false \
+            -e MYCHART_BOOTSTRAP_EMAIL= -e MYCHART_BOOTSTRAP_PASSWORD= app
+          docker run --rm --network "$network" curlimages/curl:8.11.1 --fail --silent --show-error --retry 90 \
+            --retry-all-errors --retry-delay 2 --retry-max-time 240 http://mychart-staging-ci-app-2:8080/actuator/health/readiness \
+            || { docker logs --tail 150 mychart-staging-ci-app-2; exit 1; }
+          echo " <- second server ready"
           # localhost uses Caddy's local CA only in this disposable CI job.
           curl --insecure --fail --silent --show-error --retry 60 --retry-all-errors --retry-delay 2 --retry-max-time 180 \
             --connect-timeout 5 --max-time 15 \
@@ -293,6 +320,7 @@ jobs:
           E2E_MAILPIT_URL: http://127.0.0.1:18025
           E2E_ADMIN_EMAIL: admin@staging-qa.example.test
           E2E_ADMIN_PASSWORD: ci-admin
+          E2E_TWO_SERVERS: 'true'
         run: |
           npm ci
           npx playwright install --with-deps chromium
@@ -320,7 +348,9 @@ jobs:
           ! grep -q PROBLEM "$RUNNER_TEMP/monitor.log"
       - name: Staging diagnostics
         if: failure()
-        run: docker compose -p mychart-staging-ci -f deploy/docker-compose.yml -f deploy/docker-compose.staging.yml -f deploy/docker-compose.staging-ci.yml logs --tail=100
+        run: |
+          docker compose -p mychart-staging-ci -f deploy/docker-compose.yml -f deploy/docker-compose.staging.yml -f deploy/docker-compose.staging-ci.yml logs --tail=100
+          docker logs --tail 100 mychart-staging-ci-app-2 || true
       - name: Upload staging browser reports
         if: failure()
         uses: actions/upload-artifact@v4

@@ -147,8 +147,9 @@ The local session API uses Spring Security form login, **not JSON credentials**:
 4. Fetch a **new** CSRF token after login, then `POST /api/v1/auth/logout` with
    that token and the session cookie. Success is HTTP 204; the session is invalidated.
 
-Use the same origin throughout. Sessions are server-side/in-memory, rotate IDs
-on login, expire after 15 minutes of inactivity, and are lost on server restart.
+Use the same origin throughout. Sessions are server-side, kept in the database
+(Spring Session JDBC) so several servers share them and they survive a restart;
+they rotate IDs on login and expire after 15 minutes of inactivity.
 Cookies are HttpOnly, SameSite=Strict, and cookie-only (no URL session IDs).
 Secure cookies are the default; only loopback local HTTP disables Secure.
 CSRF protection remains enabled. Authentication responses are not cacheable.

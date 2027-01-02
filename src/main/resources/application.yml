@@ -4,6 +4,12 @@ spring:
 
   profiles:
     active: local   # default profile; override with SPRING_PROFILES_ACTIVE
+  session:
+    # Sessions are kept in the database so several MyChart servers can share them. The tables come from Liquibase
+    # (changeset 80); expired sessions are deleted every minute.
+    jdbc:
+      initialize-schema: never
+      cleanup-cron: "0 * * * * *"
   jackson:
     # Jackson 3 (Spring Boot 4) with the defaults Spring Boot used for Jackson 2, so the JSON the web app and
     # partners receive keeps the same shape (field order, enums, missing numbers and booleans in requests).
@@ -31,6 +37,8 @@ server:
       timeout: 15m
       tracking-modes: cookie
       cookie:
+        # Kept as JSESSIONID now that sessions live in the database (Spring Session's default would be SESSION).
+        name: JSESSIONID
         http-only: true
         secure: true
         same-site: strict

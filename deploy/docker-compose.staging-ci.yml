@@ -1,5 +1,8 @@
 # Disposable CI only. Never publish the droplet through these loopback test ports.
 services:
   caddy:
+    environment:
+      # CI runs two MyChart servers behind Caddy to prove they share sign-in sessions.
+      MYCHART_STAGING_UPSTREAM: ${MYCHART_STAGING_UPSTREAM:-app:8080}
     ports: !override
       - "127.0.0.1:18443:443"

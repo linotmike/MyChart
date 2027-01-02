@@ -15,9 +15,19 @@ the single-server stack in `deploy/` (Docker Compose); adapt them for Kubernetes
 | AfroMessage | SMS provider (outside) | Called by the app's background job |
 | SMTP server | Email (outside) | Invitations, password resets, alerts |
 
-**Run exactly one `app` instance.** Sign-in sessions and the per-address sign-in limit are kept in memory, and
-background jobs (reminders, sending texts) must run once. Scaling out needs shared sessions (Spring Session
-JDBC) and `MYCHART_JOBS_ENABLED=true` on only one instance.
+**One `app` instance by default; more when needed.** Sign-in sessions are kept in the database, so several
+`app` servers can run against the same database behind a load balancer, with no sticky sessions: a person stays
+signed in whichever server answers, and signing out, "sign out everywhere", a password reset or a disabled account
+end their sessions on every server. CI proves this on every pull request by running the staging test across two
+servers. When running more than one:
+
+- Set `MYCHART_JOBS_ENABLED=false` on every server except one, so reminders and texts are sent once.
+- Leave out `MYCHART_BOOTSTRAP_EMAIL` and `MYCHART_BOOTSTRAP_PASSWORD` (they are for the first start only); a server
+  that still has them refuses to start once the first administrator exists.
+- Point the load balancer's health check at `/actuator/health/readiness` on each server.
+- Two limits are still counted per server, so with N servers they allow N times as many attempts: the per-address
+  sign-in limit (30 failures per address, across accounts) and wrong activation-code guesses. The per-account
+  lockout (5 wrong passwords) is in the database and holds across servers.
 
 ## 2. First deployment
 
@@ -112,8 +122,8 @@ docker compose logs -f app   # Liquibase applies new changesets on start
   tag and run `docker compose up -d --build app`.
 - **Rollback with schema changes:** stop `app`, restore the backup taken before the upgrade (section 5), then
   start the previous version. Anything written after the backup is lost, so prefer fixing forward.
-- Expect a few seconds of downtime while `app` restarts. Signed-in users have to sign in again (sessions are
-  in memory).
+- Expect a few seconds of downtime while `app` restarts. People stay signed in: sessions are in the database.
+  (The first upgrade to sessions in the database signs everyone out once.)
 
 ## 5. Backups and restore
 

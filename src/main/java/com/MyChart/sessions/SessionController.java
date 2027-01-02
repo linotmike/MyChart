@@ -40,7 +40,7 @@ public class SessionController {
 
     @PostMapping("/end-others")
     public Map<String, Integer> endOthers(Authentication authentication, HttpServletRequest request) {
-        int ended = directory.endAll(authentication.getName(), SessionDirectory.currentHandle(request));
+        int ended = directory.endOthers(authentication.getName(), request);
         log.security(com.MyChart.models.AccessAction.SESSION_END_OTHERS, com.MyChart.models.AccessOutcome.ALLOWED, authentication.getName(), null);
         return Map.of("ended", ended);
     }
